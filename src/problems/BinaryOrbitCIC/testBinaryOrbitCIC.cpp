@@ -174,9 +174,12 @@ template <> void QuokkaSimulation<BinaryOrbit>::computeAfterTimestep()
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(layout_matches, "Particle container does not track the AMR hierarchy after restart refinement");
 	}
 
-	// every N cycles, save particle statistics at the finest level
+	// every N cycles, save particle statistics at the finest level. When the trajectory
+	// diagnostic is on we gather every cycle instead, so that orbits are sampled finely
+	// enough to plot.
 	static int cycle = 1;
-	if (cycle % 10 == 0) {
+	const bool is_stats_cycle = (cycle % 10 == 0);
+	if (is_stats_cycle || print_particle_state) {
 		// Get particle data from all levels using the physics particle descriptor
 		const auto real_data = gatherParticleDataAllLevels(*this);
 
@@ -188,7 +191,7 @@ template <> void QuokkaSimulation<BinaryOrbit>::computeAfterTimestep()
 				}
 			}
 
-			if (real_data.size() >= 2) {
+			if (is_stats_cycle && real_data.size() >= 2) {
 				amrex::Print() << "Computing particle statistics...\n";
 
 				// compute orbital elements
