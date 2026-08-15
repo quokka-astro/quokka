@@ -471,8 +471,7 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 				for (int kk = 0; kk <= 1; ++kk) {
 					for (int jj = 0; jj <= 1; ++jj) {
 						for (int ii = 0; ii <= 1; ++ii) {
-							const amrex::Real w = (ii == 0 ? 1.0 - wx : wx) * (jj == 0 ? 1.0 - wy : wy) *
-									      (kk == 0 ? 1.0 - wz : wz);
+							const amrex::Real w = (ii == 0 ? 1.0 - wx : wx) * (jj == 0 ? 1.0 - wy : wy) * (kk == 0 ? 1.0 - wz : wz);
 							for (int n = 0; n < AMREX_SPACEDIM; ++n) {
 								acc[n] += w * accel_arr(i0 + ii, j0 + jj, k0 + kk, n);
 							}
