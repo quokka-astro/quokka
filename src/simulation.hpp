@@ -223,6 +223,9 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// error acts as a spurious Dirichlet perturbation on the refinement boundary and produces
 	// a gravitational self-force ~ G M h^3 / d^5 on a source at distance d from the boundary.
 	int gravityCoarseFineOrder_ = 3;
+	// Subtract each massive particle's gravitational self-force (see subtractParticleSelfForce).
+	// Costs one extra Poisson solve per massive particle per kick, so it is off by default.
+	bool gravitySubtractSelfForce_ = false;
 	int poissonSupercycleInterval_ = 1;	    // number of coarse steps between Poisson solves (default: 1)
 	bool splitParticlesOnRestartRefine_ = true; // whether to split particles when restarting with refinement
 	amrex::Vector<amrex::MultiFab> phi;
@@ -398,6 +401,10 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	void timeStepWithSubcycling(int lev, amrex::Real time, int iteration);
 	void regrid(int lbase, amrex::Real time, bool initial) override;
 	void calculateGpotAllLevels();
+	void solvePoissonSystem(amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out, amrex::Real rhs_min, bool verbose_solve);
+	void subtractParticleSelfForce(amrex::Real dt);
+	auto gatherGlobalMassiveParticleIds() -> std::vector<amrex::Long>;
+	void computeAccelFromPhi(int lev, amrex::Vector<amrex::MultiFab> &phi_src, amrex::MultiFab &accel_cc, int nghost_acc);
 	void gravAccelAllLevels(amrex::Real dt);
 	void ellipticSolveAllLevels(amrex::Real dt);
 
@@ -997,6 +1004,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 	pp.query("poisson_reltol", reltolPoisson_);
 	pp.query("poisson_abstol", abstolPoisson_);
 	pp.query("gravity_coarse_fine_order", gravityCoarseFineOrder_);
+	pp.query("gravity_subtract_self_force", gravitySubtractSelfForce_);
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravityCoarseFineOrder_ >= 2 && gravityCoarseFineOrder_ <= 4, "quokka.gravity_coarse_fine_order must be 2, 3 or 4");
 
 	// Default suppress_output = 0
@@ -1824,6 +1832,20 @@ template <typename problem_t> void AMRSimulation<problem_t>::calculateGpotAllLev
 			AMREX_ALWAYS_ASSERT(!rhs[lev].contains_nan());
 		}
 
+		solvePoissonSystem(rhs, phi, rhs_min, verbose != 0);
+	}
+#endif // AMREX_SPACEDIM == 3
+}
+
+// Solve grad^2 phi = rhs on the AMR hierarchy with the problem's gravity boundary conditions.
+// Factored out of calculateGpotAllLevels so that the self-force correction can re-use exactly
+// the same discrete operator for its single-particle solves.
+template <typename problem_t>
+void AMRSimulation<problem_t>::solvePoissonSystem(amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out, amrex::Real rhs_min,
+						  bool verbose_solve)
+{
+#if AMREX_SPACEDIM == 3
+	{
 		// Analyze boundary conditions for each dimension
 		amrex::Array<amrex::LinOpBCType, AMREX_SPACEDIM> bc_lo;
 		amrex::Array<amrex::LinOpBCType, AMREX_SPACEDIM> bc_hi;
@@ -1853,7 +1875,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::calculateGpotAllLev
 			}
 		}
 
-		if (verbose) {
+		if (verbose_solve) {
 			amrex::Print() << bc_description << "\n";
 		}
 
@@ -1862,7 +1884,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::calculateGpotAllLev
 
 		if (use_mlmg_solver) {
 			// Use MLMG solver with mixed/periodic boundary conditions
-			if (verbose) {
+			if (verbose_solve) {
 				if (num_periodic_dims == 3) {
 					amrex::Print() << "Using MLMG solver with fully periodic boundaries...\n\n";
 				} else {
@@ -1897,7 +1919,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::calculateGpotAllLev
 
 			// Create MLMG solver
 			amrex::MLMG mlmg(mlpoisson);
-			if (verbose) {
+			if (verbose_solve) {
 				mlmg.setVerbose(1);
 				mlmg.setBottomVerbose(0);
 			}
@@ -1926,38 +1948,38 @@ template <typename problem_t> void AMRSimulation<problem_t>::calculateGpotAllLev
 			// phi[lev] are in an undefined state and must be filled explicitly by the
 			// caller before use (see kickParticlesAllLevels).
 			amrex::Real abstol = abstolPoisson_ * std::abs(rhs_min);
-			amrex::Real final_resnorm = mlmg.solve(amrex::GetVecOfPtrs(phi), amrex::GetVecOfConstPtrs(rhs), reltolPoisson_, abstol);
+			amrex::Real final_resnorm = mlmg.solve(amrex::GetVecOfPtrs(phi_out), amrex::GetVecOfConstPtrs(rhs), reltolPoisson_, abstol);
 
 			// Check convergence
-			if (verbose) {
+			if (verbose_solve) {
 				amrex::Print() << "MLMG converged with final residual norm: " << final_resnorm << "\n";
 			}
 		} else {
 			// Use OpenBC solver for open boundary conditions
-			if (verbose) {
+			if (verbose_solve) {
 				amrex::Print() << "Doing Poisson solve with open boundaries using OpenBCSolver...\n\n";
 			}
 
 			amrex::LPInfo openbc_info;
 			openbc_info.setDeterministic(true); // Enable deterministic mode for bitwise reproducibility
 			amrex::OpenBCSolver poissonSolver(Geom(0, finest_level), boxArray(0, finest_level), DistributionMap(0, finest_level), openbc_info);
-			if (verbose) {
+			if (verbose_solve) {
 				poissonSolver.setVerbose(1);
 				poissonSolver.setBottomVerbose(0);
 			}
 
 			amrex::Real abstol = abstolPoisson_ * rhs_min;
-			poissonSolver.solve(amrex::GetVecOfPtrs(phi), amrex::GetVecOfConstPtrs(rhs), reltolPoisson_, abstol);
+			poissonSolver.solve(amrex::GetVecOfPtrs(phi_out), amrex::GetVecOfConstPtrs(rhs), reltolPoisson_, abstol);
 		}
 
-		if (verbose) {
+		if (verbose_solve) {
 			amrex::Print() << "\n";
 		}
 
 		// check for NaN
 		for (int lev = 0; lev <= finest_level; ++lev) {
 			// NOTE: this fails when multiple levels are fully refined when open boundary condition is used.
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!phi[lev].contains_nan(), std::format("NaN detected in phi at level {} after Poisson solve", lev));
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!phi_out[lev].contains_nan(), std::format("NaN detected in phi at level {} after Poisson solve", lev));
 		}
 	}
 #endif // AMREX_SPACEDIM == 3
@@ -2030,27 +2052,19 @@ struct setFunctorParticleAccel {
 	}
 };
 
-template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLevels(const amrex::Real dt)
+// Build the cell-centred acceleration field accel = -grad(phi_src) on level lev, filling the
+// ghost cells of phi_src the same way for every caller. Factored out of kickParticlesAllLevels
+// so the self-force correction gathers its acceleration through an identical code path.
+template <typename problem_t>
+void AMRSimulation<problem_t>::computeAccelFromPhi(int lev, amrex::Vector<amrex::MultiFab> &phi_src, amrex::MultiFab &accel_cc, const int nghost_acc)
 {
-	const BL_PROFILE("AMRSimulation::kickParticlesAllLevels()");
-	// kick particles (do: vel[i] += 0.5 * dt * accel[i])
-
-	// skip if there are no massive particles
-	if (!particleRegister_.HasMassiveParticles()) {
-		return;
-	}
-
-	// Compute accelerations and kick particles
-	for (int lev = 0; lev <= finest_level; ++lev) {
-		// NOTE: CIC interpolation requires 1, but particles may have drifted
-		// 	into 1 ghost cell since last particle redistribute.
-		const int nghost_acc = 2;
+	{
 		const int nghost_phi = nghost_acc + 1; // Need extra ghost cell for centered difference
 
 		// Create potential MultiFab with sufficient ghost cells for gradient computation.
-		// phi_extended has nghost_phi=3 ghost cells; phi[lev] only has 1 (from the Poisson
+		// phi_extended has nghost_phi=3 ghost cells; phi_src[lev] only has 1 (from the Poisson
 		// solve). We must fill all ghost cells of phi_extended ourselves — MLMG leaves the
-		// physical-boundary ghost cells of phi[lev] in an undefined state after the solve
+		// physical-boundary ghost cells of phi_src[lev] in an undefined state after the solve
 		// (see the comment in calculateGpotAllLevels for details).
 		amrex::MultiFab phi_extended(boxArray(lev), DistributionMap(lev), 1, nghost_phi);
 
@@ -2064,9 +2078,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 		amrex::GpuBndryFuncFab<setFunctorParticleAccel> boundaryFunctor(setFunctorParticleAccel{});
 
 		if (lev == 0) {
-			// Step 1: copy valid cells from phi[lev] (0 ghost cells).
+			// Step 1: copy valid cells from phi_src[lev] (0 ghost cells).
 			//         Ghost cells of phi_extended are left uninitialized here.
-			amrex::MultiFab::Copy(phi_extended, phi[lev], 0, 0, 1, 0);
+			amrex::MultiFab::Copy(phi_extended, phi_src[lev], 0, 0, 1, 0);
 
 			// Step 2: FillBoundary fills ghost cells that can be satisfied by neighboring data:
 			//   - Interior ghost cells (between boxes on different MPI ranks): MPI copy.
@@ -2093,15 +2107,12 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 			amrex::PhysBCFunct<amrex::GpuBndryFuncFab<setFunctorParticleAccel>> phiBdryFunct(geom[lev], phiBC, boundaryFunctor);
 			amrex::PhysBCFunct<amrex::GpuBndryFuncFab<setFunctorParticleAccel>> phiCoarseBdryFunct(geom[lev - 1], phiBC, boundaryFunctor);
 
-			amrex::FillPatchTwoLevels(phi_extended, 0., {&phi[lev - 1]}, {0.}, {&phi[lev]}, {0.}, 0, 0, 1, geom[lev - 1], geom[lev],
+			amrex::FillPatchTwoLevels(phi_extended, 0., {&phi_src[lev - 1]}, {0.}, {&phi_src[lev]}, {0.}, 0, 0, 1, geom[lev - 1], geom[lev],
 						  phiCoarseBdryFunct, 0, phiBdryFunct, 0, refRatio(lev - 1), &amrex::quadratic_interp, phiBC, 0);
 		}
 
 		// check for NaN
 		AMREX_ALWAYS_ASSERT(!phi_extended.contains_nan());
-
-		// Create cell-centered acceleration MultiFab
-		amrex::MultiFab accel_cc(boxArray(lev), DistributionMap(lev), AMREX_SPACEDIM, nghost_acc);
 
 		// Compute acceleration directly from potential gradient at cell centers
 		const auto &phi_arr = phi_extended.const_arrays();
@@ -2118,10 +2129,181 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 		amrex::Gpu::streamSynchronize();
 
 		// accel_cc is guaranteed to be free of NaN as long as phi_extended does not contain NaN.
+	}
+}
 
-		// Kick particles using the acceleration field
+template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLevels(const amrex::Real dt)
+{
+	const BL_PROFILE("AMRSimulation::kickParticlesAllLevels()");
+	// kick particles (do: vel[i] += 0.5 * dt * accel[i])
+
+	// skip if there are no massive particles
+	if (!particleRegister_.HasMassiveParticles()) {
+		return;
+	}
+
+	// NOTE: CIC interpolation requires 1, but particles may have drifted
+	// 	into 1 ghost cell since last particle redistribute.
+	const int nghost_acc = 2;
+
+	// Compute accelerations and kick particles
+	for (int lev = 0; lev <= finest_level; ++lev) {
+		amrex::MultiFab accel_cc(boxArray(lev), DistributionMap(lev), AMREX_SPACEDIM, nghost_acc);
+		computeAccelFromPhi(lev, phi, accel_cc, nghost_acc);
 		particleRegister_.kickParticlesAtLevel(lev, dt, accel_cc);
 	}
+
+	// Remove the force each particle exerts on itself through the refinement hierarchy.
+	subtractParticleSelfForce(dt);
+}
+
+// Remove the gravitational self-force that a coarse/fine boundary induces on each massive
+// particle.
+//
+// On a uniform grid the cloud-in-cell deposition and gather are exact transposes of one
+// another and the Laplacian commutes with the gradient, so a particle exerts no force on
+// itself. On an AMR hierarchy they no longer commute, and a particle within a few cells of a
+// refinement boundary feels a spurious force that scales as G M h^p / d^(p+2) with distance d
+// and coarse/fine interpolation order p (Zhu & Gnedin 2021). Because this force does not come
+// from any potential, it injects momentum and energy: a binary straddling a boundary is
+// propelled sideways. Increasing p only steepens the falloff; it cannot remove the force at
+// d -> 0, which is exactly the regime a particle crossing the boundary passes through.
+//
+// Poisson's equation is linear, so the self-force on particle p is precisely the acceleration
+// p would feel if it were the only mass in the domain. We compute that with one extra solve
+// per massive particle, using the same operator, deposition and gather as the main solve, and
+// subtract it. What remains is the force from the *other* particles only, so linear momentum
+// is conserved to solver tolerance regardless of where the particles sit.
+//
+// Cost: one additional Poisson solve per massive particle per kick. That is affordable for
+// sink/star particles but not for N-body-sized populations, so this is opt-in via
+// quokka.gravity_subtract_self_force.
+template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSelfForce(const amrex::Real dt)
+{
+	if (!gravitySubtractSelfForce_) {
+		return;
+	}
+	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
+		if (!particleRegister_.HasMassiveParticles()) {
+			return;
+		}
+
+		// Every rank must issue the same sequence of (collective) solves, so agree on the
+		// global list of massive particle ids first.
+		const std::vector<amrex::Long> particle_ids = gatherGlobalMassiveParticleIds();
+
+		constexpr int nghost_phi = 1;
+		constexpr int nghost_rhs = 2; // 1 for CIC deposition + 1 for particle drift
+		constexpr int ncomp = 1;
+		const int nghost_acc = 2;
+
+		amrex::Vector<amrex::MultiFab> rhs_self(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> phi_self(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> buffer(finest_level + 1);
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			rhs_self[lev].define(grids[lev], dmap[lev], ncomp, nghost_rhs);
+			phi_self[lev].define(grids[lev], dmap[lev], ncomp, nghost_phi);
+			buffer[lev].define(grids[lev], dmap[lev], ncomp + 1, nghost_rhs);
+		}
+
+		// Net spurious force that the particle set exerts on itself. Removing the self-force
+		// alone does not restore Newton's third law: F_ij = -F_ji requires grad L^-1 to be
+		// antisymmetric, which fails on an AMR hierarchy for the same reason the self-force
+		// is non-zero. We therefore also accumulate sum_i m_i a_i over the particle-particle
+		// interaction and remove its mean below, which enforces momentum conservation for the
+		// particle subsystem without touching the (physical) force the gas exerts on it.
+		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> net_pp_force{AMREX_D_DECL(0.0, 0.0, 0.0)};
+
+		for (const amrex::Long pid : particle_ids) {
+			// Density of this particle alone. No gas contribution: we want only the field
+			// that this particle sources.
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				rhs_self[lev].setVal(0);
+				phi_self[lev].setVal(0);
+				buffer[lev].setVal(0);
+			}
+			particleRegister_.depositMass(amrex::GetVecOfPtrs(buffer), finest_level, Gconst_, pid);
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				quokka::ParticleUtils::roundoffMultiFab(buffer[lev]);
+				amrex::MultiFab::Add(rhs_self[lev], buffer[lev], 0, 0, ncomp, 0);
+			}
+
+			amrex::Real rhs_min = std::numeric_limits<amrex::Real>::max();
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				rhs_min = std::min(rhs_min, rhs_self[lev].min(0));
+			}
+			solvePoissonSystem(rhs_self, phi_self, rhs_min, false);
+
+			// Gather this particle's own acceleration and undo it. At the same time
+			// accumulate the force this particle exerts on all the others, so that the
+			// net particle-particle force can be measured.
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				amrex::MultiFab accel_self(boxArray(lev), DistributionMap(lev), AMREX_SPACEDIM, nghost_acc);
+				computeAccelFromPhi(lev, phi_self, accel_self, nghost_acc);
+
+				const auto sum_all = particleRegister_.sumMassWeightedAccelAtLevel(lev, accel_self, -1);
+				const auto sum_self = particleRegister_.sumMassWeightedAccelAtLevel(lev, accel_self, pid);
+				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
+					net_pp_force[n] += sum_all[n] - sum_self[n];
+				}
+
+				accel_self.mult(-1.0, 0, AMREX_SPACEDIM, nghost_acc);
+				particleRegister_.kickParticlesAtLevel(lev, dt, accel_self, pid);
+			}
+		}
+
+		// Enforce sum_i m_i a_i = 0 over the particle subsystem by removing the mean spurious
+		// acceleration. For two particles this is exactly the pairwise symmetrization
+		// F_ij -> (F_ij - F_ji)/2, and it leaves the relative motion (and hence the orbit)
+		// untouched while making the centre of mass drift-free.
+		amrex::ParallelDescriptor::ReduceRealSum(net_pp_force.data(), AMREX_SPACEDIM);
+		amrex::Real total_mass = particleRegister_.getLocalMassiveParticleMass();
+		amrex::ParallelDescriptor::ReduceRealSum(total_mass);
+
+		if (total_mass > 0.0) {
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				amrex::MultiFab accel_mean(boxArray(lev), DistributionMap(lev), AMREX_SPACEDIM, nghost_acc);
+				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
+					accel_mean.setVal(-net_pp_force[n] / total_mass, n, 1, nghost_acc);
+				}
+				particleRegister_.kickParticlesAtLevel(lev, dt, accel_mean);
+			}
+		}
+	}
+}
+
+// Collect the ids of every massive particle on every rank, so that all ranks agree on the
+// order of the collective single-particle solves in subtractParticleSelfForce.
+template <typename problem_t> auto AMRSimulation<problem_t>::gatherGlobalMassiveParticleIds() -> std::vector<amrex::Long>
+{
+	const std::vector<amrex::Long> local_ids = particleRegister_.getLocalMassiveParticleIds();
+
+	const int nprocs = amrex::ParallelDescriptor::NProcs();
+	const int ioproc = amrex::ParallelDescriptor::IOProcessorNumber();
+	const auto n_local = static_cast<int>(local_ids.size());
+
+	amrex::Vector<int> counts(nprocs, 0);
+	amrex::ParallelDescriptor::Gather(&n_local, 1, counts.data(), 1, ioproc);
+
+	int n_total = 0;
+	amrex::Vector<int> offsets(nprocs, 0);
+	if (amrex::ParallelDescriptor::IOProcessor()) {
+		for (int i = 0; i < nprocs; ++i) {
+			offsets[i] = n_total;
+			n_total += counts[i];
+		}
+	}
+	amrex::ParallelDescriptor::Bcast(&n_total, 1, ioproc);
+
+	std::vector<amrex::Long> all_ids(static_cast<size_t>(n_total), 0);
+	amrex::ParallelDescriptor::Gatherv(local_ids.data(), n_local, all_ids.data(), counts, offsets, ioproc);
+	if (n_total > 0) {
+		amrex::ParallelDescriptor::Bcast(all_ids.data(), static_cast<size_t>(n_total), ioproc);
+	}
+
+	// A deterministic order keeps the sequence of collective solves identical on every rank.
+	std::sort(all_ids.begin(), all_ids.end());
+	return all_ids;
 }
 
 template <typename problem_t> void AMRSimulation<problem_t>::particleMeshInteraction(amrex::Real time, amrex::Real dt)

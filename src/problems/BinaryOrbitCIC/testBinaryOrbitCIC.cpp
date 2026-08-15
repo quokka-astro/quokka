@@ -53,6 +53,10 @@ static bool force_finest_level = true; // NOLINT
 // v = a_self * t.
 static bool print_particle_state = false; // NOLINT
 
+// Tolerance on the drift of the binary's centre of mass, in level-0 cell widths. Zero or
+// negative disables the check (the default, so that existing tests are unaffected).
+static double max_com_disp_tol = -1.0; // NOLINT
+
 template <> struct quokka::EOS_Traits<BinaryOrbit> {
 	static constexpr double gamma = 1.0;	       // isothermal
 	static constexpr double cs_isothermal = 1.3e7; // cm s^{-1}
@@ -75,6 +79,11 @@ template <> struct Physics_Traits<BinaryOrbit> : DefaultPhysicsTraits {
 template <> struct SimulationData<BinaryOrbit> {
 	std::vector<amrex::ParticleReal> time;
 	std::vector<amrex::ParticleReal> dist;
+	// Displacement of the particle centre of mass from its initial position, in level-0 cell
+	// widths. No external force acts on the binary, so any drift is spurious momentum
+	// injected by the gravity solver.
+	std::vector<amrex::ParticleReal> com_disp;
+	std::vector<double> com0;
 };
 
 template <> void QuokkaSimulation<BinaryOrbit>::setInitialConditionsOnGrid(quokka::grid const &grid_elem)
@@ -213,10 +222,36 @@ template <> void QuokkaSimulation<BinaryOrbit>::computeAfterTimestep()
 				const double dist0 = 6.25e12; // cm
 				const amrex::Real cell_dx0 = this->geom[0].CellSize(0);
 
+				// centre of mass: no external force acts on the binary, so any drift is
+				// spurious momentum injected by the gravity solver
+				double mtot = 0.0;
+				double cx = 0.0;
+				double cy = 0.0;
+				double cz = 0.0;
+				for (const auto &p : real_data) {
+					const double m = p[3];
+					mtot += m;
+					cx += m * p[0];
+					cy += m * p[1];
+					cz += m * p[2];
+				}
+				cx /= mtot;
+				cy /= mtot;
+				cz /= mtot;
+				if (userData_.com0.empty()) {
+					userData_.com0 = {cx, cy, cz};
+				}
+				const double dcx = cx - userData_.com0[0];
+				const double dcy = cy - userData_.com0[1];
+				const double dcz = cz - userData_.com0[2];
+				const double com_disp = std::sqrt((dcx * dcx) + (dcy * dcy) + (dcz * dcz)) / cell_dx0;
+
 				// save statistics
 				userData_.time.push_back(tNew_[finest_level]);
 				userData_.dist.push_back((dist - dist0) / cell_dx0);
+				userData_.com_disp.push_back(com_disp);
 				amrex::Print() << "Maximum particle separation: " << dist << " cm, initial separation is " << dist0 << " cm.\n";
+				amrex::Print() << "Centre-of-mass displacement: " << com_disp << " cell widths.\n";
 			}
 		}
 	}
@@ -234,6 +269,7 @@ auto problem_main() -> int
 	pp.query("particles_file", particles_file);
 	pp.query("force_finest_level", force_finest_level);
 	pp.query("print_particle_state", print_particle_state);
+	pp.query("max_com_disp_tol", max_com_disp_tol);
 
 	// Problem initialization
 	QuokkaSimulation<BinaryOrbit> sim;
@@ -286,6 +322,21 @@ auto problem_main() -> int
 		} else {
 			max_deviation = 1.0;
 			amrex::Print() << "No particles in userData_.dist.\n";
+		}
+
+		// The binary is isolated, so its centre of mass must not move. A drift means the
+		// gravity solver injected linear momentum (see subtractParticleSelfForce).
+		if (max_com_disp_tol > 0.0) {
+			double max_com_disp = 0.0;
+			for (const auto &c : sim.userData_.com_disp) {
+				max_com_disp = std::max(max_com_disp, static_cast<double>(c));
+			}
+			amrex::Print() << "max centre-of-mass displacement = " << max_com_disp << " cell widths.\n";
+			if (max_com_disp >= max_com_disp_tol) {
+				status += 1;
+				amrex::Print() << "Test failed (centre of mass drifted " << max_com_disp << " >= tolerance " << max_com_disp_tol
+					       << " cell widths)\n";
+			}
 		}
 
 		if (do_split_particles) {
