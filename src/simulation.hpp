@@ -1010,7 +1010,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 	pp.query("poisson_abstol", abstolPoisson_);
 	pp.query("gravity_coarse_fine_order", gravityCoarseFineOrder_);
 	pp.query("gravity_self_force_mode", gravitySelfForceMode_);
-	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravitySelfForceMode_ == "none" || gravitySelfForceMode_ == "exact" || gravitySelfForceMode_ == "symmetrized" || gravitySelfForceMode_ == "check-symmetry",
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravitySelfForceMode_ == "none" || gravitySelfForceMode_ == "exact" || gravitySelfForceMode_ == "symmetrized" ||
+					     gravitySelfForceMode_ == "check-symmetry",
 					 "quokka.gravity_self_force_mode must be one of: none, exact, symmetrized");
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravityCoarseFineOrder_ >= 2 && gravityCoarseFineOrder_ <= 4, "quokka.gravity_coarse_fine_order must be 2, 3 or 4");
 
