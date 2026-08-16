@@ -206,7 +206,8 @@ class PhysicsParticleDescriptorBase
 	[[nodiscard]] virtual auto computeStellarMassAtBirth() const -> amrex::Real = 0;
 	[[nodiscard]] virtual auto computeStellarMassAtBirthBornByTime(amrex::Real time) const -> amrex::Real = 0;
 
-	virtual void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst, amrex::Long only_id = -1, int only_cpu = -1) = 0;
+	virtual void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst, amrex::Long only_id = -1,
+				 int only_cpu = -1) = 0;
 
 	// Append this rank's massive particles as packed (id, cpu) keys. AMReX identifies a
 	// particle by both, since ids are assigned per rank and collide across ranks.
@@ -413,7 +414,8 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 		if (container_ != nullptr && this->getMassIndex() >= 0) {
 			// zero_out_input is false because we want to accumulate mass
 			// vol_weight is false because MassDeposition does the volume weighting
-			amrex::ParticleToMesh(*container_, rhs, 0, finest_lev, MassDeposition{Gconst, this->getMassIndex(), 0, 1, only_id, only_cpu}, false, false);
+			amrex::ParticleToMesh(*container_, rhs, 0, finest_lev, MassDeposition{Gconst, this->getMassIndex(), 0, 1, only_id, only_cpu}, false,
+					      false);
 
 			if (only_id >= 0) {
 				// Single-particle deposition is used only for the self-force correction,

@@ -21,8 +21,7 @@ constexpr int particle_key_id_bits = 40;
 
 [[nodiscard]] inline auto packParticleKey(amrex::Long id, int cpu) -> amrex::Long
 {
-	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(id >= 0 && id < (amrex::Long(1) << particle_key_id_bits),
-					 "particle id out of range for packParticleKey");
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(id >= 0 && id < (amrex::Long(1) << particle_key_id_bits), "particle id out of range for packParticleKey");
 	return (static_cast<amrex::Long>(cpu) << particle_key_id_bits) | id;
 }
 
