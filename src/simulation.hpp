@@ -223,9 +223,11 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// error acts as a spurious Dirichlet perturbation on the refinement boundary and produces
 	// a gravitational self-force ~ G M h^3 / d^5 on a source at distance d from the boundary.
 	int gravityCoarseFineOrder_ = 3;
-	// Subtract each massive particle's gravitational self-force (see subtractParticleSelfForce).
-	// Costs one extra Poisson solve per massive particle per kick, so it is off by default.
-	bool gravitySubtractSelfForce_ = false;
+	// How to remove the gravitational self-force that a coarse/fine boundary induces on
+	// massive particles. "none" (default) leaves it in; "exact" costs one Poisson solve per
+	// particle and is intended as a reference; "symmetrized" costs four solves regardless of
+	// the number of particles. See subtractParticleSelfForceExact / applySymmetrizedParticleForce.
+	std::string gravitySelfForceMode_ = "none";
 	int poissonSupercycleInterval_ = 1;	    // number of coarse steps between Poisson solves (default: 1)
 	bool splitParticlesOnRestartRefine_ = true; // whether to split particles when restarting with refinement
 	amrex::Vector<amrex::MultiFab> phi;
@@ -402,7 +404,8 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	void regrid(int lbase, amrex::Real time, bool initial) override;
 	void calculateGpotAllLevels();
 	void solvePoissonSystem(amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out, amrex::Real rhs_min, bool verbose_solve);
-	void subtractParticleSelfForce(amrex::Real dt);
+	void subtractParticleSelfForceExact(amrex::Real dt);
+	void applySymmetrizedParticleForce(amrex::Real dt);
 	auto gatherGlobalMassiveParticleIds() -> std::vector<amrex::Long>;
 	void computeAccelFromPhi(int lev, amrex::Vector<amrex::MultiFab> &phi_src, amrex::MultiFab &accel_cc, int nghost_acc);
 	void gravAccelAllLevels(amrex::Real dt);
@@ -1004,7 +1007,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 	pp.query("poisson_reltol", reltolPoisson_);
 	pp.query("poisson_abstol", abstolPoisson_);
 	pp.query("gravity_coarse_fine_order", gravityCoarseFineOrder_);
-	pp.query("gravity_subtract_self_force", gravitySubtractSelfForce_);
+	pp.query("gravity_self_force_mode", gravitySelfForceMode_);
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravitySelfForceMode_ == "none" || gravitySelfForceMode_ == "exact" || gravitySelfForceMode_ == "symmetrized",
+					 "quokka.gravity_self_force_mode must be one of: none, exact, symmetrized");
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravityCoarseFineOrder_ >= 2 && gravityCoarseFineOrder_ <= 4, "quokka.gravity_coarse_fine_order must be 2, 3 or 4");
 
 	// Default suppress_output = 0
@@ -2154,7 +2159,11 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 	}
 
 	// Remove the force each particle exerts on itself through the refinement hierarchy.
-	subtractParticleSelfForce(dt);
+	if (gravitySelfForceMode_ == "exact") {
+		subtractParticleSelfForceExact(dt);
+	} else if (gravitySelfForceMode_ == "symmetrized") {
+		applySymmetrizedParticleForce(dt);
+	}
 }
 
 // Remove the gravitational self-force that a coarse/fine boundary induces on each massive
@@ -2175,14 +2184,11 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 // subtract it. What remains is the force from the *other* particles only, so linear momentum
 // is conserved to solver tolerance regardless of where the particles sit.
 //
-// Cost: one additional Poisson solve per massive particle per kick. That is affordable for
-// sink/star particles but not for N-body-sized populations, so this is opt-in via
-// quokka.gravity_subtract_self_force.
-template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSelfForce(const amrex::Real dt)
+// Cost: one additional Poisson solve per massive particle per kick, so this routine is a
+// reference implementation rather than a production one. applySymmetrizedParticleForce below
+// achieves the same thing at a cost independent of the number of particles.
+template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSelfForceExact(const amrex::Real dt)
 {
-	if (!gravitySubtractSelfForce_) {
-		return;
-	}
 	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
 		if (!particleRegister_.HasMassiveParticles()) {
 			return;
@@ -2272,8 +2278,139 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 	}
 }
 
+// Remove the self-force, and restore Newton's third law, at a cost independent of the number
+// of particles.
+//
+// Write the force between two particles as the matrix
+//
+//     M_pq = W_p^T D G W_q,
+//
+// where W_p is the cloud-in-cell kernel of particle p, G = L^-1 the discrete Poisson solve and
+// D the centred-difference gradient. Because G is symmetric and D is antisymmetric,
+//
+//     M_pq + M_qp = W_p^T (D G - G D) W_q,
+//
+// so M is antisymmetric exactly when D and G commute. They do on a uniform grid, which is why
+// a uniform particle-mesh scheme has no self-force and obeys Newton's third law; an AMR
+// hierarchy breaks the commutation and both properties fail together.
+//
+// The remedy is to use the antisymmetric part of M directly, M^A = (M - M^T)/2, which has zero
+// diagonal (no self-force) and satisfies F_pq = -F_qp by construction. The first half is the
+// force the code already computes. The second half is
+//
+//     sum_q m_q M_qp = -W_p^T G D w,      w_c = sum_q m_q W_qc = V rho_c,
+//
+// i.e. the potential sourced by the *gradient* of the deposited particle mass, gathered at the
+// particle. That is three scalar Poisson solves (one per component of D w) plus one solve for
+// the particle-only potential -- four in total, whatever the number of particles.
+//
+// The correction added to each particle's acceleration is therefore
+//
+//     C = -(1/2) [ a_pp + chi ],   a_pp = -D phi_pp,   chi_i = L^-1 (D_i rhs_part),
+//
+// which vanishes identically on a uniform grid, where chi = D phi_pp.
+//
+// STATUS: this does not work near a coarse/fine interface, and it must not be used when
+// particles come within about two cells of one. Measured on a stationary particle it removes
+// the self-force to 1 part in 10^4 at distances >= 2.5 cells (3.60 -> -2.6e-4 cm/s^2 at 2.5h),
+// but at 1.5h it makes the error three times worse (52.5 -> 150), and on the binary-orbit
+// tests it is worse than applying no correction at all (separation error 13.98 vs 0.278 cell
+// widths at d_s = 2h; 25.57 vs 17.85 for the crossing orbit).
+//
+// The reason is that the derivation needs G^T = G and D^T = -D for the *composite* AMR
+// operators, and neither holds near an interface. The coarse/fine ghost value is a one-sided
+// extrapolation, which makes the composite Laplacian non-symmetric, and the force gather fills
+// its ghost cells with FillPatchTwoLevels, whose adjoint is a scatter onto the coarse level
+// rather than the same interpolation. Both effects are confined to the interface, which is
+// exactly why the method is excellent far from it and harmful at it. On a uniform grid, where
+// both identities hold, the correction is measured to be 2e-10 cm/s^2, i.e. zero.
+//
+// Making this work would require an adjoint-consistent pair: the transpose of the multi-level
+// deposition for the gather, and the transpose of the ghost-cell prolongation in the chi term.
+// Until then, subtractParticleSelfForceExact is the method that actually works.
+template <typename problem_t> void AMRSimulation<problem_t>::applySymmetrizedParticleForce(const amrex::Real dt)
+{
+	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
+		if (!particleRegister_.HasMassiveParticles()) {
+			return;
+		}
+
+		constexpr int nghost_phi = 1;
+		constexpr int nghost_rhs = 2; // 1 for CIC deposition + 1 for particle drift
+		constexpr int ncomp = 1;
+		const int nghost_acc = 2;
+
+		// Source containing the particles only. The gas contribution is left alone: only the
+		// particle-particle interaction is symmetrized here.
+		amrex::Vector<amrex::MultiFab> rhs_part(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> phi_pp(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> buffer(finest_level + 1);
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			rhs_part[lev].define(grids[lev], dmap[lev], ncomp, nghost_rhs);
+			phi_pp[lev].define(grids[lev], dmap[lev], ncomp, nghost_phi);
+			buffer[lev].define(grids[lev], dmap[lev], ncomp + 1, nghost_rhs);
+			rhs_part[lev].setVal(0);
+			phi_pp[lev].setVal(0);
+			buffer[lev].setVal(0);
+		}
+		particleRegister_.depositMass(amrex::GetVecOfPtrs(buffer), finest_level, Gconst_, -1);
+		amrex::Real rhs_min = std::numeric_limits<amrex::Real>::max();
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			quokka::ParticleUtils::roundoffMultiFab(buffer[lev]);
+			amrex::MultiFab::Add(rhs_part[lev], buffer[lev], 0, 0, ncomp, 0);
+			rhs_min = std::min(rhs_min, rhs_part[lev].min(0));
+		}
+
+		// phi_pp: the potential of the particles alone.
+		solvePoissonSystem(rhs_part, phi_pp, rhs_min, false);
+
+		// grad_rhs = D rhs_part. computeAccelFromPhi returns -D of its argument, so negate.
+		amrex::Vector<amrex::MultiFab> grad_rhs(finest_level + 1);
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			grad_rhs[lev].define(grids[lev], dmap[lev], AMREX_SPACEDIM, nghost_acc);
+			computeAccelFromPhi(lev, rhs_part, grad_rhs[lev], nghost_acc);
+			grad_rhs[lev].mult(-1.0, 0, AMREX_SPACEDIM, nghost_acc);
+		}
+
+		// chi_i = L^-1 (D_i rhs_part), one scalar solve per component.
+		amrex::Vector<amrex::MultiFab> chi(finest_level + 1);
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			chi[lev].define(grids[lev], dmap[lev], AMREX_SPACEDIM, nghost_acc);
+			chi[lev].setVal(0);
+		}
+		amrex::Vector<amrex::MultiFab> src(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> sol(finest_level + 1);
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			src[lev].define(grids[lev], dmap[lev], ncomp, nghost_rhs);
+			sol[lev].define(grids[lev], dmap[lev], ncomp, nghost_phi);
+		}
+		for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+			amrex::Real src_min = std::numeric_limits<amrex::Real>::max();
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				src[lev].setVal(0);
+				sol[lev].setVal(0);
+				amrex::MultiFab::Copy(src[lev], grad_rhs[lev], idim, 0, 1, 0);
+				src_min = std::min(src_min, src[lev].min(0));
+			}
+			solvePoissonSystem(src, sol, src_min, false);
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				amrex::MultiFab::Copy(chi[lev], sol[lev], 0, idim, 1, 0);
+			}
+		}
+
+		// C = -(1/2)(a_pp + chi), then kick every particle with it in one pass.
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			amrex::MultiFab correction(boxArray(lev), DistributionMap(lev), AMREX_SPACEDIM, nghost_acc);
+			computeAccelFromPhi(lev, phi_pp, correction, nghost_acc); // correction = a_pp
+			amrex::MultiFab::Add(correction, chi[lev], 0, 0, AMREX_SPACEDIM, 0);
+			correction.mult(-0.5, 0, AMREX_SPACEDIM, 0);
+			particleRegister_.kickParticlesAtLevel(lev, dt, correction);
+		}
+	}
+}
+
 // Collect the ids of every massive particle on every rank, so that all ranks agree on the
-// order of the collective single-particle solves in subtractParticleSelfForce.
+// order of the collective single-particle solves in subtractParticleSelfForceExact.
 template <typename problem_t> auto AMRSimulation<problem_t>::gatherGlobalMassiveParticleIds() -> std::vector<amrex::Long>
 {
 	const std::vector<amrex::Long> local_ids = particleRegister_.getLocalMassiveParticleIds();

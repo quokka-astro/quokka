@@ -27,9 +27,11 @@ problem.refine_x_min = 0.0	# level 1 covers x >= 0
 problem.force_finest_level = 0	# let the particles change level as they orbit
 problem.max_com_disp_tol = 0.05 # the binary is isolated: its centre of mass must not move
 
-# Remove each particle's gravitational self-force. This costs one extra Poisson solve per
-# massive particle per kick, and is what makes boundary crossing safe.
-gravity_subtract_self_force = 1
+# Remove each particle's gravitational self-force. "exact" costs one extra Poisson solve per
+# massive particle per kick, and is what makes boundary crossing safe. The cheaper
+# "symmetrized" mode, whose cost does not scale with the number of particles, is not accurate
+# within ~2 cells of an interface and fails this test (see applySymmetrizedParticleForce).
+gravity_self_force_mode = "exact"
 
 cfl = 0.3
 max_timesteps = 8000
