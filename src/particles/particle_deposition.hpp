@@ -293,9 +293,11 @@ struct MassDeposition {
 	int start_part_comp{}; // Starting component in particle data
 	int start_mesh_comp{}; // Starting component in mesh data
 	int num_comp{};	       // Number of components to deposit
-	// When >= 0, deposit only the particle with this id. Used to build the single-particle
-	// density field needed by the gravitational self-force correction.
+	// When only_id >= 0, deposit only the particle with this (id, cpu). An AMReX particle is
+	// identified by BOTH: ids are handed out per rank, so id alone is not unique across ranks.
+	// Used to build the single-particle density field for the self-force correction.
 	amrex::Long only_id{-1};
+	int only_cpu{-1};
 
 	// Operator to perform mass deposition using linear interpolation
 	template <typename ContainerType>
@@ -303,7 +305,7 @@ struct MassDeposition {
 							    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &plo,
 							    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &dxi) const noexcept
 	{
-		if (only_id >= 0 && p.id() != only_id) {
+		if (only_id >= 0 && (p.id() != only_id || p.cpu() != only_cpu)) {
 			return;
 		}
 		amrex::ParticleInterpolator::Linear interp(p, plo, dxi);

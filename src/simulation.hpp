@@ -2227,7 +2227,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 		// particle subsystem without touching the (physical) force the gas exerts on it.
 		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> net_pp_force{AMREX_D_DECL(0.0, 0.0, 0.0)};
 
-		for (const amrex::Long pid : particle_ids) {
+		for (const amrex::Long pkey : particle_ids) {
+			const amrex::Long pid = quokka::ParticleUtils::unpackParticleId(pkey);
+			const int pcpu = quokka::ParticleUtils::unpackParticleCpu(pkey);
 			// Density of this particle alone. No gas contribution: we want only the field
 			// that this particle sources.
 			for (int lev = 0; lev <= finest_level; ++lev) {
@@ -2235,7 +2237,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 				phi_self[lev].setVal(0);
 				buffer[lev].setVal(0);
 			}
-			particleRegister_.depositMass(amrex::GetVecOfPtrs(buffer), finest_level, Gconst_, pid);
+			particleRegister_.depositMass(amrex::GetVecOfPtrs(buffer), finest_level, Gconst_, pid, pcpu);
 			for (int lev = 0; lev <= finest_level; ++lev) {
 				quokka::ParticleUtils::roundoffMultiFab(buffer[lev]);
 				amrex::MultiFab::Add(rhs_self[lev], buffer[lev], 0, 0, ncomp, 0);
@@ -2255,13 +2257,13 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 				computeAccelFromPhi(lev, phi_self, accel_self, nghost_acc);
 
 				const auto sum_all = particleRegister_.sumMassWeightedAccelAtLevel(lev, accel_self, -1);
-				const auto sum_self = particleRegister_.sumMassWeightedAccelAtLevel(lev, accel_self, pid);
+				const auto sum_self = particleRegister_.sumMassWeightedAccelAtLevel(lev, accel_self, pid, pcpu);
 				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
 					net_pp_force[n] += sum_all[n] - sum_self[n];
 				}
 
 				accel_self.mult(-1.0, 0, AMREX_SPACEDIM, nghost_acc);
-				particleRegister_.kickParticlesAtLevel(lev, dt, accel_self, pid);
+				particleRegister_.kickParticlesAtLevel(lev, dt, accel_self, pid, pcpu);
 			}
 		}
 
@@ -2355,14 +2357,16 @@ template <typename problem_t> void AMRSimulation<problem_t>::checkPoissonSymmetr
 			buffer[lev].define(grids[lev], dmap[lev], ncomp + 1, nghost_rhs);
 		}
 
-		auto build = [&](amrex::Long pid, amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out) {
+		auto build = [&](amrex::Long pkey, amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out) {
+			const amrex::Long pid = quokka::ParticleUtils::unpackParticleId(pkey);
+			const int pcpu = quokka::ParticleUtils::unpackParticleCpu(pkey);
 			amrex::Real rhs_min = std::numeric_limits<amrex::Real>::max();
 			for (int lev = 0; lev <= finest_level; ++lev) {
 				rhs[lev].setVal(0);
 				phi_out[lev].setVal(0);
 				buffer[lev].setVal(0);
 			}
-			particleRegister_.depositMass(amrex::GetVecOfPtrs(buffer), finest_level, Gconst_, pid);
+			particleRegister_.depositMass(amrex::GetVecOfPtrs(buffer), finest_level, Gconst_, pid, pcpu);
 			for (int lev = 0; lev <= finest_level; ++lev) {
 				quokka::ParticleUtils::roundoffMultiFab(buffer[lev]);
 				amrex::MultiFab::Add(rhs[lev], buffer[lev], 0, 0, ncomp, 0);
@@ -2514,8 +2518,10 @@ template <typename problem_t> void AMRSimulation<problem_t>::applySymmetrizedPar
 	}
 }
 
-// Collect the ids of every massive particle on every rank, so that all ranks agree on the
-// order of the collective single-particle solves in subtractParticleSelfForceExact.
+// Collect packed (id, cpu) keys for every massive particle on every rank, so that all ranks
+// agree on the order of the collective single-particle solves in subtractParticleSelfForceExact.
+// The cpu half matters: ids are assigned per rank, so id alone is not globally unique and
+// filtering on it merges distinct particles.
 template <typename problem_t> auto AMRSimulation<problem_t>::gatherGlobalMassiveParticleIds() -> std::vector<amrex::Long>
 {
 	const std::vector<amrex::Long> local_ids = particleRegister_.getLocalMassiveParticleIds();
