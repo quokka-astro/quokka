@@ -405,6 +405,8 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	void calculateGpotAllLevels();
 	void solvePoissonSystem(amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out, amrex::Real rhs_min, bool verbose_solve);
 	void subtractParticleSelfForceExact(amrex::Real dt);
+	void checkPoissonSymmetry();
+	auto compositeDot(amrex::Vector<amrex::MultiFab> &u, amrex::Vector<amrex::MultiFab> &v) -> amrex::Real;
 	void applySymmetrizedParticleForce(amrex::Real dt);
 	auto gatherGlobalMassiveParticleIds() -> std::vector<amrex::Long>;
 	void computeAccelFromPhi(int lev, amrex::Vector<amrex::MultiFab> &phi_src, amrex::MultiFab &accel_cc, int nghost_acc);
@@ -1008,7 +1010,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 	pp.query("poisson_abstol", abstolPoisson_);
 	pp.query("gravity_coarse_fine_order", gravityCoarseFineOrder_);
 	pp.query("gravity_self_force_mode", gravitySelfForceMode_);
-	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravitySelfForceMode_ == "none" || gravitySelfForceMode_ == "exact" || gravitySelfForceMode_ == "symmetrized",
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravitySelfForceMode_ == "none" || gravitySelfForceMode_ == "exact" || gravitySelfForceMode_ == "symmetrized" || gravitySelfForceMode_ == "check-symmetry",
 					 "quokka.gravity_self_force_mode must be one of: none, exact, symmetrized");
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravityCoarseFineOrder_ >= 2 && gravityCoarseFineOrder_ <= 4, "quokka.gravity_coarse_fine_order must be 2, 3 or 4");
 
@@ -2159,6 +2161,10 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 	}
 
 	// Remove the force each particle exerts on itself through the refinement hierarchy.
+	if (gravitySelfForceMode_ == "check-symmetry") {
+		checkPoissonSymmetry();
+		return;
+	}
 	if (gravitySelfForceMode_ == "exact") {
 		subtractParticleSelfForceExact(dt);
 	} else if (gravitySelfForceMode_ == "symmetrized") {
@@ -2275,6 +2281,104 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 				particleRegister_.kickParticlesAtLevel(lev, dt, accel_mean);
 			}
 		}
+	}
+}
+
+// Composite inner product <u,v> over the AMR hierarchy: volume-weighted, counting each point
+// in space once by skipping coarse cells that a finer level covers.
+template <typename problem_t> auto AMRSimulation<problem_t>::compositeDot(amrex::Vector<amrex::MultiFab> &u, amrex::Vector<amrex::MultiFab> &v) -> amrex::Real
+{
+	amrex::Real total = 0.0;
+	for (int lev = 0; lev <= finest_level; ++lev) {
+		const auto dx = geom[lev].CellSizeArray();
+		const amrex::Real dV = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
+
+		amrex::iMultiFab mask;
+		if (lev < finest_level) {
+			// 1 where this level is the finest, 0 where a finer level covers it
+			mask = amrex::makeFineMask(grids[lev], dmap[lev], boxArray(lev + 1), refRatio(lev), 1, 0);
+		} else {
+			mask.define(grids[lev], dmap[lev], 1, 0);
+			mask.setVal(1);
+		}
+
+		amrex::ReduceOps<amrex::ReduceOpSum> reduce_op;
+		amrex::ReduceData<amrex::Real> reduce_data(reduce_op);
+		using ReduceTuple = typename decltype(reduce_data)::Type;
+
+		for (amrex::MFIter mfi(u[lev]); mfi.isValid(); ++mfi) {
+			const amrex::Box &bx = mfi.validbox();
+			const auto ua = u[lev].const_array(mfi);
+			const auto va = v[lev].const_array(mfi);
+			const auto ma = mask.const_array(mfi);
+			reduce_op.eval(bx, reduce_data, [=] AMREX_GPU_DEVICE(int i, int j, int k) -> ReduceTuple {
+				return {ma(i, j, k) == 1 ? ua(i, j, k) * va(i, j, k) * dV : 0.0};
+			});
+		}
+		total += amrex::get<0>(reduce_data.value(reduce_op));
+	}
+	amrex::ParallelDescriptor::ReduceRealSum(total);
+	return total;
+}
+
+// Diagnostic: is the composite AMR Poisson solve self-adjoint?
+//
+// The O(1) symmetrized correction below needs G^T = G. This measures it directly: for two
+// single-particle sources rho_A and rho_B, symmetry of G is equivalent to
+// <rho_B, G rho_A> = <rho_A, G rho_B>. Any difference beyond solver tolerance means no
+// choice of adjoint-consistent deposition or gradient can make the particle force
+// antisymmetric, because the solve in the middle is not symmetric to begin with.
+template <typename problem_t> void AMRSimulation<problem_t>::checkPoissonSymmetry()
+{
+	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
+		const std::vector<amrex::Long> ids = gatherGlobalMassiveParticleIds();
+		if (ids.size() < 2) {
+			amrex::Print() << "[SYMMETRY] need at least two massive particles\n";
+			return;
+		}
+
+		constexpr int nghost_phi = 1;
+		constexpr int nghost_rhs = 2;
+		constexpr int ncomp = 1;
+
+		amrex::Vector<amrex::MultiFab> rhs_a(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> rhs_b(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> phi_a(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> phi_b(finest_level + 1);
+		amrex::Vector<amrex::MultiFab> buffer(finest_level + 1);
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			rhs_a[lev].define(grids[lev], dmap[lev], ncomp, nghost_rhs);
+			rhs_b[lev].define(grids[lev], dmap[lev], ncomp, nghost_rhs);
+			phi_a[lev].define(grids[lev], dmap[lev], ncomp, nghost_phi);
+			phi_b[lev].define(grids[lev], dmap[lev], ncomp, nghost_phi);
+			buffer[lev].define(grids[lev], dmap[lev], ncomp + 1, nghost_rhs);
+		}
+
+		auto build = [&](amrex::Long pid, amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out) {
+			amrex::Real rhs_min = std::numeric_limits<amrex::Real>::max();
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				rhs[lev].setVal(0);
+				phi_out[lev].setVal(0);
+				buffer[lev].setVal(0);
+			}
+			particleRegister_.depositMass(amrex::GetVecOfPtrs(buffer), finest_level, Gconst_, pid);
+			for (int lev = 0; lev <= finest_level; ++lev) {
+				quokka::ParticleUtils::roundoffMultiFab(buffer[lev]);
+				amrex::MultiFab::Add(rhs[lev], buffer[lev], 0, 0, ncomp, 0);
+				rhs_min = std::min(rhs_min, rhs[lev].min(0));
+			}
+			solvePoissonSystem(rhs, phi_out, rhs_min, false);
+		};
+
+		build(ids[0], rhs_a, phi_a);
+		build(ids[1], rhs_b, phi_b);
+
+		const amrex::Real i1 = compositeDot(rhs_b, phi_a);
+		const amrex::Real i2 = compositeDot(rhs_a, phi_b);
+		const amrex::Real denom = 0.5 * (std::abs(i1) + std::abs(i2));
+		amrex::Print() << std::format("[SYMMETRY] <rho_B, G rho_A> = {:.14e}\n", i1);
+		amrex::Print() << std::format("[SYMMETRY] <rho_A, G rho_B> = {:.14e}\n", i2);
+		amrex::Print() << std::format("[SYMMETRY] relative asymmetry = {:.6e}\n", denom > 0.0 ? std::abs(i1 - i2) / denom : 0.0);
 	}
 }
 
