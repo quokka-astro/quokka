@@ -41,6 +41,18 @@ static bool verify_particle_layout = false; // NOLINT
 // geometry used by Zhu & Gnedin (2021) to expose gravitational self-force errors.
 static double refine_x_min = std::numeric_limits<double>::quiet_NaN(); // NOLINT
 
+// Self-force calibration only: an explicit axis-aligned refinement box. When any component of
+// refine_box_lo/hi is finite, cells inside [refine_box_lo, refine_box_hi] are tagged instead
+// of the x >= refine_x_min half-space. This exposes coarse/fine faces, edges and corners, and
+// thin refined slabs, so that the locality and superposition assumptions behind the tabulated
+// self-force kernel can be tested against the exact self-force.
+static std::array<double, AMREX_SPACEDIM> refine_box_lo{AMREX_D_DECL(std::numeric_limits<double>::quiet_NaN(), // NOLINT
+								    std::numeric_limits<double>::quiet_NaN(),
+								    std::numeric_limits<double>::quiet_NaN())};
+static std::array<double, AMREX_SPACEDIM> refine_box_hi{AMREX_D_DECL(std::numeric_limits<double>::quiet_NaN(), // NOLINT
+								    std::numeric_limits<double>::quiet_NaN(),
+								    std::numeric_limits<double>::quiet_NaN())};
+
 // ASCII file holding the initial particle positions/velocities.
 static std::string particles_file = "../inputs/BinaryOrbit_particles.txt"; // NOLINT
 
@@ -120,14 +132,35 @@ template <> void QuokkaSimulation<BinaryOrbit>::createInitialCICParticles()
 
 template <> void QuokkaSimulation<BinaryOrbit>::refineGrid(int lev, amrex::TagBoxArray &tags, amrex::Real /*time*/, int /*ngrow*/)
 {
+	auto const &dx = geom[lev].CellSizeArray();
+	auto const &plo = geom[lev].ProbLoArray();
+
+	// An explicit refinement box wins if one was given (self-force kernel calibration).
+	const bool use_box = std::isfinite(refine_box_lo[0]);
+	if (use_box) {
+		const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> blo{AMREX_D_DECL(refine_box_lo[0], refine_box_lo[1], refine_box_lo[2])};
+		const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> bhi{AMREX_D_DECL(refine_box_hi[0], refine_box_hi[1], refine_box_hi[2])};
+		for (amrex::MFIter mfi(state_new_cc_[lev]); mfi.isValid(); ++mfi) {
+			const amrex::Box &box = mfi.validbox();
+			const auto tag = tags.array(mfi);
+			amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+				const amrex::Real x = plo[0] + (static_cast<amrex::Real>(i) + 0.5) * dx[0];
+				const amrex::Real y = plo[1] + (static_cast<amrex::Real>(j) + 0.5) * dx[1];
+				const amrex::Real z = plo[2] + (static_cast<amrex::Real>(k) + 0.5) * dx[2];
+				if (x >= blo[0] && x <= bhi[0] && y >= blo[1] && y <= bhi[1] && z >= blo[2] && z <= bhi[2]) {
+					tag(i, j, k) = amrex::TagBox::SET;
+				}
+			});
+		}
+		return;
+	}
+
 	// Static mesh refinement: tag the x >= refine_x_min half of the domain, so that the
 	// binary orbits next to a fixed planar coarse/fine boundary at x = refine_x_min.
 	if (!std::isfinite(refine_x_min)) {
 		return;
 	}
 
-	auto const &dx = geom[lev].CellSizeArray();
-	auto const &plo = geom[lev].ProbLoArray();
 	const amrex::Real x_boundary = refine_x_min;
 
 	for (amrex::MFIter mfi(state_new_cc_[lev]); mfi.isValid(); ++mfi) {
@@ -266,6 +299,8 @@ auto problem_main() -> int
 	pp.query("split_factor", split_factor);
 	pp.query("verify_particle_layout", verify_particle_layout);
 	pp.query("refine_x_min", refine_x_min);
+	pp.query("refine_box_lo", refine_box_lo);
+	pp.query("refine_box_hi", refine_box_hi);
 	pp.query("particles_file", particles_file);
 	pp.query("force_finest_level", force_finest_level);
 	pp.query("print_particle_state", print_particle_state);
