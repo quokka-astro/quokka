@@ -2442,6 +2442,12 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 		if (!particleRegister_.HasMassiveParticles()) {
 			return;
 		}
+		if (finest_level == 0) {
+			// No refinement, so no coarse/fine interface: the self-force is zero and
+			// Newton's third law holds exactly. Returning here keeps a single-level run
+			// bitwise identical to gravity_self_force_mode = "none".
+			return;
+		}
 		// The table is tied to the discrete operator it was calibrated against: coarse/fine
 		// order 3 (the AMReX/Quokka default) and a refinement ratio of 2. Anything else needs
 		// a regenerated table, so refuse rather than apply the wrong numbers. The default
