@@ -11,7 +11,6 @@ Run from the repository root.
 import os
 import subprocess
 import sys
-import tempfile
 
 import numpy as np
 
