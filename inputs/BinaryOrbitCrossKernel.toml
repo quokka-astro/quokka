@@ -1,0 +1,54 @@
+# Binary orbiting ACROSS a static coarse/fine boundary.
+#
+# Level 1 covers x >= 0 and refinement does NOT follow the particles, so each particle spends
+# half of every orbit on level 0 and half on level 1, crossing the interface four times per
+# orbit. This is the situation that arises in static-mesh-refinement runs where particles are
+# allowed to move between levels rather than dragging the finest level along with them.
+#
+# Without the self-force correction a particle at the interface feels a spurious force many
+# times the binary's own gravity: the separation error passes the 0.18 cell-width tolerance
+# after 0.29 orbits and reaches 18 cell widths by two orbits, and the centre of mass is
+# propelled right out of the region. With quokka.gravity_subtract_self_force = 1 both the
+# separation and the centre of mass stay put.
+geometry.prob_lo = [-2.5e13, -2.5e13, -2.5e13]
+geometry.prob_hi = [2.5e13, 2.5e13, 2.5e13]
+quokka.bc = ["periodic", "periodic", "reflecting"]
+
+amr.v = 0
+
+amr.n_cell = [32, 32, 32]
+amr.max_level = 1
+amr.blocking_factor = 8
+amr.max_grid_size = 32
+amr.n_error_buf = 0  # no buffer: the coarse/fine boundary sits exactly at x = 0
+amr.grid_eff = 1.0
+
+problem.refine_x_min = 0.0	# level 1 covers x >= 0
+problem.force_finest_level = 0	# let the particles change level as they orbit
+problem.max_com_disp_tol = 0.05 # the binary is isolated: its centre of mass must not move
+
+# Remove each particle's gravitational self-force with the tabulated kernel, which costs NO
+# extra Poisson solves: the self-force is exactly linear in the particle mass, scales as h^-2,
+# and falls off as d^-5, so it is a local function of the coarse/fine geometry that is
+# precomputed once and looked up at runtime. This is the production method; "exact" solves the
+# same problem at one extra solve per massive particle and is kept as the reference the table
+# is validated against (see BinaryOrbitCross.toml).
+#
+# remove_net_force = 2 restores momentum conservation by reusing the potential the main solve
+# already produced, so it too costs no extra solve. It also cancels the physical net force the
+# gas exerts on the particle set, which is why it is only valid when the gas contributes
+# negligible self-gravity -- true here, where the binary is isolated. Use 1 (one solve per
+# kick, independent of the particle count) when the gas self-gravitates.
+gravity_self_force_mode = "kernel"
+gravity_self_force_remove_net_force = 2
+
+cfl = 0.3
+max_timesteps = 8000
+stop_time = 3.8e6  # s = 2 orbital periods
+
+do_reflux = 1
+do_subcycle = 0
+
+checkpoint_interval = -1
+plotfile_interval = -1
+derived_vars = "gpot"
