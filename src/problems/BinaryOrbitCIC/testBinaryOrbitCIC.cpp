@@ -47,11 +47,9 @@ static double refine_x_min = std::numeric_limits<double>::quiet_NaN(); // NOLINT
 // thin refined slabs, so that the locality and superposition assumptions behind the tabulated
 // self-force kernel can be tested against the exact self-force.
 static std::array<double, AMREX_SPACEDIM> refine_box_lo{AMREX_D_DECL(std::numeric_limits<double>::quiet_NaN(), // NOLINT
-								    std::numeric_limits<double>::quiet_NaN(),
-								    std::numeric_limits<double>::quiet_NaN())};
+								     std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN())};
 static std::array<double, AMREX_SPACEDIM> refine_box_hi{AMREX_D_DECL(std::numeric_limits<double>::quiet_NaN(), // NOLINT
-								    std::numeric_limits<double>::quiet_NaN(),
-								    std::numeric_limits<double>::quiet_NaN())};
+								     std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN())};
 
 // ASCII file holding the initial particle positions/velocities.
 static std::string particles_file = "../inputs/BinaryOrbit_particles.txt"; // NOLINT

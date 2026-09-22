@@ -41,8 +41,8 @@
 /// self_force_kernel_data.hpp. Nothing here does any Poisson solve.
 
 #include "AMReX_Array4.H"
-#include "AMReX_GpuQualifiers.H"
 #include "AMReX_Extension.H"
+#include "AMReX_GpuQualifiers.H"
 #include "AMReX_Math.H"
 #include "AMReX_REAL.H"
 
@@ -147,10 +147,11 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto foldTangential(amrex::Real &w) noe
 //              false on level 0.
 // mask_fine  : 1 where the next finer level covers the cell, 0 otherwise. Pass have_fine =
 //              false on the finest level.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void
-selfAccel(const TableView tab, const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &pos, const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &plo,
-	  const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &dxinv, const amrex::Array4<const int> &mask_self, const bool have_self,
-	  const amrex::Array4<const int> &mask_fine, const bool have_fine, const amrex::Real pref, amrex::Real *accel) noexcept
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void selfAccel(const TableView tab, const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &pos,
+							const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &plo,
+							const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &dxinv, const amrex::Array4<const int> &mask_self,
+							const bool have_self, const amrex::Array4<const int> &mask_fine, const bool have_fine,
+							const amrex::Real pref, amrex::Real *accel) noexcept
 {
 	accel[0] = 0.0;
 	accel[1] = 0.0;

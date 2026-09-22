@@ -28,7 +28,6 @@ namespace filesystem = experimental::filesystem;
 }
 #endif
 #include <fstream>
-#include <sstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -36,6 +35,7 @@ namespace filesystem = experimental::filesystem;
 #include <optional>
 #include <ostream>
 #include <ranges>
+#include <sstream>
 #include <stdexcept>
 #include <variant>
 
@@ -54,10 +54,10 @@ namespace filesystem = experimental::filesystem;
 #include "AMReX_FillPatchUtil.H"
 #include "AMReX_FillPatcher.H"
 #include "AMReX_Geometry.H"
+#include "AMReX_GpuContainers.H"
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_INT.H"
 #include "AMReX_IndexType.H"
-#include "AMReX_GpuContainers.H"
 #include "AMReX_IntVect.H"
 #include "AMReX_Interpolater.H"
 #include "AMReX_MultiFab.H"
@@ -1042,10 +1042,11 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 	pp.query("gravity_self_force_remove_net_force", selfForceKernelRemoveNetForce_);
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(selfForceKernelRemoveNetForce_ >= 0 && selfForceKernelRemoveNetForce_ <= 2,
 					 "gravity_self_force_remove_net_force must be 0, 1 or 2");
-	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravitySelfForceMode_ == "none" || gravitySelfForceMode_ == "exact" || gravitySelfForceMode_ == "symmetrized" ||
-					     gravitySelfForceMode_ == "check-symmetry" || gravitySelfForceMode_ == "probe" ||
-					     gravitySelfForceMode_ == "kernel" || gravitySelfForceMode_ == "kernel-check",
-					 "quokka.gravity_self_force_mode must be one of: none, exact, symmetrized, check-symmetry, probe, kernel, kernel-check");
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+	    gravitySelfForceMode_ == "none" || gravitySelfForceMode_ == "exact" || gravitySelfForceMode_ == "symmetrized" ||
+		gravitySelfForceMode_ == "check-symmetry" || gravitySelfForceMode_ == "probe" || gravitySelfForceMode_ == "kernel" ||
+		gravitySelfForceMode_ == "kernel-check",
+	    "quokka.gravity_self_force_mode must be one of: none, exact, symmetrized, check-symmetry, probe, kernel, kernel-check");
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravityCoarseFineOrder_ >= 2 && gravityCoarseFineOrder_ <= 4, "quokka.gravity_coarse_fine_order must be 2, 3 or 4");
 
 	// Default suppress_output = 0
@@ -2343,8 +2344,8 @@ template <typename problem_t> auto AMRSimulation<problem_t>::selfForceTableView(
 		selfForceTableCoarse_.resize(nc);
 		amrex::Gpu::copy(amrex::Gpu::hostToDevice, std::begin(quokka::SelfForceKernel::fine_table), std::end(quokka::SelfForceKernel::fine_table),
 				 selfForceTableFine_.begin());
-		amrex::Gpu::copy(amrex::Gpu::hostToDevice, std::begin(quokka::SelfForceKernel::coarse_table),
-				 std::end(quokka::SelfForceKernel::coarse_table), selfForceTableCoarse_.begin());
+		amrex::Gpu::copy(amrex::Gpu::hostToDevice, std::begin(quokka::SelfForceKernel::coarse_table), std::end(quokka::SelfForceKernel::coarse_table),
+				 selfForceTableCoarse_.begin());
 	}
 	return quokka::SelfForceKernel::TableView{selfForceTableFine_.dataPtr(), selfForceTableCoarse_.dataPtr()};
 }
@@ -2365,8 +2366,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 
 	if (lev > 0) {
 		mask_self.define(grids[lev], dmap[lev], 1, ng);
-		mask_self.setVal(0);		     // ghost cells included
-		mask_self.setVal(1, 0, 1, 0);	     // valid cells of this level
+		mask_self.setVal(0);				 // ghost cells included
+		mask_self.setVal(1, 0, 1, 0);			 // valid cells of this level
 		mask_self.FillBoundary(geom[lev].periodicity()); // ghost cells owned by other boxes of this level
 
 		// Ghost cells that lie outside the physical domain are not coarse cells. Periodic
@@ -2452,9 +2453,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 		// order 3 (the AMReX/Quokka default) and a refinement ratio of 2. Anything else needs
 		// a regenerated table, so refuse rather than apply the wrong numbers. The default
 		// amrex.mlmg_cf_interp_order is also assumed and is not checkable from here.
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravityCoarseFineOrder_ == 3,
-						 "gravity_self_force_mode=kernel is calibrated for gravity_coarse_fine_order=3; "
-						 "regenerate the table with scripts/selfforce_kernel_gen.py for any other order");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gravityCoarseFineOrder_ == 3, "gravity_self_force_mode=kernel is calibrated for gravity_coarse_fine_order=3; "
+									       "regenerate the table with scripts/selfforce_kernel_gen.py for any other order");
 		for (int lev = 0; lev < finest_level; ++lev) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(refRatio(lev) == amrex::IntVect(2),
 							 "gravity_self_force_mode=kernel is calibrated for a refinement ratio of 2");
@@ -2642,7 +2642,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::diagnoseSelfForceKe
 // This is the same quantity subtractParticleSelfForceExact removes, returned instead of
 // applied. It is the ground truth every cheaper scheme has to reproduce, and the primitive the
 // offline kernel calibration is built on. Collective: every rank must call it.
-template <typename problem_t> auto AMRSimulation<problem_t>::measureSelfAccel(const amrex::Long pid, const int pcpu) -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
+template <typename problem_t>
+auto AMRSimulation<problem_t>::measureSelfAccel(const amrex::Long pid, const int pcpu) -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
 {
 	amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> a_self{AMREX_D_DECL(0.0, 0.0, 0.0)};
 #if AMREX_SPACEDIM == 3
@@ -2774,8 +2775,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::probeSelfForceSweep
 				amrex::iMultiFab mask_self;
 				amrex::iMultiFab mask_fine;
 				buildSelfForceMasks(lev, mask_self, mask_fine);
-				const auto partial = particleRegister_.applySelfForceKernelAtLevel(
-				    lev, 0.0, lev > 0 ? &mask_self : nullptr, lev < finest_level ? &mask_fine : nullptr, tab, Gconst_);
+				const auto partial = particleRegister_.applySelfForceKernelAtLevel(lev, 0.0, lev > 0 ? &mask_self : nullptr,
+												   lev < finest_level ? &mask_fine : nullptr, tab, Gconst_);
 				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
 					k[n] += partial[n];
 				}
