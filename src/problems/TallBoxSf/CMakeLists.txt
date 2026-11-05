@@ -23,4 +23,11 @@ if (AMReX_SPACEDIM EQUAL 3)
     if(AMReX_GPU_BACKEND MATCHES "CUDA")
         setup_target_for_cuda_compilation(TallBoxSfFuv)
     endif()
+
+    # The same, with the dust abundance (dust opacity and photoelectric heating) scaled to Z = 0.2 Z_sun.
+    add_executable(TallBoxSfFuvZ02 TallBoxSfFuv.cpp ../../turbulence/TurbDataReader.cpp ${QuokkaObjSources})
+    target_compile_definitions(TallBoxSfFuvZ02 PRIVATE TALLBOXSFFUV_ZDUST=0.2)
+    if(AMReX_GPU_BACKEND MATCHES "CUDA")
+        setup_target_for_cuda_compilation(TallBoxSfFuvZ02)
+    endif()
 endif()

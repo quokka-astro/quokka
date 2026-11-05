@@ -5,7 +5,8 @@
 /// StochasticStellarPop particles radiate with luminosities interpolated from a slug2 table
 /// (particles.rad_table, e.g. src/problems/TallBoxSf/slug-fuv.csv). Both groups are dust-absorption-only
 /// bands: dust absorbs them and they push on the gas, but they do not heat the gas thermally. Both bands drive
-/// cell-by-cell photoelectric heating with efficiency 0.05.
+/// cell-by-cell photoelectric heating with efficiency 0.05 * Z_dust. The dust opacity also scales with Z_dust
+/// (Z / Z_sun: 1 in the TallBoxSfFuv executable, 0.2 in TallBoxSfFuvZ02).
 ///
 /// The intended use is to restart a hydro-only TallBoxSf checkpoint (restartfile=<chk>). The radiation
 /// variables are then set to the floor and the particle luminosities to zero; the luminosity table fills
@@ -50,8 +51,16 @@ constexpr int n_groups = 2; // FUV and LW
 // "1.653E+02 = M_gas/M_dust for this dust model (assuming He/H=0.096)"
 constexpr double gas_to_dust_mass_ratio = 1.653e2;					  // M_gas / M_dust
 constexpr amrex::GpuArray<double, n_groups + 1> K_abs_dust = {4.486e4, 8.246e4, 1.310e5}; // cm^2 per g of dust
-constexpr amrex::GpuArray<double, n_groups + 1> kappa_dust = {K_abs_dust.arr[0] / gas_to_dust_mass_ratio, K_abs_dust.arr[1] / gas_to_dust_mass_ratio,
-							      K_abs_dust.arr[2] / gas_to_dust_mass_ratio}; // cm^2 per g of gas
+// Dust abundance relative to the Milky Way model above, taken equal to the metallicity Z / Z_sun. The dust-to-gas ratio, and with
+// it the dust opacity and the photoelectric heating rate per H, scale linearly with it. It is a compile-time constant: the
+// TallBoxSfFuvZ02 target sets it to 0.2 (see CMakeLists.txt).
+#ifndef TALLBOXSFFUV_ZDUST
+#define TALLBOXSFFUV_ZDUST 1.0
+#endif
+constexpr double Z_dust = TALLBOXSFFUV_ZDUST;
+constexpr amrex::GpuArray<double, n_groups + 1> kappa_dust = {Z_dust * K_abs_dust.arr[0] / gas_to_dust_mass_ratio,
+							      Z_dust * K_abs_dust.arr[1] / gas_to_dust_mass_ratio,
+							      Z_dust * K_abs_dust.arr[2] / gas_to_dust_mass_ratio}; // cm^2 per g of gas
 constexpr double Erad_floor = 1.0e-25; // erg cm^-3, ~1e-12 of the Habing field energy density
 constexpr double chat_over_c = 1.0e-2; // reduced speed of light
 
@@ -111,8 +120,9 @@ template <> struct RadSystem_Traits<TallBoxSfFuv> {
 	// dust absorbs the bands and they exert radiation force, but the absorbed energy does not heat the gas
 	static constexpr bool dust_absorption_only = true;
 	// cell-by-cell photoelectric heating from the local FUV and LW field (Bate & Keto 2015, Eq. 26); this replaces
-	// use_sfh_based_pe_heating, which must be off
-	static constexpr amrex::GpuArray<double, n_groups> pe_heating_efficiency = {0.05, 0.05};
+	// use_sfh_based_pe_heating, which must be off. The rate coefficient is calibrated for Milky Way dust and does not use kappa,
+	// so the efficiency carries the dust abundance Z_dust.
+	static constexpr amrex::GpuArray<double, n_groups> pe_heating_efficiency = {0.05 * Z_dust, 0.05 * Z_dust};
 };
 
 template <>
@@ -616,6 +626,13 @@ auto problem_main() -> int
 	if constexpr (Physics_Traits<TallBoxSfFuv>::numPassiveScalars > 0) {
 		AMREX_ALWAYS_ASSERT(!std::isnan(sim.userData_.initial_scalar_density));
 	}
+
+	// Z_dust is fixed at compile time; problem.Z_dust (optional) guards against running an input file with the wrong executable
+	double Z_dust_input = Z_dust;
+	pp.query("Z_dust", Z_dust_input);
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(Z_dust_input - Z_dust) < 1.0e-12,
+					 "problem.Z_dust differs from the Z_dust of this executable (TallBoxSfFuv: 1, TallBoxSfFuvZ02: 0.2)");
+	amrex::Print() << "Dust abundance Z_dust = " << Z_dust << " (dust opacity and photoelectric heating scaled by it)\n";
 
 	// particles.scalar_yield_per_SN must be set as well, and it should be greater than (initial_scalar_density * (128 pc)^3),
 	// so that the SN ejected metal density in SN remnant is greater than the background density.
