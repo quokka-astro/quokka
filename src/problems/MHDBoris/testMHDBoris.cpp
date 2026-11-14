@@ -183,6 +183,9 @@ struct Integrals {
 	double px = 0.0;     // momentum rho u
 	double py = 0.0;     //
 	double pz = 0.0;     //
+	double pBx = 0.0;    // momentum of the Boris variables, (rho + rho_A) u
+	double pBy = 0.0;    //
+	double pBz = 0.0;    //
 	double Pmin = 0.0;   // smallest gas pressure
 	double Ekin = 0.0;   // kinetic energy
 	double Emag = 0.0;   // magnetic energy
@@ -212,48 +215,52 @@ auto computeIntegrals(amrex::MultiFab const &cons_mf, amrex::Array<amrex::MultiF
 	using R = amrex::Real;
 	constexpr double gamma = quokka::EOS_Traits<MHDBoris>::gamma;
 	using Sum = amrex::ReduceOpSum;
-	auto result = amrex::ParReduce(amrex::TypeList<Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, amrex::ReduceOpMax, amrex::ReduceOpMin>{},
-				       amrex::TypeList<R, R, R, R, R, R, R, R, R, R, R, R, R, R>{}, cons_mf, amrex::IntVect(0),
-				       [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept -> amrex::GpuTuple<R, R, R, R, R, R, R, R, R, R, R, R, R, R> {
-					       const double rho = cons[b](i, j, k, HydroSystem<MHDBoris>::density_index);
-					       const double px = cons[b](i, j, k, HydroSystem<MHDBoris>::x1Momentum_index);
-					       const double py = cons[b](i, j, k, HydroSystem<MHDBoris>::x2Momentum_index);
-					       const double pz = cons[b](i, j, k, HydroSystem<MHDBoris>::x3Momentum_index);
-					       const double E = cons[b](i, j, k, HydroSystem<MHDBoris>::energy_index);
-					       const double Bx = 0.5 * (bx_fc[b](i, j, k) + bx_fc[b](i + 1, j, k));
-					       const double By = 0.5 * (by_fc[b](i, j, k) + by_fc[b](i, j + 1, k));
-					       const double Bz = 0.5 * (bz_fc[b](i, j, k) + bz_fc[b](i, j, k + 1));
-					       const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
-					       const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
-					       const double z = prob_lo[2] + ((k + 0.5) * dx[2]);
-					       const double Lz = (x - 0.5) * py - (y - 0.5) * px;
-					       const bool inA = std::min(std::abs(z), std::abs(p.Lz - z)) < p.layer_h;
-					       const bool inB = std::abs(z - (0.5 * p.Lz)) < p.layer_h;
-					       const double rhoA_cell = have_rhoA ? rhoA[b](i, j, k) : 0.0;
-					       const double g = 1.0 + rhoA_cell / rho;
-					       const double Ekin = 0.5 * (px * px + py * py + pz * pz) / rho;
-					       const double Emag = 0.5 * (Bx * Bx + By * By + Bz * Bz);
-					       return {E * dV,
-						       (E + rhoA_cell * Ekin / rho) * dV,
-						       px * dV,
-						       py * dV,
-						       pz * dV,
-						       Ekin * dV,
-						       Emag * dV,
-						       0.5 * (Bx * Bx + By * By) * dV,
-						       inA ? Lz * dV : 0.0,
-						       inB ? Lz * dV : 0.0,
-						       (g > 1.0) ? 1.0 : 0.0,
-						       g,
-						       g,
-						       (gamma - 1.0) * (E - Ekin - Emag)};
-				       });
-	constexpr int nsum = 12;
-	amrex::Vector<amrex::Real> sums{amrex::get<0>(result), amrex::get<1>(result), amrex::get<2>(result),  amrex::get<3>(result),
-					amrex::get<4>(result), amrex::get<5>(result), amrex::get<6>(result),  amrex::get<7>(result),
-					amrex::get<8>(result), amrex::get<9>(result), amrex::get<10>(result), amrex::get<11>(result)};
-	amrex::Real gmax = amrex::get<12>(result);
-	amrex::Real Pmin = amrex::get<13>(result);
+	auto result = amrex::ParReduce(
+	    amrex::TypeList<Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, amrex::ReduceOpMax, amrex::ReduceOpMin>{},
+	    amrex::TypeList<R, R, R, R, R, R, R, R, R, R, R, R, R, R, R, R, R>{}, cons_mf, amrex::IntVect(0),
+	    [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept -> amrex::GpuTuple<R, R, R, R, R, R, R, R, R, R, R, R, R, R, R, R, R> {
+		    const double rho = cons[b](i, j, k, HydroSystem<MHDBoris>::density_index);
+		    const double px = cons[b](i, j, k, HydroSystem<MHDBoris>::x1Momentum_index);
+		    const double py = cons[b](i, j, k, HydroSystem<MHDBoris>::x2Momentum_index);
+		    const double pz = cons[b](i, j, k, HydroSystem<MHDBoris>::x3Momentum_index);
+		    const double E = cons[b](i, j, k, HydroSystem<MHDBoris>::energy_index);
+		    const double Bx = 0.5 * (bx_fc[b](i, j, k) + bx_fc[b](i + 1, j, k));
+		    const double By = 0.5 * (by_fc[b](i, j, k) + by_fc[b](i, j + 1, k));
+		    const double Bz = 0.5 * (bz_fc[b](i, j, k) + bz_fc[b](i, j, k + 1));
+		    const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
+		    const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
+		    const double z = prob_lo[2] + ((k + 0.5) * dx[2]);
+		    const double Lz = (x - 0.5) * py - (y - 0.5) * px;
+		    const bool inA = std::min(std::abs(z), std::abs(p.Lz - z)) < p.layer_h;
+		    const bool inB = std::abs(z - (0.5 * p.Lz)) < p.layer_h;
+		    const double rhoA_cell = have_rhoA ? rhoA[b](i, j, k) : 0.0;
+		    const double g = 1.0 + rhoA_cell / rho;
+		    const double Ekin = 0.5 * (px * px + py * py + pz * pz) / rho;
+		    const double Emag = 0.5 * (Bx * Bx + By * By + Bz * Bz);
+		    return {E * dV,
+			    (E + rhoA_cell * Ekin / rho) * dV,
+			    px * dV,
+			    py * dV,
+			    pz * dV,
+			    g * px * dV,
+			    g * py * dV,
+			    g * pz * dV,
+			    Ekin * dV,
+			    Emag * dV,
+			    0.5 * (Bx * Bx + By * By) * dV,
+			    inA ? Lz * dV : 0.0,
+			    inB ? Lz * dV : 0.0,
+			    (g > 1.0) ? 1.0 : 0.0,
+			    g,
+			    g,
+			    (gamma - 1.0) * (E - Ekin - Emag)};
+	    });
+	constexpr int nsum = 15;
+	amrex::Vector<amrex::Real> sums{amrex::get<0>(result),	amrex::get<1>(result),	amrex::get<2>(result),	amrex::get<3>(result),	amrex::get<4>(result),
+					amrex::get<5>(result),	amrex::get<6>(result),	amrex::get<7>(result),	amrex::get<8>(result),	amrex::get<9>(result),
+					amrex::get<10>(result), amrex::get<11>(result), amrex::get<12>(result), amrex::get<13>(result), amrex::get<14>(result)};
+	amrex::Real gmax = amrex::get<15>(result);
+	amrex::Real Pmin = amrex::get<16>(result);
 	amrex::ParallelDescriptor::ReduceRealSum(sums.data(), nsum);
 	amrex::ParallelDescriptor::ReduceRealMax(gmax);
 	amrex::ParallelDescriptor::ReduceRealMin(Pmin);
@@ -264,13 +271,16 @@ auto computeIntegrals(amrex::MultiFab const &cons_mf, amrex::Array<amrex::MultiF
 	I.px = sums[2];
 	I.py = sums[3];
 	I.pz = sums[4];
-	I.Ekin = sums[5];
-	I.Emag = sums[6];
-	I.Eperp = sums[7];
-	I.LA = sums[8];
-	I.LB = sums[9];
-	I.active = sums[10] / n_cells;
-	I.gmean = sums[11] / n_cells;
+	I.pBx = sums[5];
+	I.pBy = sums[6];
+	I.pBz = sums[7];
+	I.Ekin = sums[8];
+	I.Emag = sums[9];
+	I.Eperp = sums[10];
+	I.LA = sums[11];
+	I.LB = sums[12];
+	I.active = sums[13] / n_cells;
+	I.gmean = sums[14] / n_cells;
 	I.gmax = gmax;
 	I.Pmin = Pmin;
 	return I;
@@ -286,11 +296,11 @@ void writeIntegrals(const int step, const double t, const double dt, Integrals c
 	}
 	if (!ts_file.is_open()) {
 		ts_file.open("boris_" + label + "_ts.txt");
-		ts_file << "# step t dt E E_Boris px py pz Ekin Emag Eperp L_A L_B P_min active_fraction mean_gammaA max_gammaA\n";
+		ts_file << "# step t dt E E_Boris px py pz pBx pBy pBz Ekin Emag Eperp L_A L_B P_min active_fraction mean_gammaA max_gammaA\n";
 	}
 	ts_file << step << std::setprecision(17) << " " << t << " " << dt << " " << I.E << " " << I.EB << " " << I.px << " " << I.py << " " << I.pz << " "
-		<< I.Ekin << " " << I.Emag << " " << I.Eperp << " " << I.LA << " " << I.LB << " " << I.Pmin << std::setprecision(8) << " " << I.active << " "
-		<< I.gmean << " " << I.gmax << "\n";
+		<< I.pBx << " " << I.pBy << " " << I.pBz << " " << I.Ekin << " " << I.Emag << " " << I.Eperp << " " << I.LA << " " << I.LB << " " << I.Pmin
+		<< std::setprecision(8) << " " << I.active << " " << I.gmean << " " << I.gmax << "\n";
 }
 } // namespace
 
