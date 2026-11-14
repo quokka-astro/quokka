@@ -48,17 +48,17 @@ enum class Setup { wave, pulse, tube, vortex };
 // problem parameters (host only; copy to local variables before use in a GPU kernel)
 struct Problem {
 	Setup setup = Setup::wave;
-	int fast_wave = 0;	// wave: 0 == Alfven wave along B, 1 == fast wave across B
-	double u0 = 0.0;	// wave: background flow speed along x
-	double B0 = 1.0;	// wave, pulse: field strength
-	double cs = 0.5;	// wave, pulse: sound speed (of the dense region)
-	double eps = 1.0e-6;	// wave, pulse: relative amplitude
-	double noise = 0.0;	// wave: amplitude of cell-to-cell noise, relative to eps
-	double gamma_A = 1.0;	// wave: gamma_A of the background, used for the exact solution
-	double rho_low = 0.01;	// pulse: density of the low-density region (the dense region has rho = 1)
-	double x0 = 0.15;	// pulse: initial position
-	double width = 0.03;	// pulse: width
-	double error_tol = -1.; // wave, pulse: fail if the L1 error exceeds this (no check if negative)
+	int fast_wave = 0;	  // wave: 0 == Alfven wave along B, 1 == fast wave across B
+	double u0 = 0.0;	  // wave: background flow speed along x
+	double B0 = 1.0;	  // wave, pulse: field strength
+	double cs = 0.5;	  // wave, pulse: sound speed (of the dense region)
+	double eps = 1.0e-6;	  // wave, pulse: relative amplitude
+	double noise = 0.0;	  // wave: amplitude of cell-to-cell noise, relative to eps
+	double gamma_A = 1.0;	  // wave: gamma_A of the background, used for the exact solution
+	double rho_low = 0.01;	  // pulse: density of the low-density region (the dense region has rho = 1)
+	double x0 = 0.15;	  // pulse: initial position
+	double width = 0.03;	  // pulse: width
+	double error_tol = -1.;	  // wave, pulse: fail if the L1 error exceeds this (no check if negative)
 	double refine_xmax = -1.; // refine the cells with x < refine_xmax (used to test the Boris correction with AMR)
 	std::string label = "run";
 };
