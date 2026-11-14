@@ -38,7 +38,7 @@ struct Params {
 	Mode mode = Mode::none;
 	amrex::Real speed = std::numeric_limits<amrex::Real>::infinity(); // c_B0: reduced speed of light at the floor
 	amrex::Real flow_factor = 0.0;					  // the floor is max(c_B0, flow_factor * |u|)
-	amrex::Real safety = 0.9;					  // beta: fraction of the CFL budget an adaptive cell may use
+	amrex::Real safety = 1.0;					  // beta: fraction of the CFL budget an adaptive cell may use
 };
 
 /// Left- and right-going characteristic speeds: the roots of (g lambda - un)(lambda - un) = ck^2.
