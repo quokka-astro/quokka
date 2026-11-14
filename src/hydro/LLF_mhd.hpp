@@ -10,14 +10,17 @@
 #include <AMReX_REAL.H>
 
 #include "hydro/HydroState.hpp"
+#include "hydro/boris.hpp"
 #include "util/valarray.hpp"
 
 namespace quokka::Riemann
 {
 // Local Lax-Friedrichs (LLF) / Rusanov solver
+// rhoA is the frozen extra inertia of the Boris correction at this face (0 for ideal MHD); see hydro/boris.hpp
 template <typename problem_t, int N_scalars, int N_mscalars, int fluxdim>
 AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto LLF_MHD(quokka::HydroState<N_scalars, N_mscalars> const &sL, quokka::HydroState<N_scalars, N_mscalars> const &sR,
-						 const double gamma, const double bx) -> std::tuple<quokka::valarray<double, fluxdim>, double, double>
+						 const double gamma, const double bx, const double rhoA = 0.0)
+    -> std::tuple<quokka::valarray<double, fluxdim>, double, double>
 {
 	// initialize left and right conserved states
 	ConsHydro1D<N_scalars> u_L{};
@@ -42,10 +45,20 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto LLF_MHD(quokka::HydroState<N_scalars, N
 	double ptot_L = sL.P + pb_L;
 	double ptot_R = sR.P + pb_R;
 
+	//--- Step 2.  Compute wave speeds in L,R states (see Toro eq. 10.43)
 	const double fspd_L = FastMagnetoSonicSpeed(gamma, sL, bx);
 	const double fspd_R = FastMagnetoSonicSpeed(gamma, sR, bx);
-	const double fspd_m = -std::min(0.0, std::min(sL.u - fspd_L, sR.u - fspd_R));
-	const double fspd_p = std::max(0.0, std::max(sL.u + fspd_L, sR.u + fspd_R));
+	double fspd_m = -std::min(0.0, std::min(sL.u - fspd_L, sR.u - fspd_R));
+	double fspd_p = std::max(0.0, std::max(sL.u + fspd_L, sR.u + fspd_R));
+	amrex::Real a = 0.5 * std::max(std::abs(sL.u) + fspd_L, std::abs(sR.u) + fspd_R);
+	if (rhoA > 0.0) {
+		// Boris correction: exact extreme characteristic speeds of the modified system
+		const auto [lm_L, lp_L] = quokka::boris::CharacteristicSpeeds(sL.u, fspd_L, 1.0 + rhoA / sL.rho);
+		const auto [lm_R, lp_R] = quokka::boris::CharacteristicSpeeds(sR.u, fspd_R, 1.0 + rhoA / sR.rho);
+		fspd_m = -std::min(0.0, std::min(lm_L, lm_R));
+		fspd_p = std::max(0.0, std::max(lp_L, lp_R));
+		a = 0.5 * std::max(std::max(-lm_L, lp_L), std::max(-lm_R, lp_R));
+	}
 
 	// isothermal EOS (gamma == 1): total energy is not evolved, so skip the
 	// singular P/(gamma-1) term and return a finite zero placeholder instead
@@ -74,9 +87,6 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto LLF_MHD(quokka::HydroState<N_scalars, N
 		u_R.scalar[n] = sR.scalar[n];
 	}
 
-	//--- Step 2.  Compute wave speeds in L,R states (see Toro eq. 10.43)
-
-	const amrex::Real a = 0.5 * std::max(std::abs(sL.u) + fspd_L, std::abs(sR.u) + fspd_R);
 	//--- Step 3.  Compute L/R fluxes
 	// fluxes on the left side of the interface, non-barotropic case
 	f_L.rho = u_L.mx;
@@ -121,6 +131,19 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto LLF_MHD(quokka::HydroState<N_scalars, N
 
 	//--- Step 4.  Compute difference in L/R states dU
 
+	if (rhoA > 0.0) {
+		// Boris correction: the conserved momentum is (rho + rhoA) u and the conserved energy is E + rhoA u^2 / 2
+		U_L_array[1] += rhoA * sL.u;
+		U_L_array[2] += rhoA * sL.v;
+		U_L_array[3] += rhoA * sL.w;
+		U_R_array[1] += rhoA * sR.u;
+		U_R_array[2] += rhoA * sR.v;
+		U_R_array[3] += rhoA * sR.w;
+		if (!is_isothermal) {
+			U_L_array[4] += 0.5 * rhoA * (SQUARE(sL.u) + (SQUARE(sL.v) + SQUARE(sL.w)));
+			U_R_array[4] += 0.5 * rhoA * (SQUARE(sR.u) + (SQUARE(sR.v) + SQUARE(sR.w)));
+		}
+	}
 	Du = U_R_array - U_L_array;
 
 	//--- Step 5.  Compute the LLF flux at interface (see Toro eq. 10.42).
