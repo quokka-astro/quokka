@@ -28,7 +28,7 @@ namespace quokka::Riemann
 //  - the Alfven speeds S* are the roots of (rho* + rhoA) S^2 - (2 rho* + rhoA) S_M S + rho* S_M^2 - Bx^2 = 0;
 //  - the double-star states use K = rho* (S* - S_M) + rhoA S* in place of -/+ sqrt(rho*) |Bx|.
 // For rhoA = 0 it reduces to the HLLD solver in HLLD.hpp (including its MM21 corrections).
-// If the waves are not ordered, S_L <= S*_L <= S_M <= S*_R <= S_R, the HLL flux is returned.
+// The Alfven speeds are limited to [S_L, S_R]. If S_M is not between them, the HLL flux is returned.
 template <typename problem_t, int N_scalars, int N_mscalars, int fluxdim>
 AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars, N_mscalars> const &sL, quokka::HydroState<N_scalars, N_mscalars> const &sR,
 						    const double gamma, const double bx, const double perp_v_jump, const double rhoA)
@@ -143,6 +143,8 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 		r.EB = is_isothermal ? 0.0 : (S * EB - s.u * (E + ptot) + ptot_star * S_M + bx * (vb - vb_star) - 0.5 * rhoA * S_M * v_sq_star) / (S - S_M);
 		// Alfven speed of the Boris system
 		r.S_alf = ((2.0 * r.rho + rhoA) * S_M + sign * std::sqrt(SQUARE(rhoA * S_M) + 4.0 * (r.rho + rhoA) * bx_sq)) / (2.0 * (r.rho + rhoA));
+		// keep it inside the fan: it coincides with the fast speed when B is along the normal and v_A > c_s
+		r.S_alf = (sign < 0.0) ? std::max(r.S_alf, S) : std::min(r.S_alf, S);
 		r.K = r.rho * (r.S_alf - S_M) + rhoA * r.S_alf;
 		return r;
 	};
@@ -150,7 +152,7 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 	const Star sr = star(sR, S_R, C_R, ptot_R, E_R, EB_R, 1.0);
 
 	// wave ordering; fall back to HLL if it fails
-	const bool ordered = (S_L <= sl.S_alf) && (sl.S_alf <= S_M) && (S_M <= sr.S_alf) && (sr.S_alf <= S_R) && (sl.rho > 0.0) && (sr.rho > 0.0);
+	const bool ordered = (sl.S_alf <= S_M) && (S_M <= sr.S_alf) && (sl.rho > 0.0) && (sr.rho > 0.0);
 	if (!ordered) {
 		return std::make_tuple(F_HLL, fspd_m, fspd_p);
 	}

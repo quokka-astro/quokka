@@ -63,6 +63,15 @@ struct Problem {
 };
 Problem prob; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
 
+// Boris statistics of level 0, accumulated over the time steps
+struct BorisStats {
+	double active_fraction = 0.0; // sum over steps of the fraction of cells with rho_A > 0
+	double mean_gamma_A = 0.0;    // sum over steps of the volume-averaged gamma_A
+	double max_gamma_A = 1.0;     // largest gamma_A of the run
+	int nsteps = 0;
+};
+BorisStats stats; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
+
 // primitive state {rho, vx, vy, vz, P, Bx, By, Bz}
 using State = amrex::GpuArray<double, 8>;
 
@@ -172,6 +181,33 @@ template <> void QuokkaSimulation<MHDBoris>::setInitialConditionsOnGridFaceVars(
 	});
 }
 
+template <> void QuokkaSimulation<MHDBoris>::computeAfterTimestep()
+{
+	if (!borisInertiaIsValid(0)) {
+		return;
+	}
+	// gamma_A = 1 + rho_A / rho, with the rho_A of the step just taken
+	auto const &rhoA = borisInertia_[0].const_arrays();
+	auto const &cons = state_new_cc_[0].const_arrays();
+	auto result = amrex::ParReduce(amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpMax>{},
+				       amrex::TypeList<amrex::Real, amrex::Real, amrex::Real>{}, borisInertia_[0], amrex::IntVect(0),
+				       [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real> {
+					       const amrex::Real g = 1.0 + rhoA[bx](i, j, k) / cons[bx](i, j, k, HydroSystem<MHDBoris>::density_index);
+					       return {(g > 1.0) ? 1.0 : 0.0, g, g};
+				       });
+	amrex::Real n_active = amrex::get<0>(result);
+	amrex::Real g_sum = amrex::get<1>(result);
+	amrex::Real g_max = amrex::get<2>(result);
+	amrex::ParallelDescriptor::ReduceRealSum(n_active);
+	amrex::ParallelDescriptor::ReduceRealSum(g_sum);
+	amrex::ParallelDescriptor::ReduceRealMax(g_max);
+	const auto n_cells = static_cast<amrex::Real>(Geom(0).Domain().numPts());
+	stats.active_fraction += n_active / n_cells;
+	stats.mean_gamma_A += g_sum / n_cells;
+	stats.max_gamma_A = std::max(stats.max_gamma_A, g_max);
+	++stats.nsteps;
+}
+
 template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<amrex::Real> & /*initSumCons*/)
 {
 	constexpr double gamma = quokka::EOS_Traits<MHDBoris>::gamma;
@@ -232,10 +268,6 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	double err = 0.0;
 	double norm = 0.0;
 	double max_dev = 0.0;
-	double g_sum = 0.0;
-	double g_max = 1.0;
-	amrex::Long n_active = 0;
-	amrex::Long n_cells = 0;
 	const int comp = (p.setup == Setup::wave && p.fast_wave != 0) ? 0 : 6; // compare rho (fast wave) or By
 	const int k = domain.smallEnd(2);
 	for (int j = domain.smallEnd(1); j <= domain.bigEnd(1); ++j) {
@@ -247,11 +279,6 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 				file << " " << std::setprecision(12) << q(i, j, k, n);
 			}
 			file << "\n";
-			const double g = q(i, j, k, 8);
-			g_sum += g;
-			g_max = std::max(g_max, g);
-			n_active += (g > 1.0) ? 1 : 0;
-			++n_cells;
 			if (p.setup == Setup::wave || (p.setup == Setup::pulse && x < 0.5)) {
 				const State exact = stateAt(p, x, y, t, dx[0]);
 				const State background = stateAt(p, x, y, -1.0e300, dx[0]); // pert = 0 for the pulse
@@ -264,10 +291,10 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	}
 	const double rel_err = (norm > 0.0) ? err / norm : 0.0;
 	const double amplitude = max_dev / (p.eps * ((comp == 0) ? 1.0 : p.B0)); // largest deviation in units of the initial amplitude
-	amrex::Print() << "BORIS_SUMMARY label=" << p.label << " steps=" << istep[0] << " t=" << t
-		       << " active_fraction=" << static_cast<double>(n_active) / static_cast<double>(n_cells)
-		       << " mean_gammaA=" << g_sum / static_cast<double>(n_cells) << " max_gammaA=" << g_max << " rel_L1_error=" << rel_err
-		       << " amplitude=" << amplitude << "\n";
+	const double nsteps = std::max(1, stats.nsteps);
+	amrex::Print() << "BORIS_SUMMARY label=" << p.label << " steps=" << istep[0] << " t=" << t << " active_fraction=" << stats.active_fraction / nsteps
+		       << " mean_gammaA=" << ((stats.nsteps > 0) ? stats.mean_gamma_A / nsteps : 1.0) << " max_gammaA=" << stats.max_gamma_A
+		       << " rel_L1_error=" << rel_err << " amplitude=" << amplitude << "\n";
 	if (p.error_tol >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rel_err < p.error_tol, "MHDBoris: the L1 error exceeds problem.error_tol.");
 	}
