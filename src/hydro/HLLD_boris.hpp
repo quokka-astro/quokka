@@ -19,19 +19,21 @@
 
 namespace quokka::Riemann
 {
-// HLLD solver for the Boris-corrected MHD system with a frozen extra inertia rhoA at the face.
+// HLLD solver for the Boris-corrected MHD system. The extra inertia is frozen and piecewise constant: rhoA_L in
+// the left cell and rhoA_R in the right cell.
 //
 // The conserved variables are rho, (rho + rhoA) u, E + rhoA u^2 / 2 and B; the fluxes are those of ideal MHD.
-// The derivation follows Miyoshi & Kusano (2005), hereafter MK5, with these changes:
+// The derivation follows Miyoshi & Kusano (2005), hereafter MK5, with these changes (rhoA of the wave's own side):
 //  - the outer speeds are the exact fast speeds of the modified system (see hydro/boris.hpp);
 //  - in the jump conditions rho (S - u) becomes C = rho (S - u) + rhoA S;
 //  - the Alfven speeds S* are the roots of (rho* + rhoA) S^2 - (2 rho* + rhoA) S_M S + rho* S_M^2 - Bx^2 = 0;
 //  - the double-star states use K = rho* (S* - S_M) + rhoA S* in place of -/+ sqrt(rho*) |Bx|.
-// For rhoA = 0 it reduces to the HLLD solver in HLLD.hpp (including its MM21 corrections).
+// For rhoA_L = rhoA_R = 0 it reduces to the HLLD solver in HLLD.hpp (including its MM21 corrections).
+// For a uniform primitive state it returns the physical flux for any rhoA_L, rhoA_R.
 // The Alfven speeds are limited to [S_L, S_R]. If S_M is not between them, the HLL flux is returned.
 template <typename problem_t, int N_scalars, int N_mscalars, int fluxdim>
 AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars, N_mscalars> const &sL, quokka::HydroState<N_scalars, N_mscalars> const &sR,
-						    const double gamma, const double bx, const double perp_v_jump, const double rhoA)
+						    const double gamma, const double bx, const double perp_v_jump, const double rhoA_L, const double rhoA_R)
     -> std::tuple<quokka::valarray<double, fluxdim>, double, double>
 {
 	using state_t = quokka::HydroState<N_scalars, N_mscalars>;
@@ -41,7 +43,7 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 
 	// Boris-conserved state: {rho, (rho+rhoA) u, (rho+rhoA) v, (rho+rhoA) w, E + rhoA |u|^2 / 2, Eint, scalars}
 	auto cons = [=](const double rho, const double u, const double v, const double w, const double E_boris, const double Eint,
-			amrex::GpuArray<double, N_scalars> const &scalar) -> array_t {
+			amrex::GpuArray<double, N_scalars> const &scalar, const double rhoA) -> array_t {
 		array_t U = {rho, (rho + rhoA) * u, (rho + rhoA) * v, (rho + rhoA) * w, E_boris, Eint};
 		for (int n = 0; n < N_scalars; ++n) {
 			U[fluxdim - N_scalars + n] = scalar[n];
@@ -70,11 +72,11 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 	const double ptot_R = sR.P + 0.5 * b_sq_R;
 	const double E_L = is_isothermal ? 0.0 : (0.5 * sL.rho * v_sq_L + 0.5 * b_sq_L + sL.P / (gamma - 1.0));
 	const double E_R = is_isothermal ? 0.0 : (0.5 * sR.rho * v_sq_R + 0.5 * b_sq_R + sR.P / (gamma - 1.0));
-	const double EB_L = is_isothermal ? 0.0 : (E_L + 0.5 * rhoA * v_sq_L);
-	const double EB_R = is_isothermal ? 0.0 : (E_R + 0.5 * rhoA * v_sq_R);
+	const double EB_L = is_isothermal ? 0.0 : (E_L + 0.5 * rhoA_L * v_sq_L);
+	const double EB_R = is_isothermal ? 0.0 : (E_R + 0.5 * rhoA_R * v_sq_R);
 
-	const array_t U_L = cons(sL.rho, sL.u, sL.v, sL.w, EB_L, sL.Eint, sL.scalar);
-	const array_t U_R = cons(sR.rho, sR.u, sR.v, sR.w, EB_R, sR.Eint, sR.scalar);
+	const array_t U_L = cons(sL.rho, sL.u, sL.v, sL.w, EB_L, sL.Eint, sL.scalar, rhoA_L);
+	const array_t U_R = cons(sR.rho, sR.u, sR.v, sR.w, EB_R, sR.Eint, sR.scalar, rhoA_R);
 	const array_t F_L = flux(sL, E_L, ptot_L);
 	const array_t F_R = flux(sR, E_R, ptot_R);
 
@@ -83,23 +85,27 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 	const double cf_L = FastMagnetoSonicSpeed(gamma, sL, bx);
 	const double cf_R = FastMagnetoSonicSpeed(gamma, sR, bx);
 	const double cf_max = std::max(cf_L, cf_R);
-	const auto [lm_L, lp_L] = quokka::boris::CharacteristicSpeeds(sL.u, cf_L, 1.0 + rhoA / sL.rho);
-	const auto [lm_R, lp_R] = quokka::boris::CharacteristicSpeeds(sR.u, cf_R, 1.0 + rhoA / sR.rho);
+	const auto [lm_L, lp_L] = quokka::boris::CharacteristicSpeeds(sL.u, cf_L, 1.0 + rhoA_L / sL.rho);
+	const auto [lm_R, lp_R] = quokka::boris::CharacteristicSpeeds(sR.u, cf_R, 1.0 + rhoA_R / sR.rho);
 	const double S_L = std::min(0.0, std::min(lm_L, lm_R));
 	const double S_R = std::max(0.0, std::max(lp_L, lp_R));
 	const double fspd_m = -S_L;
 	const double fspd_p = S_R;
 
-	// two-wave HLL flux (fallback, and shock blending as in HLLD.hpp)
-	const array_t F_HLL = (S_R * F_L - S_L * F_R + S_L * S_R * (U_R - U_L)) / (S_R - S_L);
-	if (S_L >= 0.0 || S_R <= 0.0) {
-		return std::make_tuple(F_HLL, fspd_m, fspd_p); // equals F_L or F_R
+	// one-sided fan: the flux is F_L or F_R
+	if (S_L >= 0.0) {
+		return std::make_tuple(F_L, fspd_m, fspd_p);
 	}
+	if (S_R <= 0.0) {
+		return std::make_tuple(F_R, fspd_m, fspd_p);
+	}
+	// two-wave HLL flux (fallback, and shock blending as in HLLD.hpp)
+	const array_t F_HLL = quokka::boris::HLLFlux(U_L, U_R, F_L, F_R, S_L, S_R, rhoA_L, rhoA_R);
 
 	//--- middle speed and total pressure
 
-	const double C_L = sL.rho * (S_L - sL.u) + rhoA * S_L; // < 0
-	const double C_R = sR.rho * (S_R - sR.u) + rhoA * S_R; // > 0
+	const double C_L = sL.rho * (S_L - sL.u) + rhoA_L * S_L; // < 0
+	const double C_R = sR.rho * (S_R - sR.u) + rhoA_R * S_R; // > 0
 	const double S_M = (C_R * sR.u - C_L * sL.u + (ptot_L - ptot_R)) / (C_R - C_L);
 
 	// MM21 low-Mach correction of the total pressure (eqns 14-16), as in HLLD.hpp
@@ -112,12 +118,13 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 	const double phi = chi * (2.0 - chi);
 	const double ptot_star = (C_R * ptot_L - C_L * ptot_R + phi * C_L * C_R * (sR.u - sL.u)) / (C_R - C_L);
 
-	//--- star and double-star states of one side
+	//--- star states of one side
 
 	struct Star {
 		double rho, v, w, by, bz, EB, Eint, S_alf, K;
 	};
-	auto star = [=](state_t const &s, const double S, const double C, const double ptot, const double E, const double EB, const double sign) -> Star {
+	auto star = [=](state_t const &s, const double S, const double C, const double ptot, const double E, const double EB, const double rhoA,
+			const double sign) -> Star {
 		Star r{};
 		const double ratio = (S - s.u) / (S - S_M);
 		r.rho = s.rho * ratio;
@@ -148,10 +155,10 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 		r.K = r.rho * (r.S_alf - S_M) + rhoA * r.S_alf;
 		return r;
 	};
-	const Star sl = star(sL, S_L, C_L, ptot_L, E_L, EB_L, -1.0);
-	const Star sr = star(sR, S_R, C_R, ptot_R, E_R, EB_R, 1.0);
+	const Star sl = star(sL, S_L, C_L, ptot_L, E_L, EB_L, rhoA_L, -1.0);
+	const Star sr = star(sR, S_R, C_R, ptot_R, E_R, EB_R, rhoA_R, 1.0);
 
-	// wave ordering; fall back to HLL if it fails
+	// S_M must lie between the Alfven speeds; fall back to HLL if it does not
 	const bool ordered = (sl.S_alf <= S_M) && (S_M <= sr.S_alf) && (sl.rho > 0.0) && (sr.rho > 0.0);
 	if (!ordered) {
 		return std::make_tuple(F_HLL, fspd_m, fspd_p);
@@ -164,8 +171,8 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 		scalar_sl[n] = sL.scalar[n] * (sl.rho / sL.rho);
 		scalar_sr[n] = sR.scalar[n] * (sr.rho / sR.rho);
 	}
-	const array_t U_sl = cons(sl.rho, S_M, sl.v, sl.w, sl.EB, sl.Eint, scalar_sl);
-	const array_t U_sr = cons(sr.rho, S_M, sr.v, sr.w, sr.EB, sr.Eint, scalar_sr);
+	const array_t U_sl = cons(sl.rho, S_M, sl.v, sl.w, sl.EB, sl.Eint, scalar_sl, rhoA_L);
+	const array_t U_sr = cons(sr.rho, S_M, sr.v, sr.w, sr.EB, sr.Eint, scalar_sr, rhoA_R);
 
 	// double-star states: v, w, by, bz are the same on both sides
 	array_t U_dl = U_sl;
@@ -179,7 +186,7 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 		const double bz_d = 0.5 * ((sl.bz - sl.K * (w_d - sl.w) / bx) + (sr.bz - sr.K * (w_d - sr.w) / bx));
 		const double v_sq_d = SQUARE(S_M) + (SQUARE(v_d) + SQUARE(w_d));
 		const double vb_d = v_d * by_d + w_d * bz_d;
-		auto energy_d = [=](Star const &r) -> double {
+		auto energy_d = [=](Star const &r, const double rhoA) -> double {
 			const double dS = r.S_alf - S_M;
 			if (is_isothermal || dS == 0.0) {
 				return r.EB;
@@ -187,8 +194,8 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 			const double v_sq_star = SQUARE(S_M) + (SQUARE(r.v) + SQUARE(r.w));
 			return r.EB + (-0.5 * rhoA * S_M * (v_sq_d - v_sq_star) - bx * (vb_d - (r.v * r.by + r.w * r.bz))) / dS;
 		};
-		U_dl = cons(sl.rho, S_M, v_d, w_d, energy_d(sl), sl.Eint, scalar_sl);
-		U_dr = cons(sr.rho, S_M, v_d, w_d, energy_d(sr), sr.Eint, scalar_sr);
+		U_dl = cons(sl.rho, S_M, v_d, w_d, energy_d(sl, rhoA_L), sl.Eint, scalar_sl, rhoA_L);
+		U_dr = cons(sr.rho, S_M, v_d, w_d, energy_d(sr, rhoA_R), sr.Eint, scalar_sr, rhoA_R);
 	}
 
 	//--- flux

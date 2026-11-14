@@ -16,10 +16,11 @@
 namespace quokka::Riemann
 {
 // Local Lax-Friedrichs (LLF) / Rusanov solver
-// rhoA is the frozen extra inertia of the Boris correction at this face (0 for ideal MHD); see hydro/boris.hpp
+// rhoA_L and rhoA_R are the frozen extra inertia of the Boris correction in the left and right cells (0 for ideal
+// MHD); see hydro/boris.hpp
 template <typename problem_t, int N_scalars, int N_mscalars, int fluxdim>
 AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto LLF_MHD(quokka::HydroState<N_scalars, N_mscalars> const &sL, quokka::HydroState<N_scalars, N_mscalars> const &sR,
-						 const double gamma, const double bx, const double rhoA = 0.0)
+						 const double gamma, const double bx, const double rhoA_L = 0.0, const double rhoA_R = 0.0)
     -> std::tuple<quokka::valarray<double, fluxdim>, double, double>
 {
 	// initialize left and right conserved states
@@ -51,10 +52,11 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto LLF_MHD(quokka::HydroState<N_scalars, N
 	double fspd_m = -std::min(0.0, std::min(sL.u - fspd_L, sR.u - fspd_R));
 	double fspd_p = std::max(0.0, std::max(sL.u + fspd_L, sR.u + fspd_R));
 	amrex::Real a = 0.5 * std::max(std::abs(sL.u) + fspd_L, std::abs(sR.u) + fspd_R);
-	if (rhoA > 0.0) {
-		// Boris correction: exact extreme characteristic speeds of the modified system
-		const auto [lm_L, lp_L] = quokka::boris::CharacteristicSpeeds(sL.u, fspd_L, 1.0 + rhoA / sL.rho);
-		const auto [lm_R, lp_R] = quokka::boris::CharacteristicSpeeds(sR.u, fspd_R, 1.0 + rhoA / sR.rho);
+	const bool use_boris = (rhoA_L > 0.0) || (rhoA_R > 0.0);
+	if (use_boris) {
+		// Boris correction: exact extreme characteristic speeds of the modified system, each side with its own inertia
+		const auto [lm_L, lp_L] = quokka::boris::CharacteristicSpeeds(sL.u, fspd_L, 1.0 + rhoA_L / sL.rho);
+		const auto [lm_R, lp_R] = quokka::boris::CharacteristicSpeeds(sR.u, fspd_R, 1.0 + rhoA_R / sR.rho);
 		fspd_m = -std::min(0.0, std::min(lm_L, lm_R));
 		fspd_p = std::max(0.0, std::max(lp_L, lp_R));
 		a = 0.5 * std::max(std::max(-lm_L, lp_L), std::max(-lm_R, lp_R));
@@ -131,18 +133,21 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto LLF_MHD(quokka::HydroState<N_scalars, N
 
 	//--- Step 4.  Compute difference in L/R states dU
 
-	if (rhoA > 0.0) {
+	if (use_boris) {
 		// Boris correction: the conserved momentum is (rho + rhoA) u and the conserved energy is E + rhoA u^2 / 2
-		U_L_array[1] += rhoA * sL.u;
-		U_L_array[2] += rhoA * sL.v;
-		U_L_array[3] += rhoA * sL.w;
-		U_R_array[1] += rhoA * sR.u;
-		U_R_array[2] += rhoA * sR.v;
-		U_R_array[3] += rhoA * sR.w;
+		U_L_array[1] += rhoA_L * sL.u;
+		U_L_array[2] += rhoA_L * sL.v;
+		U_L_array[3] += rhoA_L * sL.w;
+		U_R_array[1] += rhoA_R * sR.u;
+		U_R_array[2] += rhoA_R * sR.v;
+		U_R_array[3] += rhoA_R * sR.w;
 		if (!is_isothermal) {
-			U_L_array[4] += 0.5 * rhoA * (SQUARE(sL.u) + (SQUARE(sL.v) + SQUARE(sL.w)));
-			U_R_array[4] += 0.5 * rhoA * (SQUARE(sR.u) + (SQUARE(sR.v) + SQUARE(sR.w)));
+			U_L_array[4] += 0.5 * rhoA_L * (SQUARE(sL.u) + (SQUARE(sL.v) + SQUARE(sL.w)));
+			U_R_array[4] += 0.5 * rhoA_R * (SQUARE(sR.u) + (SQUARE(sR.v) + SQUARE(sR.w)));
 		}
+		// Rusanov flux as the HLL flux with speeds -2a and +2a, for two cells with different inertia
+		F = quokka::boris::HLLFlux(U_L_array, U_R_array, F_L_array, F_R_array, -2.0 * a, 2.0 * a, rhoA_L, rhoA_R);
+		return std::make_tuple(std::move(F), fspd_m, fspd_p);
 	}
 	Du = U_R_array - U_L_array;
 

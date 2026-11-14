@@ -59,6 +59,7 @@ struct Problem {
 	double x0 = 0.15;	// pulse: initial position
 	double width = 0.03;	// pulse: width
 	double error_tol = -1.; // wave, pulse: fail if the L1 error exceeds this (no check if negative)
+	double refine_xmax = -1.; // refine the cells with x < refine_xmax (used to test the Boris correction with AMR)
 	std::string label = "run";
 };
 Problem prob; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
@@ -177,6 +178,20 @@ template <> void QuokkaSimulation<MHDBoris>::setInitialConditionsOnGridFaceVars(
 			state_fc(i, j, k, Physics_Indices<MHDBoris>::mhdFirstIndex) = s[6];
 		} else {
 			state_fc(i, j, k, Physics_Indices<MHDBoris>::mhdFirstIndex) = s[7];
+		}
+	});
+}
+
+template <> void QuokkaSimulation<MHDBoris>::refineGrid(int lev, amrex::TagBoxArray &tags, amrex::Real /*time*/, int /*ngrow*/)
+{
+	// static refinement of the region x < refine_xmax
+	const auto dx = geom[lev].CellSizeArray();
+	const auto prob_lo = geom[lev].ProbLoArray();
+	const double refine_xmax = prob.refine_xmax;
+	auto tag = tags.arrays();
+	amrex::ParallelFor(tags, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+		if (prob_lo[0] + ((i + 0.5) * dx[0]) < refine_xmax) {
+			tag[bx](i, j, k) = amrex::TagBox::SET;
 		}
 	});
 }
@@ -326,6 +341,7 @@ auto problem_main() -> int
 	pp.query("x0", prob.x0);
 	pp.query("width", prob.width);
 	pp.query("error_tol", prob.error_tol);
+	pp.query("refine_xmax", prob.refine_xmax);
 	pp.query("label", prob.label);
 
 	// gamma_A of the uniform background of the wave setup (rho = 1): 1 + v_A^2 / c_floor^2

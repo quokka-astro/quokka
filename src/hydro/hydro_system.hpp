@@ -1472,12 +1472,13 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 
 		auto [i, j, k] = quokka::reorderMultiIndex<DIR>(i_in, j_in, k_in);
 
-		// Boris correction: both sides of a face use the smaller inertia of the two cells, so that a uniform
-		// state has no numerical dissipation and the cell with the smaller inertia stays within its CFL limit
-		double rhoA_face = 0.0;
+		// Boris correction: each side of a face uses the extra inertia of its own cell
+		double rhoA_L = 0.0;
+		double rhoA_R = 0.0;
 		if (use_boris) {
 			quokka::Array4View<const amrex::Real, DIR> rhoA(rhoA_in[bx]);
-			rhoA_face = std::min(rhoA(i - 1, j, k), rhoA(i, j, k));
+			rhoA_L = rhoA(i - 1, j, k);
+			rhoA_R = rhoA(i, j, k);
 		}
 
 		// gather left- and right- state variables
@@ -1689,15 +1690,15 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 		} else if constexpr (RIEMANN == RiemannSolver::LLF_MHD) {
 			quokka::Array4View<amrex::Real, DIR> x1FSpds(x1FSpds_ref);
 			auto [F_canonical_tmp, fspd_m, fspd_p] =
-			    quokka::Riemann::LLF_MHD<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, rhoA_face);
+			    quokka::Riemann::LLF_MHD<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, rhoA_L, rhoA_R);
 			F_canonical = F_canonical_tmp;
 			x1FSpds(i, j, k, 0) = fspd_m;
 			x1FSpds(i, j, k, 1) = fspd_p;
 		} else if constexpr (RIEMANN == RiemannSolver::HLLD) {
 			quokka::Array4View<amrex::Real, DIR> x1FSpds(x1FSpds_ref);
 			auto [F_canonical_tmp, fspd_m, fspd_p] =
-			    (rhoA_face > 0.0)
-				? quokka::Riemann::HLLD_Boris<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, dw, rhoA_face)
+			    (rhoA_L > 0.0 || rhoA_R > 0.0)
+				? quokka::Riemann::HLLD_Boris<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, dw, rhoA_L, rhoA_R)
 				: quokka::Riemann::HLLD<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, dw);
 			F_canonical = F_canonical_tmp;
 			x1FSpds(i, j, k, 0) = fspd_m;

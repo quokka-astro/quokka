@@ -71,6 +71,35 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto NeededGamma(const double uabs, con
 	}
 	return std::max(1.0, (cf * cf / (s_target - uabs) + uabs) / s_target);
 }
+/// HLL flux for two cells with different extra inertia (rhoA_L for x < 0, rhoA_R for x > 0), from the integral
+/// conservation law over the fan [S_L, S_R] (S_L <= 0 <= S_R, S_L < S_R). One star state (rho*, u*, E*) fills the
+/// fan; its momentum is (rho* + rhoA_L) u* on the left of the face and (rho* + rhoA_R) u* on the right.
+/// U_L and U_R are the Boris-conserved states {rho, (rho + rhoA) u (3 components), E + rhoA u^2 / 2, ...}, each
+/// with the inertia of its own side; F_L and F_R are the ideal fluxes. For a uniform primitive state the result
+/// is the physical flux for any rhoA_L and rhoA_R.
+template <typename array_t>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto HLLFlux(array_t const &U_L, array_t const &U_R, array_t const &F_L, array_t const &F_R, const double S_L,
+						      const double S_R, const double rhoA_L, const double rhoA_R) -> array_t
+{
+	const double width = S_R - S_L;
+	// integral of the conserved variables over the fan, per unit time
+	const array_t R = S_R * U_R - S_L * U_L - (F_R - F_L);
+	array_t U_star = R / width;
+	const double rho_star = U_star[0];
+	const double inertia = S_R * rhoA_R - S_L * rhoA_L;
+	const double denom = width * rho_star + inertia;
+	const double u_star = R[1] / denom;
+	const double v_star = R[2] / denom;
+	const double w_star = R[3] / denom;
+	const double v_sq_star = u_star * u_star + (v_star * v_star + w_star * w_star);
+	const double E_star = (R[4] - 0.5 * v_sq_star * inertia) / width; // without the rhoA u^2 / 2 part
+	// star state on the left of the face, in the variables of the left cell
+	U_star[1] = (rho_star + rhoA_L) * u_star;
+	U_star[2] = (rho_star + rhoA_L) * v_star;
+	U_star[3] = (rho_star + rhoA_L) * w_star;
+	U_star[4] = E_star + 0.5 * rhoA_L * v_sq_star;
+	return F_L + S_L * (U_star - U_L);
+}
 } // namespace quokka::boris
 
 #endif // BORIS_HPP_
