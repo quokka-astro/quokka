@@ -4,21 +4,29 @@
 /// \file testMHDBoris.cpp
 /// \brief Tests of the (adaptive) Boris correction of MHD (see hydro/boris.hpp).
 ///
-/// problem.setup selects one of four problems:
+/// problem.setup selects one of five problems:
 ///   wave   : a linear Alfven wave (along B) or fast wave (across B) on a uniform background that moves along the
 ///            wave vector. The exact solution is the eigenmode of the Boris system with speed lambda, the root of
 ///            (gamma_A lambda - u0)(lambda - u0) = c_k^2. Checks the L1 error against the exact solution.
+///            With problem.standing = 1 (u0 = 0 only) it is a standing wave, the sum of two counter-propagating modes.
 ///   pulse  : a dense region and a low-density region in pressure balance, uniform Bx. An Alfven pulse travels in
 ///            the dense region; the low-density region only sets the time step. Reference: the pulse moves at the
 ///            ideal Alfven speed of the dense region.
 ///   tube   : the Brio & Wu shock tube.
 ///   vortex : the Orszag-Tang vortex (in the x-y plane).
-/// Every run writes the final state of the k = 0 plane to boris_<label>.txt and prints a one-line summary.
+///   loop   : a coronal loop. Two dense layers (around z = 0 and z = Lz / 2, periodic in z) are connected by a
+///            low-density corona along a uniform Bz; uniform pressure. Layer A starts with a vortex about the axis
+///            x = y = 0.5, which twists the corona. The corona has the larger Alfven speed and sets the ideal time step.
+/// Every run writes the final state of a plane to boris_<label>.txt (the x-y plane k = 0, or for the loop the x-z plane
+/// through the axis) and prints a one-line summary. With problem.ts_interval > 0 it also writes integrals over the
+/// domain every ts_interval steps to boris_<label>_ts.txt.
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <string>
+#include <utility>
 
 #include "AMReX_MultiFabUtil.H"
 #include "AMReX_ParmParse.H"
@@ -43,32 +51,42 @@ template <> struct Physics_Traits<MHDBoris> : DefaultPhysicsTraits {
 
 namespace
 {
-enum class Setup { wave, pulse, tube, vortex };
+enum class Setup { wave, pulse, tube, vortex, loop };
 
-// problem parameters (host only; copy to local variables before use in a GPU kernel)
+// problem parameters (trivially copyable, so that a copy can be captured by a GPU kernel)
 struct Problem {
 	Setup setup = Setup::wave;
-	int fast_wave = 0;	  // wave: 0 == Alfven wave along B, 1 == fast wave across B
-	double u0 = 0.0;	  // wave: background flow speed along x
-	double B0 = 1.0;	  // wave, pulse: field strength
-	double cs = 0.5;	  // wave, pulse: sound speed (of the dense region)
-	double eps = 1.0e-6;	  // wave, pulse: relative amplitude
-	double noise = 0.0;	  // wave: amplitude of cell-to-cell noise, relative to eps
-	double gamma_A = 1.0;	  // wave: gamma_A of the background, used for the exact solution
-	double rho_low = 0.01;	  // pulse: density of the low-density region (the dense region has rho = 1)
-	double x0 = 0.15;	  // pulse: initial position
-	double width = 0.03;	  // pulse: width
-	double error_tol = -1.;	  // wave, pulse: fail if the L1 error exceeds this (no check if negative)
-	double refine_xmax = -1.; // refine the cells with x < refine_xmax (used to test the Boris correction with AMR)
-	std::string label = "run";
+	int fast_wave = 0;	     // wave: 0 == Alfven wave along B, 1 == fast wave across B
+	int standing = 0;	     // wave: 1 == standing wave (needs u0 = 0)
+	double u0 = 0.0;	     // wave: background flow speed along x; loop: largest rotation speed of the vortex
+	double B0 = 1.0;	     // wave, pulse, loop: field strength
+	double cs = 0.5;	     // wave, pulse, loop: sound speed (of the dense region)
+	double eps = 1.0e-6;	     // wave, pulse: relative amplitude
+	double noise = 0.0;	     // wave: amplitude of cell-to-cell noise, relative to eps
+	double gamma_A = 1.0;	     // wave: gamma_A of the background, used for the exact solution
+	double rho_low = 0.01;	     // pulse, loop: density of the low-density region (the dense region has rho = 1)
+	double x0 = 0.15;	     // pulse: initial position
+	double width = 0.03;	     // pulse: width
+	double r0 = 0.1;	     // loop: radius of the vortex (where the rotation speed is largest)
+	double layer_h = 0.1;	     // loop: half thickness of the dense layers
+	double layer_w = 0.015;	     // loop: width of the transition between a layer and the corona
+	double Lz = 1.0;	     // loop: length of the domain along z
+	double error_tol = -1.;	     // wave, pulse: fail if the L1 error exceeds this (no check if negative)
+	double refine_xmin = -1.e30; // refine the cells with refine_xmin < x < refine_xmax (static refinement)
+	double refine_xmax = -1.;    //
+	double refine_rmax = -1.;    // loop: refine the cells within this distance from the axis (static refinement)
+	double refine_By = -1.;	     // refine the cells with |By| > refine_By (follows a pulse)
+	int ts_interval = 0;	     // write integrals over the domain every ts_interval steps (0: never)
 };
-Problem prob; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
+Problem prob;		   // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
+std::string label = "run"; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
 
 // Boris statistics of level 0, accumulated over the time steps
 struct BorisStats {
 	double active_fraction = 0.0; // sum over steps of the fraction of cells with rho_A > 0
 	double mean_gamma_A = 0.0;    // sum over steps of the volume-averaged gamma_A
 	double max_gamma_A = 1.0;     // largest gamma_A of the run
+	double Pmin_run = 1.0e300;    // smallest gas pressure of the run (after each step)
 	int nsteps = 0;
 };
 BorisStats stats; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
@@ -91,22 +109,37 @@ AMREX_GPU_HOST_DEVICE auto cellNoise(const double x, const double dx) -> double
 	return 2.0 * (s - std::floor(s)) - 1.0;
 }
 
-// state at position (x, y) and time t. For wave and pulse this is the exact (linear) solution.
-AMREX_GPU_HOST_DEVICE auto stateAt(Problem const &p, const double x, const double y, const double t, const double dx) -> State
+// loop: weight of dense layer A (around z = 0, periodic) and of layer B (around z = Lz / 2), each in [0, 1]
+AMREX_GPU_HOST_DEVICE auto layerWeights(Problem const &p, const double z) -> std::pair<double, double>
+{
+	const double dA = std::min(std::abs(z), std::abs(p.Lz - z));
+	const double dB = std::abs(z - (0.5 * p.Lz));
+	return {0.5 * (1.0 - std::tanh((dA - p.layer_h) / p.layer_w)), 0.5 * (1.0 - std::tanh((dB - p.layer_h) / p.layer_w))};
+}
+
+// state at position (x, y, z) and time t. For wave and pulse this is the exact (linear) solution.
+AMREX_GPU_HOST_DEVICE auto stateAt(Problem const &p, const double x, const double y, const double z, const double t, const double dx) -> State
 {
 	constexpr double gamma = quokka::EOS_Traits<MHDBoris>::gamma;
 	State s{};
 	if (p.setup == Setup::wave) {
 		const double lam = waveSpeed(p);
-		const double pert = p.eps * std::sin(2.0 * M_PI * (x - lam * t));
 		const double P0 = p.cs * p.cs / gamma;
+		// pert: relative perturbation of B (and of rho for the fast wave); vpert * (lam - u0): velocity perturbation
+		double pert = p.eps * std::sin(2.0 * M_PI * (x - lam * t));
+		double vpert = pert;
+		if (p.standing != 0) {
+			// sum of the right- and left-going modes (u0 = 0), each of amplitude eps / 2
+			pert = p.eps * std::sin(2.0 * M_PI * x) * std::cos(2.0 * M_PI * lam * t);
+			vpert = -p.eps * std::cos(2.0 * M_PI * x) * std::sin(2.0 * M_PI * lam * t);
+		}
 		if (p.fast_wave != 0) {
 			// B along y: drho/rho = dBy/By = dP/(gamma P) = du/(lam - u0)
-			s = {1.0 + pert, p.u0 + (lam - p.u0) * pert, 0.0, 0.0, P0 * (1.0 + gamma * pert), 0.0, p.B0 * (1.0 + pert), 0.0};
+			s = {1.0 + pert, p.u0 + (lam - p.u0) * vpert, 0.0, 0.0, P0 * (1.0 + gamma * pert), 0.0, p.B0 * (1.0 + pert), 0.0};
 			s[0] += (t == 0.0) ? p.noise * p.eps * cellNoise(x, dx) : 0.0;
 		} else {
 			// B along x: dvy = -(lam - u0) dBy / Bx
-			s = {1.0, p.u0, -(lam - p.u0) * pert, 0.0, P0, p.B0, p.B0 * pert, 0.0};
+			s = {1.0, p.u0, -(lam - p.u0) * vpert, 0.0, P0, p.B0, p.B0 * pert, 0.0};
 			s[2] += (t == 0.0) ? p.noise * p.eps * (lam - p.u0) * cellNoise(x, dx) : 0.0;
 		}
 	} else if (p.setup == Setup::pulse) {
@@ -119,13 +152,139 @@ AMREX_GPU_HOST_DEVICE auto stateAt(Problem const &p, const double x, const doubl
 	} else if (p.setup == Setup::tube) {
 		// Brio & Wu (1988), with gamma = 5/3 as in Matsumoto et al. (2019)
 		s = (x < 0.5) ? State{1.0, 0.0, 0.0, 0.0, 1.0, 0.75, 1.0, 0.0} : State{0.125, 0.0, 0.0, 0.0, 0.1, 0.75, -1.0, 0.0};
-	} else {
+	} else if (p.setup == Setup::vortex) {
 		// Orszag & Tang (1979) on [0, 1]^2
 		const double kx = 2.0 * M_PI * x;
 		const double ky = 2.0 * M_PI * y;
 		s = {gamma * gamma, -std::sin(ky), std::sin(kx), 0.0, gamma, -std::sin(ky), std::sin(2.0 * kx), 0.0};
+	} else {
+		// loop: log(rho) goes from 0 in the layers to log(rho_low) in the corona; uniform pressure and Bz.
+		// Layer A rotates about the axis with u_phi = u0 (r / r0) exp[(1 - r^2 / r0^2) / 2] (largest, u0, at r = r0).
+		const auto [fA, fB] = layerWeights(p, z);
+		const double rho = std::pow(p.rho_low, 1.0 - fA - fB);
+		const double X = x - 0.5;
+		const double Y = y - 0.5;
+		const double omega = fA * (p.u0 / p.r0) * std::exp(0.5 * (1.0 - (X * X + Y * Y) / (p.r0 * p.r0))); // u_phi / r
+		s = {rho, -omega * Y, omega * X, 0.0, p.cs * p.cs / gamma, 0.0, 0.0, p.B0};
 	}
 	return s;
+}
+
+// integrals over level 0 (the composite solution, since the finer levels are averaged down)
+struct Integrals {
+	double E = 0.0;	     // total energy
+	double EB = 0.0;     // total energy of the Boris variables, E + rho_A u^2 / 2 (rho_A of the step just taken)
+	double px = 0.0;     // momentum rho u
+	double py = 0.0;     //
+	double pz = 0.0;     //
+	double Pmin = 0.0;   // smallest gas pressure
+	double Ekin = 0.0;   // kinetic energy
+	double Emag = 0.0;   // magnetic energy
+	double Eperp = 0.0;  // magnetic energy of Bx and By (loop: the twist)
+	double LA = 0.0;     // loop: angular momentum about the axis in layer A (|z - 0| < layer_h)
+	double LB = 0.0;     // loop: same in layer B (|z - Lz / 2| < layer_h)
+	double active = 0.0; // fraction of cells with rho_A > 0
+	double gmean = 1.0;  // volume-averaged gamma_A
+	double gmax = 1.0;   // largest gamma_A
+};
+
+auto computeIntegrals(amrex::MultiFab const &cons_mf, amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &fc_mf, amrex::MultiFab const *rhoA_mf,
+		      amrex::Geometry const &geom, Problem const &p) -> Integrals
+{
+	const auto dx = geom.CellSizeArray();
+	const auto prob_lo = geom.ProbLoArray();
+	const double dV = dx[0] * dx[1] * dx[2];
+	const bool have_rhoA = (rhoA_mf != nullptr);
+	auto const &cons = cons_mf.const_arrays();
+	auto const &bx_fc = fc_mf[0].const_arrays();
+	auto const &by_fc = fc_mf[1].const_arrays();
+	auto const &bz_fc = fc_mf[2].const_arrays();
+	amrex::MultiArray4<const amrex::Real> rhoA;
+	if (have_rhoA) {
+		rhoA = rhoA_mf->const_arrays();
+	}
+	using R = amrex::Real;
+	constexpr double gamma = quokka::EOS_Traits<MHDBoris>::gamma;
+	using Sum = amrex::ReduceOpSum;
+	auto result = amrex::ParReduce(amrex::TypeList<Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, Sum, amrex::ReduceOpMax, amrex::ReduceOpMin>{},
+				       amrex::TypeList<R, R, R, R, R, R, R, R, R, R, R, R, R, R>{}, cons_mf, amrex::IntVect(0),
+				       [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept -> amrex::GpuTuple<R, R, R, R, R, R, R, R, R, R, R, R, R, R> {
+					       const double rho = cons[b](i, j, k, HydroSystem<MHDBoris>::density_index);
+					       const double px = cons[b](i, j, k, HydroSystem<MHDBoris>::x1Momentum_index);
+					       const double py = cons[b](i, j, k, HydroSystem<MHDBoris>::x2Momentum_index);
+					       const double pz = cons[b](i, j, k, HydroSystem<MHDBoris>::x3Momentum_index);
+					       const double E = cons[b](i, j, k, HydroSystem<MHDBoris>::energy_index);
+					       const double Bx = 0.5 * (bx_fc[b](i, j, k) + bx_fc[b](i + 1, j, k));
+					       const double By = 0.5 * (by_fc[b](i, j, k) + by_fc[b](i, j + 1, k));
+					       const double Bz = 0.5 * (bz_fc[b](i, j, k) + bz_fc[b](i, j, k + 1));
+					       const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
+					       const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
+					       const double z = prob_lo[2] + ((k + 0.5) * dx[2]);
+					       const double Lz = (x - 0.5) * py - (y - 0.5) * px;
+					       const bool inA = std::min(std::abs(z), std::abs(p.Lz - z)) < p.layer_h;
+					       const bool inB = std::abs(z - (0.5 * p.Lz)) < p.layer_h;
+					       const double rhoA_cell = have_rhoA ? rhoA[b](i, j, k) : 0.0;
+					       const double g = 1.0 + rhoA_cell / rho;
+					       const double Ekin = 0.5 * (px * px + py * py + pz * pz) / rho;
+					       const double Emag = 0.5 * (Bx * Bx + By * By + Bz * Bz);
+					       return {E * dV,
+						       (E + rhoA_cell * Ekin / rho) * dV,
+						       px * dV,
+						       py * dV,
+						       pz * dV,
+						       Ekin * dV,
+						       Emag * dV,
+						       0.5 * (Bx * Bx + By * By) * dV,
+						       inA ? Lz * dV : 0.0,
+						       inB ? Lz * dV : 0.0,
+						       (g > 1.0) ? 1.0 : 0.0,
+						       g,
+						       g,
+						       (gamma - 1.0) * (E - Ekin - Emag)};
+				       });
+	constexpr int nsum = 12;
+	amrex::Vector<amrex::Real> sums{amrex::get<0>(result), amrex::get<1>(result), amrex::get<2>(result),  amrex::get<3>(result),
+					amrex::get<4>(result), amrex::get<5>(result), amrex::get<6>(result),  amrex::get<7>(result),
+					amrex::get<8>(result), amrex::get<9>(result), amrex::get<10>(result), amrex::get<11>(result)};
+	amrex::Real gmax = amrex::get<12>(result);
+	amrex::Real Pmin = amrex::get<13>(result);
+	amrex::ParallelDescriptor::ReduceRealSum(sums.data(), nsum);
+	amrex::ParallelDescriptor::ReduceRealMax(gmax);
+	amrex::ParallelDescriptor::ReduceRealMin(Pmin);
+	const auto n_cells = static_cast<amrex::Real>(geom.Domain().numPts());
+	Integrals I;
+	I.E = sums[0];
+	I.EB = sums[1];
+	I.px = sums[2];
+	I.py = sums[3];
+	I.pz = sums[4];
+	I.Ekin = sums[5];
+	I.Emag = sums[6];
+	I.Eperp = sums[7];
+	I.LA = sums[8];
+	I.LB = sums[9];
+	I.active = sums[10] / n_cells;
+	I.gmean = sums[11] / n_cells;
+	I.gmax = gmax;
+	I.Pmin = Pmin;
+	return I;
+}
+
+// time series of the integrals (IO processor only)
+std::ofstream ts_file; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
+
+void writeIntegrals(const int step, const double t, const double dt, Integrals const &I)
+{
+	if (!amrex::ParallelDescriptor::IOProcessor()) {
+		return;
+	}
+	if (!ts_file.is_open()) {
+		ts_file.open("boris_" + label + "_ts.txt");
+		ts_file << "# step t dt E E_Boris px py pz Ekin Emag Eperp L_A L_B P_min active_fraction mean_gammaA max_gammaA\n";
+	}
+	ts_file << step << std::setprecision(17) << " " << t << " " << dt << " " << I.E << " " << I.EB << " " << I.px << " " << I.py << " " << I.pz << " "
+		<< I.Ekin << " " << I.Emag << " " << I.Eperp << " " << I.LA << " " << I.LB << " " << I.Pmin << std::setprecision(8) << " " << I.active << " "
+		<< I.gmean << " " << I.gmax << "\n";
 }
 } // namespace
 
@@ -142,9 +301,10 @@ template <> void QuokkaSimulation<MHDBoris>::setInitialConditionsOnGrid(quokka::
 		constexpr double gamma = quokka::EOS_Traits<MHDBoris>::gamma;
 		const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
 		const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
-		// in all setups Bx does not depend on x and By does not depend on y, so the values at the cell
+		const double z = prob_lo[2] + ((k + 0.5) * dx[2]);
+		// in all setups Bx does not depend on x, By not on y and Bz not on z, so the values at the cell
 		// centre equal the averages of the face values
-		const State s = stateAt(p, x, y, 0.0, dx[0]);
+		const State s = stateAt(p, x, y, z, 0.0, dx[0]);
 		for (int n = 0; n < ncomp_cc; ++n) {
 			state_cc(i, j, k, n) = 0.;
 		}
@@ -171,7 +331,8 @@ template <> void QuokkaSimulation<MHDBoris>::setInitialConditionsOnGridFaceVars(
 	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
 		const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
 		const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
-		const State s = stateAt(p, x, y, 0.0, dx[0]);
+		const double z = prob_lo[2] + ((k + 0.5) * dx[2]);
+		const State s = stateAt(p, x, y, z, 0.0, dx[0]);
 		if (dir == quokka::direction::x) {
 			state_fc(i, j, k, Physics_Indices<MHDBoris>::mhdFirstIndex) = s[5];
 		} else if (dir == quokka::direction::y) {
@@ -184,52 +345,68 @@ template <> void QuokkaSimulation<MHDBoris>::setInitialConditionsOnGridFaceVars(
 
 template <> void QuokkaSimulation<MHDBoris>::refineGrid(int lev, amrex::TagBoxArray &tags, amrex::Real /*time*/, int /*ngrow*/)
 {
-	// static refinement of the region x < refine_xmax
+	// static refinement of the slab refine_xmin < x < refine_xmax and of the cylinder r < refine_rmax about the loop
+	// axis, and refinement of the cells with |By| > refine_By
 	const auto dx = geom[lev].CellSizeArray();
 	const auto prob_lo = geom[lev].ProbLoArray();
-	const double refine_xmax = prob.refine_xmax;
+	const Problem p = prob;
 	auto tag = tags.arrays();
+	auto const &by_fc = state_new_fc_[lev][1].const_arrays();
 	amrex::ParallelFor(tags, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
-		if (prob_lo[0] + ((i + 0.5) * dx[0]) < refine_xmax) {
+		const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
+		const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
+		const double r_sq = ((x - 0.5) * (x - 0.5)) + ((y - 0.5) * (y - 0.5));
+		const double By = 0.5 * (by_fc[bx](i, j, k) + by_fc[bx](i, j + 1, k));
+		const bool in_slab = (x > p.refine_xmin) && (x < p.refine_xmax);
+		const bool in_cylinder = (p.refine_rmax > 0.0) && (r_sq < p.refine_rmax * p.refine_rmax);
+		const bool in_pulse = (p.refine_By > 0.0) && (std::abs(By) > p.refine_By);
+		if (in_slab || in_cylinder || in_pulse) {
 			tag[bx](i, j, k) = amrex::TagBox::SET;
 		}
 	});
 }
 
-template <> void QuokkaSimulation<MHDBoris>::computeAfterTimestep()
+template <> void QuokkaSimulation<MHDBoris>::computeBeforeTimestep()
 {
-	if (!borisInertiaIsValid(0)) {
-		return;
+	// integrals of the initial state
+	if (istep[0] == 0 && prob.ts_interval > 0) {
+		writeIntegrals(0, tNew_[0], dt_[0], computeIntegrals(state_new_cc_[0], state_new_fc_[0], nullptr, geom[0], prob));
 	}
-	// gamma_A = 1 + rho_A / rho, with the rho_A of the step just taken
-	auto const &rhoA = borisInertia_[0].const_arrays();
-	auto const &cons = state_new_cc_[0].const_arrays();
-	auto result = amrex::ParReduce(amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpMax>{},
-				       amrex::TypeList<amrex::Real, amrex::Real, amrex::Real>{}, borisInertia_[0], amrex::IntVect(0),
-				       [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real> {
-					       const amrex::Real g = 1.0 + rhoA[bx](i, j, k) / cons[bx](i, j, k, HydroSystem<MHDBoris>::density_index);
-					       return {(g > 1.0) ? 1.0 : 0.0, g, g};
-				       });
-	amrex::Real n_active = amrex::get<0>(result);
-	amrex::Real g_sum = amrex::get<1>(result);
-	amrex::Real g_max = amrex::get<2>(result);
-	amrex::ParallelDescriptor::ReduceRealSum(n_active);
-	amrex::ParallelDescriptor::ReduceRealSum(g_sum);
-	amrex::ParallelDescriptor::ReduceRealMax(g_max);
-	const auto n_cells = static_cast<amrex::Real>(Geom(0).Domain().numPts());
-	stats.active_fraction += n_active / n_cells;
-	stats.mean_gamma_A += g_sum / n_cells;
-	stats.max_gamma_A = std::max(stats.max_gamma_A, g_max);
-	++stats.nsteps;
 }
 
-template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<amrex::Real> & /*initSumCons*/)
+template <> void QuokkaSimulation<MHDBoris>::computeAfterTimestep()
+{
+	const bool have_rhoA = borisInertiaIsValid(0);
+	// gamma_A = 1 + rho_A / rho, with the rho_A of the step just taken
+	const Integrals I = computeIntegrals(state_new_cc_[0], state_new_fc_[0], have_rhoA ? &borisInertia_[0] : nullptr, geom[0], prob);
+	stats.Pmin_run = std::min(stats.Pmin_run, I.Pmin);
+	if (have_rhoA) {
+		stats.active_fraction += I.active;
+		stats.mean_gamma_A += I.gmean;
+		stats.max_gamma_A = std::max(stats.max_gamma_A, I.gmax);
+		++stats.nsteps;
+	}
+	if (prob.ts_interval > 0 && istep[0] % prob.ts_interval == 0) {
+		writeIntegrals(istep[0], tNew_[0], dt_[0], I);
+	}
+}
+
+template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<amrex::Real> &initSumCons)
 {
 	constexpr double gamma = quokka::EOS_Traits<MHDBoris>::gamma;
 	const auto &domain = Geom(0).Domain();
 	const auto dx = Geom(0).CellSizeArray();
 	const auto prob_lo = Geom(0).ProbLoArray();
 	const double t = tNew_[0];
+
+	// drift of the total energy and of the mass (initSumCons: sums over level 0 at the start, times the cell volume)
+	const Integrals I_end = computeIntegrals(state_new_cc_[0], state_new_fc_[0], borisInertiaIsValid(0) ? &borisInertia_[0] : nullptr, geom[0], prob);
+	const double vol = dx[0] * dx[1] * dx[2];
+	const double energy_drift = I_end.E / initSumCons[HydroSystem<MHDBoris>::energy_index] - 1.0;
+	const double mass_drift = state_new_cc_[0].sum(HydroSystem<MHDBoris>::density_index) * vol / initSumCons[HydroSystem<MHDBoris>::density_index] - 1.0;
+	if (prob.ts_interval > 0 && istep[0] % prob.ts_interval != 0) {
+		writeIntegrals(istep[0], t, dt_[0], I_end);
+	}
 
 	// gather {rho, vx, vy, vz, P, Bx, By, Bz, gamma_A} of level 0 on one host-accessible box
 	const int ncomp = 9;
@@ -277,39 +454,51 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	const auto &q = single.const_array(mfi);
 	const Problem p = prob;
 
-	// write the k = 0 plane, and compute the error and the Boris statistics
-	std::ofstream file("boris_" + p.label + ".txt");
-	file << "# t = " << std::setprecision(17) << t << "\n# x y rho vx vy vz P Bx By Bz gamma_A\n";
+	// write the x-y plane k = 0 (loop: the x-z plane through the axis), and compute the error and the Boris statistics
+	const bool xz_plane = (p.setup == Setup::loop);
+	std::ofstream file("boris_" + label + ".txt");
+	file << "# t = " << std::setprecision(17) << t << (xz_plane ? "\n# x z" : "\n# x y") << " rho vx vy vz P Bx By Bz gamma_A\n";
 	double err = 0.0;
 	double norm = 0.0;
 	double max_dev = 0.0;
+	double max_rel_drho = 0.0;					       // pulse: largest relative change of the density (the contact must stay at rest)
 	const int comp = (p.setup == Setup::wave && p.fast_wave != 0) ? 0 : 6; // compare rho (fast wave) or By
-	const int k = domain.smallEnd(2);
-	for (int j = domain.smallEnd(1); j <= domain.bigEnd(1); ++j) {
+	const int j_plane = domain.smallEnd(1) + (domain.length(1) / 2);
+	const int k_plane = domain.smallEnd(2);
+	const int n_rows = xz_plane ? domain.length(2) : domain.length(1);
+	for (int row = 0; row < n_rows; ++row) {
+		const int j = xz_plane ? j_plane : domain.smallEnd(1) + row;
+		const int k = xz_plane ? domain.smallEnd(2) + row : k_plane;
 		for (int i = domain.smallEnd(0); i <= domain.bigEnd(0); ++i) {
 			const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
 			const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
-			file << std::setprecision(12) << x << " " << y;
+			const double z = prob_lo[2] + ((k + 0.5) * dx[2]);
+			file << std::setprecision(12) << x << " " << (xz_plane ? z : y);
 			for (int n = 0; n < ncomp; ++n) {
 				file << " " << std::setprecision(12) << q(i, j, k, n);
 			}
 			file << "\n";
 			if (p.setup == Setup::wave || (p.setup == Setup::pulse && x < 0.5)) {
-				const State exact = stateAt(p, x, y, t, dx[0]);
-				const State background = stateAt(p, x, y, -1.0e300, dx[0]); // pert = 0 for the pulse
+				const State exact = stateAt(p, x, y, z, t, dx[0]);
+				const State background = stateAt(p, x, y, z, -1.0e300, dx[0]); // pert = 0 for the pulse
 				const double ref = (p.setup == Setup::wave) ? ((comp == 0) ? 1.0 : 0.0) : background[comp];
 				err += std::abs(q(i, j, k, comp) - exact[comp]);
 				norm += std::abs(exact[comp] - ref);
 				max_dev = std::max(max_dev, std::abs(q(i, j, k, comp) - ref));
+			}
+			if (p.setup == Setup::pulse) {
+				const double rho0 = stateAt(p, x, y, z, 0.0, dx[0])[0];
+				max_rel_drho = std::max(max_rel_drho, std::abs(q(i, j, k, 0) - rho0) / rho0);
 			}
 		}
 	}
 	const double rel_err = (norm > 0.0) ? err / norm : 0.0;
 	const double amplitude = max_dev / (p.eps * ((comp == 0) ? 1.0 : p.B0)); // largest deviation in units of the initial amplitude
 	const double nsteps = std::max(1, stats.nsteps);
-	amrex::Print() << "BORIS_SUMMARY label=" << p.label << " steps=" << istep[0] << " t=" << t << " active_fraction=" << stats.active_fraction / nsteps
+	amrex::Print() << "BORIS_SUMMARY label=" << label << " steps=" << istep[0] << " t=" << t << " active_fraction=" << stats.active_fraction / nsteps
 		       << " mean_gammaA=" << ((stats.nsteps > 0) ? stats.mean_gamma_A / nsteps : 1.0) << " max_gammaA=" << stats.max_gamma_A
-		       << " rel_L1_error=" << rel_err << " amplitude=" << amplitude << "\n";
+		       << " rel_L1_error=" << rel_err << " amplitude=" << amplitude << " energy_drift=" << energy_drift << " mass_drift=" << mass_drift
+		       << " max_rel_drho=" << max_rel_drho << " P_min=" << I_end.Pmin << " P_min_run=" << std::min(stats.Pmin_run, I_end.Pmin) << "\n";
 	if (p.error_tol >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rel_err < p.error_tol, "MHDBoris: the L1 error exceeds problem.error_tol.");
 	}
@@ -328,10 +517,13 @@ auto problem_main() -> int
 		prob.setup = Setup::tube;
 	} else if (setup == "vortex") {
 		prob.setup = Setup::vortex;
+	} else if (setup == "loop") {
+		prob.setup = Setup::loop;
 	} else {
-		amrex::Abort("problem.setup must be wave, pulse, tube or vortex.");
+		amrex::Abort("problem.setup must be wave, pulse, tube, vortex or loop.");
 	}
 	pp.query("fast_wave", prob.fast_wave);
+	pp.query("standing", prob.standing);
 	pp.query("u0", prob.u0);
 	pp.query("B0", prob.B0);
 	pp.query("cs", prob.cs);
@@ -340,9 +532,27 @@ auto problem_main() -> int
 	pp.query("rho_low", prob.rho_low);
 	pp.query("x0", prob.x0);
 	pp.query("width", prob.width);
+	pp.query("r0", prob.r0);
+	pp.query("layer_h", prob.layer_h);
+	pp.query("layer_w", prob.layer_w);
 	pp.query("error_tol", prob.error_tol);
+	pp.query("refine_xmin", prob.refine_xmin);
 	pp.query("refine_xmax", prob.refine_xmax);
-	pp.query("label", prob.label);
+	pp.query("refine_rmax", prob.refine_rmax);
+	pp.query("refine_By", prob.refine_By);
+	pp.query("ts_interval", prob.ts_interval);
+	pp.query("label", label);
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(prob.standing == 0 || prob.u0 == 0.0, "problem.standing = 1 needs problem.u0 = 0.");
+	amrex::ParmParse const geometry("geometry");
+	amrex::Vector<amrex::Real> prob_lo;
+	amrex::Vector<amrex::Real> prob_hi;
+	geometry.getarr("prob_lo", prob_lo);
+	geometry.getarr("prob_hi", prob_hi);
+	prob.Lz = prob_hi[2] - prob_lo[2];
+	if (prob.setup == Setup::loop) {
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(prob_lo[0] == 0.0 && prob_lo[1] == 0.0 && prob_lo[2] == 0.0 && prob_hi[0] == 1.0 && prob_hi[1] == 1.0,
+						 "The loop setup needs geometry.prob_lo = [0, 0, 0] and prob_hi = [1, 1, Lz].");
+	}
 
 	// gamma_A of the uniform background of the wave setup (rho = 1): 1 + v_A^2 / c_floor^2
 	amrex::ParmParse const mhd("mhd");
