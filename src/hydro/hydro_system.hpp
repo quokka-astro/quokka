@@ -371,9 +371,8 @@ void HydroSystem<problem_t>::ConservedToPrimitive(amrex::MultiFab const &cons_cc
 }
 
 template <typename problem_t>
-AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto
-HydroSystem<problem_t>::ComputeCellSpeeds(amrex::Array4<const amrex::Real> const &cons_cc, int i, int j, int k,
-					  std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc)
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::ComputeCellSpeeds(amrex::Array4<const amrex::Real> const &cons_cc, int i, int j, int k,
+										   std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc)
     -> amrex::GpuArray<amrex::Real, 3>
 {
 	// First-capture by early access
@@ -433,8 +432,8 @@ HydroSystem<problem_t>::ComputeCellSpeeds(amrex::Array4<const amrex::Real> const
 template <typename problem_t>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto
 HydroSystem<problem_t>::ComputeCellSignalSpeed(amrex::Array4<const amrex::Real> const &cons_cc, int i, int j, int k,
-					       std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc,
-					       quokka::boris::Params const &boris) -> amrex::Real
+					       std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc, quokka::boris::Params const &boris)
+    -> amrex::Real
 {
 	const auto speeds = ComputeCellSpeeds(cons_cc, i, j, k, cons_fc);
 	const double vel_magnitude = speeds[0];

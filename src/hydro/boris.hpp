@@ -37,8 +37,8 @@ enum class Mode {
 struct Params {
 	Mode mode = Mode::none;
 	amrex::Real speed = std::numeric_limits<amrex::Real>::infinity(); // c_B0: reduced speed of light at the floor
-	amrex::Real flow_factor = 0.0;					   // the floor is max(c_B0, flow_factor * |u|)
-	amrex::Real safety = 0.9;					   // beta: fraction of the CFL budget an adaptive cell may use
+	amrex::Real flow_factor = 0.0;					  // the floor is max(c_B0, flow_factor * |u|)
+	amrex::Real safety = 0.9;					  // beta: fraction of the CFL budget an adaptive cell may use
 };
 
 /// Left- and right-going characteristic speeds: the roots of (g lambda - un)(lambda - un) = ck^2.
@@ -56,8 +56,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto MaxSignalSpeed(const double uabs, 
 }
 
 /// gamma_A = 1 + v_A^2 / c_floor^2 at the floor c_floor = max(c_B0, flow_factor * |u|).
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto FloorGamma(const double rho, const double b_sq, const double uabs, const double speed,
-							 const double flow_factor) -> double
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto FloorGamma(const double rho, const double b_sq, const double uabs, const double speed, const double flow_factor)
+    -> double
 {
 	const double c_floor = std::max(speed, flow_factor * uabs);
 	return 1.0 + b_sq / (rho * c_floor * c_floor);

@@ -184,7 +184,8 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	const int ncomp = 9;
 	amrex::MultiFab out(grids[0], dmap[0], ncomp, 0);
 	amrex::MultiFab bfield(grids[0], dmap[0], 3, 0);
-	amrex::average_face_to_cellcenter(bfield, 0, amrex::Array<const amrex::MultiFab *, 3>{&state_new_fc_[0][0], &state_new_fc_[0][1], &state_new_fc_[0][2]});
+	amrex::average_face_to_cellcenter(bfield, 0,
+					  amrex::Array<const amrex::MultiFab *, 3>{&state_new_fc_[0][0], &state_new_fc_[0][1], &state_new_fc_[0][2]});
 	const bool have_rhoA = borisInertiaIsValid(0);
 	auto const &cons = state_new_cc_[0].const_arrays();
 	auto const &bcc = bfield.const_arrays();
@@ -198,7 +199,8 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 		const double vx = cons[bx](i, j, k, HydroSystem<MHDBoris>::x1Momentum_index) / rho;
 		const double vy = cons[bx](i, j, k, HydroSystem<MHDBoris>::x2Momentum_index) / rho;
 		const double vz = cons[bx](i, j, k, HydroSystem<MHDBoris>::x3Momentum_index) / rho;
-		const double b_sq = bcc[bx](i, j, k, 0) * bcc[bx](i, j, k, 0) + bcc[bx](i, j, k, 1) * bcc[bx](i, j, k, 1) + bcc[bx](i, j, k, 2) * bcc[bx](i, j, k, 2);
+		const double b_sq =
+		    bcc[bx](i, j, k, 0) * bcc[bx](i, j, k, 0) + bcc[bx](i, j, k, 1) * bcc[bx](i, j, k, 1) + bcc[bx](i, j, k, 2) * bcc[bx](i, j, k, 2);
 		const double E = cons[bx](i, j, k, HydroSystem<MHDBoris>::energy_index);
 		out_arr[bx](i, j, k, 0) = rho;
 		out_arr[bx](i, j, k, 1) = vx;
@@ -262,9 +264,10 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	}
 	const double rel_err = (norm > 0.0) ? err / norm : 0.0;
 	const double amplitude = max_dev / (p.eps * ((comp == 0) ? 1.0 : p.B0)); // largest deviation in units of the initial amplitude
-	amrex::Print() << "BORIS_SUMMARY label=" << p.label << " steps=" << istep[0] << " t=" << t << " active_fraction="
-		       << static_cast<double>(n_active) / static_cast<double>(n_cells) << " mean_gammaA=" << g_sum / static_cast<double>(n_cells)
-		       << " max_gammaA=" << g_max << " rel_L1_error=" << rel_err << " amplitude=" << amplitude << "\n";
+	amrex::Print() << "BORIS_SUMMARY label=" << p.label << " steps=" << istep[0] << " t=" << t
+		       << " active_fraction=" << static_cast<double>(n_active) / static_cast<double>(n_cells)
+		       << " mean_gammaA=" << g_sum / static_cast<double>(n_cells) << " max_gammaA=" << g_max << " rel_L1_error=" << rel_err
+		       << " amplitude=" << amplitude << "\n";
 	if (p.error_tol >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rel_err < p.error_tol, "MHDBoris: the L1 error exceeds problem.error_tol.");
 	}
