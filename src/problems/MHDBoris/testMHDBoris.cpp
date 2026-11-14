@@ -18,13 +18,15 @@
 ///            low-density corona along a uniform Bz; uniform pressure. Layer A starts with a vortex about the axis
 ///            x = y = 0.5, which twists the corona. The corona has the larger Alfven speed and sets the ideal time step.
 /// Every run writes the final state of a plane to boris_<label>.txt (the x-y plane k = 0, or for the loop the x-z plane
-/// through the axis) and prints a one-line summary. With problem.ts_interval > 0 it also writes integrals over the
-/// domain every ts_interval steps to boris_<label>_ts.txt.
+/// through the axis) and prints a one-line summary. The plane has gamma_A of the last step and, as gamma_A_full, of the
+/// step before it (the last step is shortened to reach stop_time). With problem.ts_interval > 0 the run also writes
+/// integrals over the domain every ts_interval steps to boris_<label>_ts.txt.
 
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -90,6 +92,10 @@ struct BorisStats {
 	int nsteps = 0;
 };
 BorisStats stats; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
+
+// gamma_A of level 0 in the last step that was not the final one (the final step is shortened to reach stop_time,
+// so the adaptive rule gives it less inertia)
+std::unique_ptr<amrex::MultiFab> gammaA_full; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 // primitive state {rho, vx, vy, vz, P, Bx, By, Bz}
 using State = amrex::GpuArray<double, 8>;
@@ -380,6 +386,17 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterTimestep()
 	// gamma_A = 1 + rho_A / rho, with the rho_A of the step just taken
 	const Integrals I = computeIntegrals(state_new_cc_[0], state_new_fc_[0], have_rhoA ? &borisInertia_[0] : nullptr, geom[0], prob);
 	stats.Pmin_run = std::min(stats.Pmin_run, I.Pmin);
+	if (have_rhoA && tNew_[0] < stopTime_ * (1.0 - 1.0e-12)) {
+		if (gammaA_full == nullptr) {
+			gammaA_full = std::make_unique<amrex::MultiFab>(grids[0], dmap[0], 1, 0);
+		}
+		auto const &rhoA = borisInertia_[0].const_arrays();
+		auto const &cons = state_new_cc_[0].const_arrays();
+		auto g = gammaA_full->arrays();
+		amrex::ParallelFor(*gammaA_full, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+			g[bx](i, j, k) = 1.0 + rhoA[bx](i, j, k) / cons[bx](i, j, k, HydroSystem<MHDBoris>::density_index);
+		});
+	}
 	if (have_rhoA) {
 		stats.active_fraction += I.active;
 		stats.mean_gamma_A += I.gmean;
@@ -408,8 +425,8 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 		writeIntegrals(istep[0], t, dt_[0], I_end);
 	}
 
-	// gather {rho, vx, vy, vz, P, Bx, By, Bz, gamma_A} of level 0 on one host-accessible box
-	const int ncomp = 9;
+	// gather {rho, vx, vy, vz, P, Bx, By, Bz, gamma_A, gamma_A_full} of level 0 on one host-accessible box
+	const int ncomp = 10;
 	amrex::MultiFab out(grids[0], dmap[0], ncomp, 0);
 	amrex::MultiFab bfield(grids[0], dmap[0], 3, 0);
 	amrex::average_face_to_cellcenter(bfield, 0,
@@ -421,6 +438,11 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	amrex::MultiArray4<const amrex::Real> rhoA_arr;
 	if (have_rhoA) {
 		rhoA_arr = borisInertia_[0].const_arrays();
+	}
+	const bool have_gfull = (gammaA_full != nullptr);
+	amrex::MultiArray4<const amrex::Real> gfull_arr;
+	if (have_gfull) {
+		gfull_arr = gammaA_full->const_arrays();
 	}
 	amrex::ParallelFor(out, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 		const double rho = cons[bx](i, j, k, HydroSystem<MHDBoris>::density_index);
@@ -439,8 +461,10 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 		out_arr[bx](i, j, k, 6) = bcc[bx](i, j, k, 1);
 		out_arr[bx](i, j, k, 7) = bcc[bx](i, j, k, 2);
 		out_arr[bx](i, j, k, 8) = have_rhoA ? 1.0 + rhoA_arr[bx](i, j, k) / rho : 1.0;
+		out_arr[bx](i, j, k, 9) = have_gfull ? gfull_arr[bx](i, j, k) : out_arr[bx](i, j, k, 8);
 	});
 	amrex::Gpu::streamSynchronizeAll();
+	gammaA_full.reset(); // free it before amrex::Finalize
 
 	const amrex::BoxArray ba_single(domain);
 	const amrex::DistributionMapping dm_single(amrex::Vector<int>{amrex::ParallelDescriptor::IOProcessorNumber()});
@@ -457,7 +481,7 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	// write the x-y plane k = 0 (loop: the x-z plane through the axis), and compute the error and the Boris statistics
 	const bool xz_plane = (p.setup == Setup::loop);
 	std::ofstream file("boris_" + label + ".txt");
-	file << "# t = " << std::setprecision(17) << t << (xz_plane ? "\n# x z" : "\n# x y") << " rho vx vy vz P Bx By Bz gamma_A\n";
+	file << "# t = " << std::setprecision(17) << t << (xz_plane ? "\n# x z" : "\n# x y") << " rho vx vy vz P Bx By Bz gamma_A gamma_A_full\n";
 	double err = 0.0;
 	double norm = 0.0;
 	double max_dev = 0.0;
