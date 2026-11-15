@@ -178,23 +178,24 @@ AMREX_GPU_HOST_DEVICE auto stateAt(Problem const &p, const double x, const doubl
 
 // integrals over level 0 (the composite solution, since the finer levels are averaged down)
 struct Integrals {
-	double E = 0.0;	     // total energy
-	double EB = 0.0;     // total energy of the Boris variables, E + rho_A u^2 / 2 (rho_A of the step just taken)
-	double px = 0.0;     // momentum rho u
-	double py = 0.0;     //
-	double pz = 0.0;     //
-	double pBx = 0.0;    // momentum of the Boris variables, (rho + rho_A) u
-	double pBy = 0.0;    //
-	double pBz = 0.0;    //
-	double Pmin = 0.0;   // smallest gas pressure
-	double Ekin = 0.0;   // kinetic energy
-	double Emag = 0.0;   // magnetic energy
-	double Eperp = 0.0;  // magnetic energy of Bx and By (loop: the twist)
-	double LA = 0.0;     // loop: angular momentum about the axis in layer A (|z - 0| < layer_h)
-	double LB = 0.0;     // loop: same in layer B (|z - Lz / 2| < layer_h)
-	double active = 0.0; // fraction of cells with rho_A > 0
-	double gmean = 1.0;  // volume-averaged gamma_A
-	double gmax = 1.0;   // largest gamma_A
+	double E = 0.0;			      // total energy
+	double EB = 0.0;		      // total energy of the Boris variables, E + rho_A u^2 / 2 (rho_A of the step just taken)
+	double px = 0.0;		      // momentum rho u
+	double py = 0.0;		      //
+	double pz = 0.0;		      //
+	double pBx = 0.0;		      // momentum of the Boris variables, (rho + rho_A) u
+	double pBy = 0.0;		      //
+	double pBz = 0.0;		      //
+	double Pmin = 0.0;		      // smallest gas pressure
+	amrex::GpuArray<double, 5> Pmin_at{}; // position x, y, z, density and gamma_A of the cell with the smallest pressure
+	double Ekin = 0.0;		      // kinetic energy
+	double Emag = 0.0;		      // magnetic energy
+	double Eperp = 0.0;		      // magnetic energy of Bx and By (loop: the twist)
+	double LA = 0.0;		      // loop: angular momentum about the axis in layer A (|z - 0| < layer_h)
+	double LB = 0.0;		      // loop: same in layer B (|z - Lz / 2| < layer_h)
+	double active = 0.0;		      // fraction of cells with rho_A > 0
+	double gmean = 1.0;		      // volume-averaged gamma_A
+	double gmax = 1.0;		      // largest gamma_A
 };
 
 auto computeIntegrals(amrex::MultiFab const &cons_mf, amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &fc_mf, amrex::MultiFab const *rhoA_mf,
@@ -283,6 +284,33 @@ auto computeIntegrals(amrex::MultiFab const &cons_mf, amrex::Array<amrex::MultiF
 	I.gmean = sums[14] / n_cells;
 	I.gmax = gmax;
 	I.Pmin = Pmin;
+
+	// where the smallest pressure is: x, y, z, rho and gamma_A of that cell (largest values if several cells share it)
+	const double Pmin_all = Pmin;
+	using Max = amrex::ReduceOpMax;
+	auto where =
+	    amrex::ParReduce(amrex::TypeList<Max, Max, Max, Max, Max>{}, amrex::TypeList<R, R, R, R, R>{}, cons_mf, amrex::IntVect(0),
+			     [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept -> amrex::GpuTuple<R, R, R, R, R> {
+				     const double rho = cons[b](i, j, k, HydroSystem<MHDBoris>::density_index);
+				     const double px = cons[b](i, j, k, HydroSystem<MHDBoris>::x1Momentum_index);
+				     const double py = cons[b](i, j, k, HydroSystem<MHDBoris>::x2Momentum_index);
+				     const double pz = cons[b](i, j, k, HydroSystem<MHDBoris>::x3Momentum_index);
+				     const double Bx = 0.5 * (bx_fc[b](i, j, k) + bx_fc[b](i + 1, j, k));
+				     const double By = 0.5 * (by_fc[b](i, j, k) + by_fc[b](i, j + 1, k));
+				     const double Bz = 0.5 * (bz_fc[b](i, j, k) + bz_fc[b](i, j, k + 1));
+				     const double P = (gamma - 1.0) * (cons[b](i, j, k, HydroSystem<MHDBoris>::energy_index) -
+								       0.5 * (px * px + py * py + pz * pz) / rho - 0.5 * (Bx * Bx + By * By + Bz * Bz));
+				     if (P > Pmin_all) {
+					     return {-1.0e300, -1.0e300, -1.0e300, -1.0e300, -1.0e300};
+				     }
+				     const double g = have_rhoA ? 1.0 + rhoA[b](i, j, k) / rho : 1.0;
+				     return {prob_lo[0] + ((i + 0.5) * dx[0]), prob_lo[1] + ((j + 0.5) * dx[1]), prob_lo[2] + ((k + 0.5) * dx[2]), rho, g};
+			     });
+	amrex::Vector<amrex::Real> at{amrex::get<0>(where), amrex::get<1>(where), amrex::get<2>(where), amrex::get<3>(where), amrex::get<4>(where)};
+	amrex::ParallelDescriptor::ReduceRealMax(at.data(), static_cast<int>(at.size()));
+	for (int n = 0; n < 5; ++n) {
+		I.Pmin_at[n] = at[n];
+	}
 	return I;
 }
 
@@ -296,11 +324,13 @@ void writeIntegrals(const int step, const double t, const double dt, Integrals c
 	}
 	if (!ts_file.is_open()) {
 		ts_file.open("boris_" + label + "_ts.txt");
-		ts_file << "# step t dt E E_Boris px py pz pBx pBy pBz Ekin Emag Eperp L_A L_B P_min active_fraction mean_gammaA max_gammaA\n";
+		ts_file << "# step t dt E E_Boris px py pz pBx pBy pBz Ekin Emag Eperp L_A L_B P_min active_fraction mean_gammaA max_gammaA P_min_x P_min_y "
+			   "P_min_z P_min_rho P_min_gammaA\n";
 	}
 	ts_file << step << std::setprecision(17) << " " << t << " " << dt << " " << I.E << " " << I.EB << " " << I.px << " " << I.py << " " << I.pz << " "
 		<< I.pBx << " " << I.pBy << " " << I.pBz << " " << I.Ekin << " " << I.Emag << " " << I.Eperp << " " << I.LA << " " << I.LB << " " << I.Pmin
-		<< std::setprecision(8) << " " << I.active << " " << I.gmean << " " << I.gmax << "\n";
+		<< std::setprecision(8) << " " << I.active << " " << I.gmean << " " << I.gmax << " " << I.Pmin_at[0] << " " << I.Pmin_at[1] << " "
+		<< I.Pmin_at[2] << " " << I.Pmin_at[3] << " " << I.Pmin_at[4] << "\n";
 }
 } // namespace
 
