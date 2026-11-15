@@ -28,9 +28,10 @@ namespace quokka::boris
 {
 /// How the extra inertia rho_A is chosen.
 enum class Mode {
-	none,	 // ideal MHD
-	global,	 // rho_A = B^2 / c_B0^2 in every cell
-	adaptive // smallest rho_A that is stable at the current time step, never more than B^2 / c_B0^2
+	none,	  // ideal MHD
+	global,	  // rho_A = B^2 / c_B0^2 in every cell
+	adaptive, // smallest rho_A that is stable at the current time step, never more than B^2 / c_B0^2
+	rempel	  // gamma_A = sqrt(1 + (v_A / c_B0)^4) in every cell (Rempel 2017, f_A = 1 / gamma_A, with an isotropic inertia)
 };
 
 /// Runtime parameters of the Boris correction.
@@ -61,6 +62,23 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto FloorGamma(const double rho, const
 {
 	const double c_floor = std::max(speed, flow_factor * uabs);
 	return 1.0 + b_sq / (rho * c_floor * c_floor);
+}
+
+/// gamma_A = sqrt(1 + (v_A / c_floor)^4), c_floor = max(c_B0, flow_factor * |u|): the sharpened form of Rempel (2017, f_A = 1 / gamma_A).
+/// It is never larger than FloorGamma, so its signal speed is never smaller.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto RempelGamma(const double rho, const double b_sq, const double uabs, const double speed, const double flow_factor)
+    -> double
+{
+	const double c_floor = std::max(speed, flow_factor * uabs);
+	const double x_sq = b_sq / (rho * c_floor * c_floor); // (v_A / c_floor)^2
+	return std::sqrt(1.0 + x_sq * x_sq);
+}
+
+/// gamma_A that a mode gives a cell before the adaptive choice: RempelGamma for the rempel mode, FloorGamma otherwise.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto BaseGamma(const Mode mode, const double rho, const double b_sq, const double uabs, const double speed,
+							const double flow_factor) -> double
+{
+	return (mode == Mode::rempel) ? RempelGamma(rho, b_sq, uabs, speed, flow_factor) : FloorGamma(rho, b_sq, uabs, speed, flow_factor);
 }
 
 /// Smallest gamma_A >= 1 for which MaxSignalSpeed(uabs, cf, gamma_A) <= s_target (infinity if none exists).

@@ -618,7 +618,7 @@ auto problem_main() -> int
 						 "The loop setup needs geometry.prob_lo = [0, 0, 0] and prob_hi = [1, 1, Lz].");
 	}
 
-	// gamma_A of the uniform background of the wave setup (rho = 1): 1 + v_A^2 / c_floor^2
+	// gamma_A of the uniform background of the wave setup (rho = 1): 1 + v_A^2 / c_floor^2 (rempel: sqrt(1 + (v_A / c_floor)^4))
 	amrex::ParmParse const mhd("mhd");
 	std::string boris_mode = "none";
 	mhd.query("boris_correction", boris_mode);
@@ -627,7 +627,8 @@ auto problem_main() -> int
 		double flow_factor = 0.0;
 		mhd.get("boris_speed", c_B0);
 		mhd.query("boris_flow_factor", flow_factor);
-		prob.gamma_A = quokka::boris::FloorGamma(1.0, prob.B0 * prob.B0, std::abs(prob.u0), c_B0, flow_factor);
+		const auto mode = (boris_mode == "rempel") ? quokka::boris::Mode::rempel : quokka::boris::Mode::global;
+		prob.gamma_A = quokka::boris::BaseGamma(mode, 1.0, prob.B0 * prob.B0, std::abs(prob.u0), c_B0, flow_factor);
 	}
 
 	QuokkaSimulation<MHDBoris> sim;

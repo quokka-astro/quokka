@@ -443,7 +443,7 @@ HydroSystem<problem_t>::ComputeCellSignalSpeed(amrex::Array4<const amrex::Real> 
 	if (Physics_Traits<problem_t>::is_mhd_enabled && boris.mode != quokka::boris::Mode::none) {
 		// Boris correction: signal speed at the floor of the reduced speed of light
 		const double rho = cons_cc(i, j, k, density_index);
-		const double g_floor = quokka::boris::FloorGamma(rho, speeds[2], vel_magnitude, boris.speed, boris.flow_factor);
+		const double g_floor = quokka::boris::BaseGamma(boris.mode, rho, speeds[2], vel_magnitude, boris.speed, boris.flow_factor);
 		signal_max = quokka::boris::MaxSignalSpeed(vel_magnitude, fastest_wavespeed, g_floor);
 	}
 
@@ -536,7 +536,7 @@ void HydroSystem<problem_t>::ComputeBorisInertia(amrex::MultiFab &rhoA_mf, amrex
 #endif
 		const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, &cons_fc); // {|u|, c_f, B^2}
 		const double rho = cons[bx](i, j, k, density_index);
-		double g = quokka::boris::FloorGamma(rho, speeds[2], speeds[0], boris.speed, boris.flow_factor);
+		double g = quokka::boris::BaseGamma(boris.mode, rho, speeds[2], speeds[0], boris.speed, boris.flow_factor);
 		if (boris.mode == quokka::boris::Mode::adaptive) {
 			// smallest inertia whose signal speed fits in the time step, never more than the floor
 			g = std::min(g, quokka::boris::NeededGamma(speeds[0], speeds[1], s_target));

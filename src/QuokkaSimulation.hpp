@@ -671,15 +671,17 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		hpp.query("plm_limiter", mhdPlmLimiter_);
 		hpp.query("project_initial_b_field", projectInitialBField_);
 		hpp.query("update_initial_b_energy", updateInitialMagneticEnergy_);
-		// Boris correction: mhd.boris_correction = none | global | adaptive
+		// Boris correction: mhd.boris_correction = none | global | adaptive | rempel
 		std::string boris_mode = "none";
 		hpp.query("boris_correction", boris_mode);
 		if (boris_mode == "global") {
 			borisParams_.mode = quokka::boris::Mode::global;
 		} else if (boris_mode == "adaptive") {
 			borisParams_.mode = quokka::boris::Mode::adaptive;
+		} else if (boris_mode == "rempel") {
+			borisParams_.mode = quokka::boris::Mode::rempel;
 		} else {
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(boris_mode == "none", "mhd.boris_correction must be none, global or adaptive.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(boris_mode == "none", "mhd.boris_correction must be none, global, adaptive or rempel.");
 		}
 		hpp.query("boris_speed", borisParams_.speed);		  // c_B0, the reduced speed of light at the floor
 		hpp.query("boris_flow_factor", borisParams_.flow_factor); // the floor is max(c_B0, flow_factor * |u|)
