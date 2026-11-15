@@ -1,0 +1,35 @@
+# Alfven wave along B on a moving background, sharpened global Boris correction (rempel mode): gamma_A = sqrt(1 + (v_A/c_B)^4).
+# v_A = 3 c_B and u0 = 1.5 c_B, as in MHDBoris.toml (global mode), so gamma_A = sqrt(82) instead of 10.
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 0.125, 0.125]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v = 0
+amr.n_cell = [64, 8, 8]
+amr.max_level = 0
+amr.max_grid_size = 64
+amr.blocking_factor = 8
+
+do_reflux = 0
+do_subcycle = 0
+plotfile_interval = -1
+checkpoint_interval = -1
+cfl = 0.3
+stop_time = 0.5
+max_timesteps = 100000
+
+hydro.rk_integrator_order = 2
+hydro.reconstruction_order = 3
+hydro.use_dual_energy = 0
+
+mhd.boris_correction = "rempel"
+mhd.boris_speed = 1.0
+
+problem.setup = "wave"
+problem.fast_wave = 0
+problem.B0 = 3.0
+problem.cs = 0.5
+problem.u0 = 1.5
+problem.eps = 1.0e-6
+problem.error_tol = 0.02
+problem.label = "alfven_rempel"

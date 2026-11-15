@@ -13,4 +13,10 @@ if(AMReX_SPACEDIM EQUAL 3)
     COMMAND MHDBoris ../inputs/MHDBorisPulse.toml
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
   set_tests_properties(MHDBorisPulse PROPERTIES LABELS "MHD")
+
+  add_test(
+    NAME MHDBorisRempel
+    COMMAND MHDBoris ../inputs/MHDBorisRempel.toml
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+  set_tests_properties(MHDBorisRempel PROPERTIES LABELS "MHD")
 endif()
