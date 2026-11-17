@@ -68,7 +68,6 @@ template <> struct quokka::EOS_Traits<DustDampingWithExternalForce> {
 constexpr double v0 = 2.0;
 constexpr double Egas0 = P_INITIAL / (quokka::EOS_Traits<DustDampingWithExternalForce>::gamma - 1.0) + 0.5 * rho_gas * v0 * v0;
 constexpr double Egas0_internal = P_INITIAL / (quokka::EOS_Traits<DustDampingWithExternalForce>::gamma - 1.0);
-constexpr int numDustVars = Physics_NumVars::numDustVarsPerGroup;
 
 template <> struct Physics_Traits<DustDampingWithExternalForce> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
@@ -80,6 +79,8 @@ template <> struct Physics_Traits<DustDampingWithExternalForce> : DefaultPhysics
 	static constexpr double c_light = 1.0;
 	static constexpr double radiation_constant = 1.0;
 };
+
+constexpr int numDustVars = Physics_Indices<DustDampingWithExternalForce>::numDustVarsPerGroup;
 
 template <>
 AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingWithExternalForce>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/)

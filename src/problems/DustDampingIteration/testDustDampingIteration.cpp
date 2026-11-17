@@ -57,7 +57,6 @@ constexpr double Egas0_internal_with_corr = P_INITIAL / (quokka::EOS_Traits<Dust
 constexpr double Egas0_without_corr = P_INITIAL / (quokka::EOS_Traits<DustDampingWithoutCorrection>::gamma - 1.0) + 0.5 * rho * v0 * v0;
 constexpr double Egas0_internal_without_corr = P_INITIAL / (quokka::EOS_Traits<DustDampingWithoutCorrection>::gamma - 1.0);
 
-constexpr int numDustVars = Physics_NumVars::numDustVarsPerGroup;
 namespace
 {
 // problem-specific grain defaults; input files may override them with dust.grain_radius and dust.grain_density
@@ -88,6 +87,8 @@ template <> struct Physics_Traits<DustDampingWithoutCorrection> : DefaultPhysics
 	static constexpr double c_light = 1.0;
 	static constexpr double radiation_constant = 1.0;
 };
+
+constexpr int numDustVars = Physics_Indices<DustDampingWithCorrection>::numDustVarsPerGroup;
 
 template <>
 AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingWithCorrection>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
