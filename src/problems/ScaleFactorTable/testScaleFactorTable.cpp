@@ -135,7 +135,6 @@ auto RunPath(CosmologyParams const &cosmo, ScaleFactorTable const &table, amrex:
 	path.a_rk.reserve(n_steps + 1);
 	path.a_tab.reserve(n_steps + 1);
 	path.a_rk.push_back(a_init);
-
 	path.a_tab.push_back(a_init);
 
 	amrex::Real a = a_init;
