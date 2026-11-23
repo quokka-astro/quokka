@@ -7,10 +7,11 @@
 namespace quokka
 {
 struct DustState {
-	double rho; // density
-	double u;   // normal velocity component
-	double v;   // transverse velocity component
-	double w;   // 2nd transverse velocity component
+	double rho = 0;		  // density
+	double u = 0;		  // normal velocity component
+	double v = 0;		  // transverse velocity component
+	double w = 0;		  // 2nd transverse velocity component
+	double numberDensity = 0; // grain number density (GSD only)
 };
 
 } // namespace quokka

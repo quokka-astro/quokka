@@ -118,6 +118,12 @@ AMREX_GPU_HOST_DEVICE inline auto MeanPosition(Real slope, Real logWidth) -> Rea
 {
 	return std::expm1(LogMoment(slope, 3 * logWidth)) / std::expm1(3 * logWidth);
 }
+// Check mean grain mass against the bin bounds, allowing roundoff at either endpoint.
+AMREX_GPU_HOST_DEVICE inline auto IsMeanMassInBounds(Real meanMass, Real minMass, Real maxMass) -> bool
+{
+	Real const tolerance = 8 * std::numeric_limits<Real>::epsilon();
+	return std::isfinite(meanMass) && meanMass - minMass >= -tolerance * minMass && maxMass - meanMass >= -tolerance * maxMass;
+}
 } // namespace detail
 
 // Reconstruct the size distribution from the bin number and mass densities.
@@ -157,8 +163,7 @@ AMREX_GPU_HOST_DEVICE inline auto ReconstructBin(BinState const &state, BinGeome
 	}
 	if (meanMass < minMass || meanMass > maxMass) {
 		Real const boundary = meanMass < minMass ? minMass : maxMass;
-		Real const roundingTolerance = 8 * std::numeric_limits<Real>::epsilon() * boundary;
-		if (std::abs(meanMass - boundary) > roundingTolerance) {
+		if (!detail::IsMeanMassInBounds(meanMass, minMass, maxMass)) {
 			result.status_ = Status::invalidState;
 			return result;
 		}

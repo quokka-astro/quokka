@@ -63,10 +63,10 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	static constexpr int nmscalars_ = Physics_Traits<problem_t>::numMassScalars;
 	static constexpr int nscalars_ = Physics_Traits<problem_t>::numPassiveScalars;
 	static constexpr int nvar_ = Physics_NumVars::numHydroVars + nscalars_ +
-				     (Physics_Traits<problem_t>::nDustGroups * Physics_NumVars::numDustVarsPerGroup) *
+				     (Physics_Traits<problem_t>::nDustGroups * Physics_Indices<problem_t>::numDustVarsPerGroup) *
 					 static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled); // total number of variables
 	static constexpr int nHydroScalars_ = Physics_NumVars::numHydroVars + nscalars_;
-	static constexpr int numDustVars_ = Physics_NumVars::numDustVarsPerGroup; // number of dust variables for each dust group
+	static constexpr int numDustVars_ = Physics_Indices<problem_t>::numDustVarsPerGroup; // number of dust variables for each dust group
 
 	enum consVarIndex { // NOLINT
 		density_index = Physics_Indices<problem_t>::hydroFirstIndex,
@@ -338,11 +338,15 @@ void HydroSystem<problem_t>::ConservedToPrimitive(amrex::MultiFab const &cons_cc
 				AMREX_ASSERT(!std::isnan(dust_py));
 				AMREX_ASSERT(!std::isnan(dust_pz));
 
-				AMREX_ASSERT(dust_rho > 0.);
+				AMREX_ASSERT(dust_rho > 0. || (Physics_Traits<problem_t>::is_dust_gsd_enabled && dust_rho == 0.));
+				if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+					primVar[bx](i, j, k, primDustFirstIndex + 4 + numDustVars_ * g) =
+					    cons_cc[bx](i, j, k, dustDensity_index + 4 + numDustVars_ * g);
+				}
 
-				const amrex::Real dust_vx = dust_px / dust_rho;
-				const amrex::Real dust_vy = dust_py / dust_rho;
-				const amrex::Real dust_vz = dust_pz / dust_rho;
+				const amrex::Real dust_vx = (Physics_Traits<problem_t>::is_dust_gsd_enabled && dust_rho == 0) ? 0 : dust_px / dust_rho;
+				const amrex::Real dust_vy = (Physics_Traits<problem_t>::is_dust_gsd_enabled && dust_rho == 0) ? 0 : dust_py / dust_rho;
+				const amrex::Real dust_vz = (Physics_Traits<problem_t>::is_dust_gsd_enabled && dust_rho == 0) ? 0 : dust_pz / dust_rho;
 
 				primVar[bx](i, j, k, primDustDensity_index + numDustVars_ * g) = dust_rho;
 				primVar[bx](i, j, k, x1DustVelocity_index + numDustVars_ * g) = dust_vx;
@@ -421,11 +425,11 @@ HydroSystem<problem_t>::ComputeCellSignalSpeed(amrex::Array4<const amrex::Real> 
 			AMREX_ASSERT(!std::isnan(dust_py));
 			AMREX_ASSERT(!std::isnan(dust_pz));
 
-			const amrex::Real dust_vx = dust_px / dust_rho;
-			const amrex::Real dust_vy = dust_py / dust_rho;
-			const amrex::Real dust_vz = dust_pz / dust_rho;
-			const amrex::Real dust_vel_mag = std::sqrt(dust_vx * dust_vx + dust_vy * dust_vy + dust_vz * dust_vz);
-			signal_max = std::max(signal_max, dust_vel_mag + fastest_wavespeed);
+			const amrex::Real dust_vx = (Physics_Traits<problem_t>::is_dust_gsd_enabled && dust_rho == 0) ? 0 : dust_px / dust_rho;
+			const amrex::Real dust_vy = (Physics_Traits<problem_t>::is_dust_gsd_enabled && dust_rho == 0) ? 0 : dust_py / dust_rho;
+			const amrex::Real dust_vz = (Physics_Traits<problem_t>::is_dust_gsd_enabled && dust_rho == 0) ? 0 : dust_pz / dust_rho;
+			amrex::Real const dust_speed = std::sqrt(dust_vx * dust_vx + dust_vy * dust_vy + dust_vz * dust_vz);
+			signal_max = std::max(signal_max, dust_speed + fastest_wavespeed);
 		}
 	}
 	return signal_max;
@@ -745,7 +749,18 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::isStateValid(am
 	if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
 		for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
 			const amrex::Real dust_rho = cons(i, j, k, dustDensity_index + g * numDustVars_);
-			isDensityPositive = isDensityPositive && (dust_rho > 0.);
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				amrex::Real const number = cons(i, j, k, dustDensity_index + 4 + g * numDustVars_);
+				bool valid =
+				    std::isfinite(dust_rho) && std::isfinite(number) && dust_rho >= 0 && number >= 0 && ((dust_rho == 0) == (number == 0));
+				for (int d = 0; d < 3; ++d) {
+					amrex::Real const momentum = cons(i, j, k, x1DustMomentum_index + d + g * numDustVars_);
+					valid = valid && std::isfinite(momentum) && (dust_rho > 0 || momentum == 0);
+				}
+				isDensityPositive = isDensityPositive && valid;
+			} else {
+				isDensityPositive = isDensityPositive && (dust_rho > 0.);
+			}
 		}
 	}
 
@@ -1092,9 +1107,9 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 			}
 		}
 
-		// Enforce dust density floor
+		// Enforce the dust density floor only for non-GSD dust.
 		amrex::Real const dust_floor = dustDensityFloor;
-		if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
+		if constexpr (Physics_Traits<problem_t>::is_dust_enabled && !Physics_Traits<problem_t>::is_dust_gsd_enabled) {
 			for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
 				amrex::Real dust_rho = state[bx](i, j, k, dustDensity_index + g * numDustVars_);
 				if (dust_rho < dust_floor) {
