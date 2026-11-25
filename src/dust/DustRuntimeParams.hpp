@@ -4,6 +4,7 @@
 #include "AMReX_Gpu.H"
 #include "AMReX_ParmParse.H"
 #include "AMReX_Vector.H"
+#include "dust/GrainSizeEvolution.hpp"
 #include <cmath>
 #include <string>
 
@@ -79,6 +80,41 @@ void readDustGrainParams(amrex::GpuArray<amrex::Real, nDustGroups> &grain_radius
 	amrex::ParmParse const pp("dust");
 	queryPositiveArray(pp, "grain_radius", grain_radius);
 	queryPositiveArray(pp, "grain_density", grain_density);
+}
+
+// Read each material's GSD parameters from the input file.
+// Material labels are used for output, not GPU calculations.
+template <typename problem_t>
+void readGsdMaterialParams(gsd::MaterialConfiguration<problem_t> &config, std::array<std::string, DustGsdTraits<problem_t>::nMaterials> &labels)
+{
+	int edgeOffset = 0;
+	for (int s = 0; s < DustGsdTraits<problem_t>::nMaterials; ++s) {
+		std::string const prefix = "dust.gsd.material" + std::to_string(s);
+		amrex::ParmParse const pp(prefix);
+		auto &material = config.materials_[s];
+		labels[s] = "material" + std::to_string(s);
+		pp.query("label", labels[s]);
+		pp.get("rho_gr", material.grainDensity_);
+		pp.query("unresolved_speed", material.velocity_.unresolvedSpeed_);
+		pp.get("v_coag", material.thresholds_.coagulationSpeed_);
+		pp.get("v_shat", material.thresholds_.shatteringSpeed_);
+		pp.get("specific_disruption_energy", material.fragments_.disruptionEnergy_);
+		amrex::Vector<amrex::Real> edges;
+		pp.getarr("bin_edges", edges);
+		int const bins = DustGsdTraits<problem_t>::binsPerMaterial[s];
+		if (edges.size() != bins + 1 || !std::isfinite(material.grainDensity_) || material.grainDensity_ <= 0 ||
+		    !std::isfinite(material.velocity_.unresolvedSpeed_) || material.velocity_.unresolvedSpeed_ < 0 ||
+		    material.thresholds_.Evaluate({}, 0, {}) == gsd::CollisionOutcome::invalid || !material.fragments_.IsValid()) {
+			amrex::Abort(prefix + ": invalid material parameters or bin count.");
+		}
+		for (int b = 0; b <= bins; ++b) {
+			if (!std::isfinite(edges[b]) || edges[b] <= 0 || (b > 0 && edges[b] <= edges[b - 1])) {
+				amrex::Abort(prefix + ": bin_edges must be finite, positive and increasing.");
+			}
+			config.edges_[edgeOffset + b] = edges[b];
+		}
+		edgeOffset += bins + 1;
+	}
 }
 
 } // namespace quokka::dust
