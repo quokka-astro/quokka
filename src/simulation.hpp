@@ -95,7 +95,6 @@ namespace filesystem = experimental::filesystem;
 #include "conduction/ConductionHelpers.hpp"
 #include "conduction/SuperTimeStepping.hpp"
 #include "conduction/conductivity.hpp"
-#include "fundamental_constants.H"
 #include "grid.hpp"
 #include "hydro/mhd_system.hpp"
 #include "io/DerivedFieldBase.H"
@@ -104,6 +103,7 @@ namespace filesystem = experimental::filesystem;
 #include "io/DiagPDF.H"
 #include "io/DiagParticleTxt.H"
 #include "io/DiagPlotfile.H"
+#include "util/fundamental_constants.hpp"
 #if AMREX_SPACEDIM == 3
 #include "io/DiagProjectionPlot.H"
 #include "io/projection.hpp"
@@ -1180,6 +1180,17 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(luminosityTables_.luminosity.output_unit(i) == "erg/s",
 									 std::format("Luminosity table output unit {} must be 'erg/s', got '{}'", i,
 										     luminosityTables_.luminosity.output_unit(i)));
+				}
+
+				// Stars below the lowest tabulated mass are assigned zero luminosity (see LuminosityUpdate)
+				const amrex::Real table_min_mass = luminosityTables_.luminosity.coord_xlo()[1];
+				amrex::Real min_mass_individual_stars = quokka::min_mass_individual_stars;
+				ppp.query("min_mass_individual_stars", min_mass_individual_stars);
+				if (min_mass_individual_stars < table_min_mass) {
+					amrex::Print()
+					    << std::format("[WARNING] particles.min_mass_individual_stars = {} Msun is below the lowest mass in the "
+							   "luminosity table ({} Msun). Stars with masses below {} Msun will be assigned zero luminosity.\n",
+							   min_mass_individual_stars, table_min_mass, table_min_mass);
 				}
 
 				// Set global pointer for access from particle update functions

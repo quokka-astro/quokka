@@ -462,8 +462,8 @@ auto problem_main() -> int
 	amrex::Print() << "t_cc = " << (::cloud_crushing_time / (1.0e6 * seconds_in_year)) << " Myr" << std::endl;
 
 	// set metadata used by computeAfterTimestep() for center-of-mass frame tracking
-	sim.simulationMetadata_["delta_x"] = 0._rt;
-	sim.simulationMetadata_["delta_vz"] = 0._rt;
+	sim.simulationMetadata_["delta_x"] = static_cast<Real>(0.0);
+	sim.simulationMetadata_["delta_vz"] = static_cast<Real>(0.0);
 	sim.simulationMetadata_["t_cc"] = ::cloud_crushing_time;
 
 	// initialize

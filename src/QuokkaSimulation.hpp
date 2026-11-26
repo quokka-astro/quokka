@@ -72,7 +72,9 @@ namespace filesystem = experimental::filesystem;
 #include "cooling/ResampledCooling.hpp"
 #include "dust/DustSources.hpp"
 #include "dust/dust_system.hpp"
+#if defined(CHEMISTRY) || defined(PHOTOCHEMISTRY)
 #include "eos.H"
+#endif
 #include "hydro/hydro_system.hpp"
 #include "hydro/mhd_system.hpp"
 #include "hyperbolic_system.hpp"
@@ -166,6 +168,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	int enableCooling_ = 1; // only takes effect when quokka::EOS<problem_t>::is_tabulated; lets tests disable the cooling integrator while still
 				// using the tabulated EOS to compute temperature
+	amrex::Real massScalarFloor_ =
+	    1.0e-30; // network.small_x: a negative mass scalar is reset to this fraction of the density; chemistry builds use the network default
 	int enableChemistry_ = 0;
 	int enablePhotoChemistry_ = 0;
 	int enableTurbulence_ = 0;
@@ -274,19 +278,21 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		defineDefaultPlotfileVariables();
 		// read in runtime parameters
 		readParmParse();
+#if defined(PHOTOCHEMISTRY) || defined(CHEMISTRY)
 		// set gamma
 		amrex::ParmParse eos("eos");
 		eos.add("eos_gamma", ::quokka::EOS_Traits<problem_t>::gamma);
 		// initialize Microphysics params
 		init_extern_parameters();
-#if defined(PHOTOCHEMISTRY) || defined(CHEMISTRY)
+		// use the network's small_x (1e-100 for primordial_chem), so the hydro floor matches the chemistry burner
+		massScalarFloor_ = network_rp::small_x;
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!integrator_rp::subtract_internal_energy,
 						 "integrator.subtract_internal_energy must be 0: Quokka reads total energy from burn_t::e, not the delta");
-#endif
 		// initialize Microphysics EOS
 		amrex::Real small_temp = 1e-10;
 		amrex::Real small_dens = 1e-100;
 		eos_init(small_temp, small_dens);
+#endif
 		if constexpr (Physics_Traits<problem_t>::resistivity_model != ResistivityModel::none) {
 			const bool resistivity_active =
 			    (Physics_Traits<problem_t>::resistivity_model == ResistivityModel::problem_defined) || (mhdResistivity_ != 0.0);
@@ -660,6 +666,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 	}
 
+	// mass-scalar floor; the same key as Microphysics's network.small_x, which chemistry builds also read
+	{
+		amrex::ParmParse const npp("network");
+		npp.query("small_x", massScalarFloor_);
+	}
+
 	// set MHD runtime parameters
 	{
 		amrex::ParmParse const hpp("mhd");
@@ -740,6 +752,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 	{
 		amrex::ParmParse const hpp("conduction");
 		hpp.query("enabled", enableConduction_);
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0 || enableConduction_ == 1, "conduction.enabled must be 0 or 1.");
 		hpp.query("conduction_cfl", conductionCFL);
 		hpp.query("flux_limiter_phi", conductionFluxLimiterPhi_);
 		hpp.query("saturation_factor", conductionSaturationFactor_);
@@ -768,50 +781,56 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!is_anisotropic || conductionUseSTS_ == 0,
 						 "conduction.use_sts = 1 is not yet supported with ConductionGeometry::anisotropic.");
 
-		// Conductivity prefactors (erg cm^-1 s^-1 K^-1; erg cm^-1 s^-1 K^-3.5 for spitzer) are only read for the
-		// built-in models, and only under the keys matching conduction_geometry.
-		const bool isotropic_key_present = hpp.contains("conductivity_prefactor");
-		const bool anisotropic_key_present = hpp.contains("kappaPar") || hpp.contains("kappaPerp");
-		if constexpr (conduction_model == ConductionModel::constant || conduction_model == ConductionModel::spitzer) {
-			if constexpr (is_anisotropic) {
+		// Everything below is only read and checked when conduction is on: with conduction.enabled = 0, leftover
+		// conduction.* keys in an input file are ignored rather than aborting a run that does not use conduction.
+		if (conduction_enabled) {
+			// Conductivity prefactors (erg cm^-1 s^-1 K^-1; erg cm^-1 s^-1 K^-3.5 for spitzer) are only read for the
+			// built-in models, and only under the keys matching conduction_geometry.
+			const bool isotropic_key_present = hpp.contains("conductivity_prefactor");
+			const bool anisotropic_key_present = hpp.contains("kappaPar") || hpp.contains("kappaPerp");
+			if constexpr (conduction_model == ConductionModel::constant || conduction_model == ConductionModel::spitzer) {
+				if constexpr (is_anisotropic) {
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+					    !isotropic_key_present,
+					    "conduction.conductivity_prefactor is set, but this problem's Physics_Traits::conduction_geometry "
+					    "is `anisotropic`; use conduction.kappaPar / conduction.kappaPerp instead.");
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(hpp.contains("kappaPar"),
+									 "conduction.kappaPar must be set for anisotropic conduction.");
+					hpp.query("kappaPar", conductivityParams_.kappa0_par);
+					hpp.query("kappaPerp", conductivityParams_.kappa0_perp);
+					// AnisoConduction limits the (kappa_par - kappa_perp) b_n^2 normal term with the biased L2 limiter,
+					// which is only monotone for a non-negative coefficient.
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductivityParams_.kappa0_perp <= conductivityParams_.kappa0_par,
+									 "conduction.kappaPerp must be <= conduction.kappaPar for anisotropic conduction.");
+				} else {
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+					    !anisotropic_key_present,
+					    "conduction.kappaPar or conduction.kappaPerp is set, but this problem's "
+					    "Physics_Traits::conduction_geometry is `isotropic`; use conduction.conductivity_prefactor instead.");
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(isotropic_key_present,
+									 "conduction.conductivity_prefactor must be set for isotropic conduction.");
+					hpp.query("conductivity_prefactor", conductivityParams_.kappa0_par);
+					conductivityParams_.kappa0_perp = conductivityParams_.kappa0_par;
+				}
+				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductivityParams_.kappa0_par >= 0.0 && conductivityParams_.kappa0_perp >= 0.0,
+								 "Conductivity prefactors must be >= 0.");
+			} else {
+				// ConductionModel::problem_defined (`none` with conduction enabled is rejected above)
 				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-				    !isotropic_key_present, "conduction.conductivity_prefactor is set, but this problem's Physics_Traits::conduction_geometry "
-							    "is `anisotropic`; use conduction.kappaPar / conduction.kappaPerp instead.");
-				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!conduction_enabled || hpp.contains("kappaPar"),
-								 "conduction.kappaPar must be set for anisotropic conduction.");
-				hpp.query("kappaPar", conductivityParams_.kappa0_par);
-				hpp.query("kappaPerp", conductivityParams_.kappa0_perp);
-				// AnisoConduction limits the (kappa_par - kappa_perp) b_n^2 normal term with the biased L2 limiter,
-				// which is only monotone for a non-negative coefficient.
-				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductivityParams_.kappa0_perp <= conductivityParams_.kappa0_par,
-								 "conduction.kappaPerp must be <= conduction.kappaPar for anisotropic conduction.");
+				    !isotropic_key_present && !anisotropic_key_present,
+				    "conduction.conductivity_prefactor, conduction.kappaPar or conduction.kappaPerp is set, but this "
+				    "problem's Physics_Traits::conduction_model is `problem_defined`; the conductivity comes from "
+				    "computeConductivity instead.");
+			}
+
+			// limiter for the transverse (cross) terms of the anisotropic flux (default: mc)
+			if constexpr (is_anisotropic) {
+				hpp.query("aniso_flux_limiter", anisoFluxLimiterType_);
 			} else {
 				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-				    !anisotropic_key_present,
-				    "conduction.kappaPar or conduction.kappaPerp is set, but this problem's "
-				    "Physics_Traits::conduction_geometry is `isotropic`; use conduction.conductivity_prefactor instead.");
-				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!conduction_enabled || isotropic_key_present,
-								 "conduction.conductivity_prefactor must be set for isotropic conduction.");
-				hpp.query("conductivity_prefactor", conductivityParams_.kappa0_par);
-				conductivityParams_.kappa0_perp = conductivityParams_.kappa0_par;
+				    !hpp.contains("aniso_flux_limiter"),
+				    "conduction.aniso_flux_limiter is set, but this problem's Physics_Traits::conduction_geometry is `isotropic`.");
 			}
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductivityParams_.kappa0_par >= 0.0 && conductivityParams_.kappa0_perp >= 0.0,
-							 "Conductivity prefactors must be >= 0.");
-		} else {
-			// ConductionModel::none or ConductionModel::problem_defined
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!isotropic_key_present && !anisotropic_key_present,
-							 "conduction.conductivity_prefactor, conduction.kappaPar or conduction.kappaPerp is set, but this "
-							 "problem's Physics_Traits::conduction_model is not `constant` or `spitzer`; with `problem_defined`, "
-							 "the conductivity comes from computeConductivity instead.");
-		}
-
-		// limiter for the transverse (cross) terms of the anisotropic flux (default: mc)
-		if constexpr (is_anisotropic) {
-			hpp.query("aniso_flux_limiter", anisoFluxLimiterType_);
-		} else {
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-			    !hpp.contains("aniso_flux_limiter"),
-			    "conduction.aniso_flux_limiter is set, but this problem's Physics_Traits::conduction_geometry is `isotropic`.");
 		}
 	}
 
@@ -2225,10 +2244,12 @@ void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc
 									  amrex::Real base_density_floor) -> amrex::Real {
 			return density_floor_parser(x, y, z, base_density_floor);
 		};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
+						      density_floor_func);
 	} else {
 		auto const density_floor_func = QuokkaDensityFloorFunctor<problem_t>{};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
+						      density_floor_func);
 	}
 
 	if (useDualEnergy_ == 1) {
