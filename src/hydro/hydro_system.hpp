@@ -162,7 +162,7 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 					 amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, int nvars);
 
 	static void PredictStep(amrex::MultiFab const &consVarOld, amrex::MultiFab &consVarNew, amrex::MultiFab const &rhs, double dt, int nvars,
-				amrex::iMultiFab &redoFlag_mf);
+				amrex::iMultiFab &redoFlag_mf, typename DustSystem<problem_t>::GrainMassBounds const &massBounds);
 
 	static void AddFluxesRK2(amrex::MultiFab &Unew_mf, amrex::MultiFab const &U0_mf, amrex::MultiFab const &U1_mf, amrex::MultiFab const &rhs_mf, double dt,
 				 int nvars, amrex::iMultiFab &redoFlag_mf);
@@ -809,7 +809,7 @@ void HydroSystem<problem_t>::ComputeRhsFromFluxes(amrex::MultiFab &rhs_mf, std::
 
 template <typename problem_t>
 void HydroSystem<problem_t>::PredictStep(amrex::MultiFab const &consVarOld_mf, amrex::MultiFab &consVarNew_mf, amrex::MultiFab const &rhs_mf, const double dt,
-					 const int nvars, amrex::iMultiFab &redoFlag_mf)
+					 const int nvars, amrex::iMultiFab &redoFlag_mf, typename DustSystem<problem_t>::GrainMassBounds const &massBounds)
 {
 	const BL_PROFILE("HydroSystem::PredictStep()");
 
@@ -829,6 +829,9 @@ void HydroSystem<problem_t>::PredictStep(amrex::MultiFab const &consVarOld_mf, a
 			redoFlag[bx](i, j, k) = quokka::redoFlag::none;
 		}
 	});
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		DustSystem<problem_t>::FlagInvalidGsdCells(consVarNew_mf, redoFlag_mf, massBounds);
+	}
 }
 
 template <typename problem_t>

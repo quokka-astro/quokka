@@ -70,6 +70,7 @@ namespace filesystem = experimental::filesystem;
 #include "chemistry/Chemistry.hpp"
 #include "conduction/ElectronConduction.hpp"
 #include "cooling/ResampledCooling.hpp"
+#include "dust/DustGsdSources.hpp"
 #include "dust/DustSources.hpp"
 #include "dust/dust_system.hpp"
 #include "eos.H"
@@ -187,8 +188,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	static constexpr int nvars_ = HydroSystem<problem_t>::nvar_;
 	static constexpr int ncompHyperbolic_ = RadSystem<problem_t>::nvarHyperbolic_;
 	static constexpr int nstartHyperbolic_ = RadSystem<problem_t>::nstartHyperbolic_;
-	static constexpr int n_mhd_vars_per_dim_ = MHDSystem<problem_t>::nvar_per_dim_; // mhd
-	static constexpr int numDustVars_ = Physics_NumVars::numDustVarsPerGroup;	// number of dust variables for each dust group
+	static constexpr int n_mhd_vars_per_dim_ = MHDSystem<problem_t>::nvar_per_dim_;	     // mhd
+	static constexpr int numDustVars_ = Physics_Indices<problem_t>::numDustVarsPerGroup; // number of dust variables for each dust group
 
 	// IMEX PD-ARS Butcher tableau
 	// Explicit tableau (strictly lower triangular): Aex_ij, i > j
@@ -322,6 +323,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void defineComponentNames();
 	void defineDefaultPlotfileVariables();
 	void readParmParse();
+	void prepareGsdState() override;
+	void prepareRestartMetadata(YAML::Node &metadata) override;
+	DustGsdSources<problem_t> gsd_;
+	int gsdReconstructionOrder_ = 2;
+	typename DustSystem<problem_t>::GrainMassBounds gsdMassBounds_{};
 	void rereadRuntimeParameters(); // Re-read parameters to ensure runtime values override compile-time settings
 
 	void checkHydroStates(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> &mf_fc, char const *file, int line);
@@ -510,6 +516,9 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::defineComponentN
 			dustNames.push_back("x-DustMomentum-Group" + std::to_string(i));
 			dustNames.push_back("y-DustMomentum-Group" + std::to_string(i));
 			dustNames.push_back("z-DustMomentum-Group" + std::to_string(i));
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				dustNames.push_back("dustNumberDensity-Group" + std::to_string(i));
+			}
 		}
 		componentNames_cc_.insert(componentNames_cc_.end(), dustNames.begin(), dustNames.end());
 	}
@@ -866,6 +875,21 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 		dpp.query("print_iteration_counts", print_dust_counter_);
 		dpp.query("density_floor", dustDensityFloor_);
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(dustDensityFloor_ == 0, "GSD requires dust.density_floor = 0.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0, "GSD currently requires max_level = 0.");
+			amrex::ParmParse const gpp("dust.gsd");
+			gpp.query("reconstruction_order", gsdReconstructionOrder_);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gsdReconstructionOrder_ == 1 || gsdReconstructionOrder_ == 2,
+							 "dust.gsd.reconstruction_order must be 1 (donor cell) or 2 (PLM).");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(abortOnFofcFailure_ != 0, "GSD requires failed flux corrections to reject the step.");
+			auto &config = gsd_.config_;
+			gsd_.ReadEvolutionParameters();
+			std::array<std::string, DustGsdTraits<problem_t>::nMaterials> labels;
+			quokka::dust::readGsdMaterialParams(config, labels);
+			gsdMassBounds_ = quokka::dust::ComputeGsdMassBounds(config);
+			this->simulationMetadata_["dust_gsd"] = quokka::dust::BuildGsdMetadata(config, labels, componentNames_cc_);
+		}
 	}
 
 	// set radiation runtime parameters
@@ -1207,12 +1231,39 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 								   std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time,
 								   amrex::Real dt) -> bool
 {
+	auto const applyGsd = [&]() -> bool {
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			Real cellVolume = 1;
+			for (auto dx : geom[lev].CellSizeArray()) {
+				cellVolume *= dx;
+			}
+			return gsd_.AdvanceCollisions(state, dt, cellVolume);
+		}
+		return true;
+	};
+	if constexpr (Order == SourceOrder::forward) {
+		if (!applyGsd()) {
+			return false;
+		}
+	}
+	bool dust_success = true;
 	auto const applyDust = [&]() {
+		amrex::MultiFab properties;
+		amrex::MultiFab const *gsdProperties = nullptr;
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			properties.define(state.boxArray(), state.DistributionMap(), 2 * Physics_Traits<problem_t>::nDustGroups, 0);
+			dust_success = gsd_.PrepareDragProperties(state, properties);
+			if (!dust_success) {
+				return;
+			}
+			gsdProperties = &properties;
+		}
 		if constexpr (Physics_Traits<problem_t>::is_dust_enabled && Physics_Traits<problem_t>::is_mhd_enabled) {
 			DustSources<problem_t>::computeDustDragAndLorentz(state, state_fc, dt, dust_omega_drag_, dust_omega_gyro_res_, dustResolvedRkScheme_,
-									  dustCoefficientIteration_, print_dust_counter_);
+									  dustCoefficientIteration_, print_dust_counter_, gsdProperties);
 		} else if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
-			DustSources<problem_t>::computeDustDrag(state, state_fc, dt, dust_omega_drag_, dustCoefficientIteration_, print_dust_counter_);
+			DustSources<problem_t>::computeDustDrag(state, state_fc, dt, dust_omega_drag_, dustCoefficientIteration_, print_dust_counter_,
+								gsdProperties);
 		}
 	};
 
@@ -1302,7 +1353,13 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 
 	callInOrder<Order>(applyDust, applyCooling, applyChemistry, applyTurbulence, applyConduction, applyUserSources);
 
-	return (burn_success && cool_success);
+	if (!(burn_success && cool_success && dust_success)) {
+		return false;
+	}
+	if constexpr (Order == SourceOrder::reverse) {
+		return applyGsd();
+	}
+	return true;
 }
 
 template <typename problem_t>
@@ -2066,6 +2123,28 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::updateInitialMag
 #endif
 }
 
+template <typename problem_t> void QuokkaSimulation<problem_t>::prepareRestartMetadata(YAML::Node &metadata)
+{
+	YAML::Node const currentGsd = static_cast<YAML::Node const &>(this->simulationMetadata_)["dust_gsd"];
+	quokka::dust::ValidateGsdRestartMetadata(static_cast<YAML::Node const &>(metadata)["dust_gsd"], currentGsd);
+	if (currentGsd.IsDefined()) {
+		metadata["dust_gsd"] = YAML::Clone(currentGsd);
+	}
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::prepareGsdState()
+{
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		gsd_.PrepareEvolutionMetadata(this->simulationMetadata_);
+		for (int lev = 0; lev <= finestLevel(); ++lev) {
+			amrex::iMultiFab flags(state_new_cc_[lev].boxArray(), state_new_cc_[lev].DistributionMap(), 1, 0);
+			flags.setVal(0);
+			DustSystem<problem_t>::FlagInvalidGsdCells(state_new_cc_[lev], flags, gsdMassBounds_);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(flags.sum(0) == 0, "Invalid GSD state after initialization or restart.");
+		}
+	}
+}
+
 template <typename problem_t> void QuokkaSimulation<problem_t>::postInitialization()
 {
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -2316,6 +2395,9 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			}
 
 			const amrex::Real current_substep_time = time + static_cast<amrex::Real>(substep_index) * dt_substep;
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				gsd_.pendingBudget_ = {};
+			}
 			const bool substep_success = advanceHydroAtLevel(state_old_cc_tmp, state_old_fc_tmp, fr_as_crse, fr_as_fine, emf_as_crse, emf_as_fine,
 									 lev, current_substep_time, dt_substep);
 			if (!substep_success) {
@@ -2326,6 +2408,9 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			completed_units += units_per_substep;
 			completed_units = std::min(completed_units, max_total_substeps);
 
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				gsd_.CommitPendingBudget(this->simulationMetadata_);
+			}
 			updateAcceptedHydroState();
 		}
 
@@ -2543,7 +2628,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 			// LOW LEVEL DEBUGGING: output rhs
 			if (lowLevelDebuggingOutput_ == 1) {
@@ -2596,7 +2681,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = static_cast<int>(redoFlag.sum(0));
@@ -2687,7 +2772,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 			// do first-order flux correction (FOFC)
 			amrex::Gpu::streamSynchronizeAll(); // just in case
@@ -2713,7 +2798,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = redoFlag.sum(0);
@@ -3076,30 +3161,33 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 						    amrex::MultiFab const &x2Flat, amrex::MultiFab const &x3Flat, const int ng_reconstruct, const int nvars,
 						    const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx)
 {
+	// GSD dust variables are reconstructed separately.
+	int const nVarsToReconstruct = Physics_Traits<problem_t>::is_dust_gsd_enabled ? Physics_Indices<problem_t>::dustFirstIndex : nvars;
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		QuokkaSimulation<problem_t>::template computeCCPerpBfieldComps<DIR>(cc_bfield_perp_comps_mf, consVar_fc);
 	}
 
 	if (reconstructionOrder_ == 5) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											   ng_reconstruct, 2);
 		}
 	} else if (reconstructionOrder_ == 3) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											ng_reconstruct, 2);
 		}
 	} else if (reconstructionOrder_ == 2) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars, plmLimiter_);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct,
+										plmLimiter_);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											ng_reconstruct, 2, plmLimiter_);
 		}
 	} else if (reconstructionOrder_ == 1) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											     ng_reconstruct, 2);
@@ -3109,7 +3197,12 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 	}
 
 	// cell-centered kernel
-	HydroSystem<problem_t>::template FlattenShocks<DIR>(primVar_mf, x1Flat, x2Flat, x3Flat, leftState, rightState, ng_reconstruct, nvars);
+	HydroSystem<problem_t>::template FlattenShocks<DIR>(primVar_mf, x1Flat, x2Flat, x3Flat, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
+
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		DustSystem<problem_t>::template ReconstructGsdInterfaces<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, gsdReconstructionOrder_,
+									      gsdMassBounds_);
+	}
 
 	// interface-centered kernel
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {

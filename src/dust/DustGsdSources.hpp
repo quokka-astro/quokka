@@ -113,7 +113,12 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 		// Thermalize resolved kinetic energy losses unless the gas is isothermal.
 		options["energy_closure"] = HydroSystem<problem_t>::is_eos_isothermal() ? "remove_resolved_loss" : "thermalize_resolved_loss";
 		auto const savedOptions = metadata["dust_gsd_evolution"];
-		if (savedOptions.IsDefined() && YAML::Dump(savedOptions) != YAML::Dump(options)) {
+		if (savedOptions.IsDefined() &&
+		    (savedOptions["collisions_enabled"].as<bool>() != collisionsEnabled_ ||
+		     savedOptions["integrator"].as<std::string>() != options["integrator"].as<std::string>() ||
+		     savedOptions["safety_factor"].as<Real>() != evolution_.safetyFactor_ || savedOptions["max_step"].as<Real>() != evolution_.maxStep_ ||
+		     savedOptions["max_substeps"].as<int>() != evolution_.maxSubsteps_ || savedOptions["max_retries"].as<int>() != evolution_.maxRetries_ ||
+		     savedOptions["energy_closure"].as<std::string>() != options["energy_closure"].as<std::string>())) {
 			amrex::Print() << "WARNING: dust GSD evolution options changed; using current input.\n"
 				       << "Previous: " << savedOptions << "\nCurrent: " << options << '\n';
 		}

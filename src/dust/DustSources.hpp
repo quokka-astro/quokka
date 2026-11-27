@@ -777,4 +777,6 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			}
 		}
 	}
+	// Synchronize before releasing the iteration counter and drag properties.
+	amrex::Gpu::streamSynchronize();
 }
