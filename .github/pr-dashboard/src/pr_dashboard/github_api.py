@@ -264,7 +264,10 @@ query($owner: String!, $name: String!, $cursor: String) {
         reviewDecision
         author { login }
         assignees(first: 10) { nodes { login } }
-        reviews(last: 50) { nodes { author { __typename login } state submittedAt } }
+        reviews(last: 100) {
+          pageInfo { hasPreviousPage startCursor }
+          nodes { author { __typename login } state submittedAt }
+        }
         timelineItems(last: 100, itemTypes: [READY_FOR_REVIEW_EVENT, REVIEW_REQUESTED_EVENT]) {
           nodes {
             __typename
@@ -273,10 +276,10 @@ query($owner: String!, $name: String!, $cursor: String) {
           }
         }
         comments(last: 100) { nodes { author { login } body createdAt } }
-        projectItems(first: 10) {
+        projectItems(first: 100) {
           nodes {
             id
-            project { number }
+            project { id }
             status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
             review_by: fieldValueByName(name: "Review by date") { ... on ProjectV2ItemFieldDateValue { date } }
           }
@@ -287,17 +290,69 @@ query($owner: String!, $name: String!, $cursor: String) {
 }
 """
 
+_OLDER_REVIEWS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviews(last: 100, before: $cursor) {
+        pageInfo { hasPreviousPage startCursor }
+        nodes { author { __typename login } state submittedAt }
+      }
+    }
+  }
+}
+"""
+
 _FEEDBACK_REVIEW_STATES = ("COMMENTED", "CHANGES_REQUESTED", "APPROVED", "DISMISSED")
+
+
+def _get_feedback_times(
+    *,
+    reviews_data: dict,
+    author_user_name: str | None,
+) -> tuple[datetime.datetime, ...]:
+    return tuple(
+        _parse_github_time(_review_data["submittedAt"]) for _review_data in reviews_data["nodes"]
+        if (_review_data["author"] is not None) and (_review_data["author"]["__typename"] == "User")
+        and (_review_data["author"]["login"] != author_user_name) and (_review_data["state"] in _FEEDBACK_REVIEW_STATES)
+    )
+
+
+def _get_latest_feedback_times(
+    *,
+    repo: str,
+    pr_data: dict,
+    author_user_name: str | None,
+) -> tuple[datetime.datetime, ...]:
+    owner, name = repo.split("/")
+    reviews_data = pr_data["reviews"]
+    while True:
+        feedback_times = _get_feedback_times(
+            reviews_data=reviews_data,
+            author_user_name=author_user_name,
+        )
+        if (len(feedback_times) > 0) or (not reviews_data["pageInfo"]["hasPreviousPage"]):
+            return feedback_times
+        response_data = _run_graphql(
+            query=_OLDER_REVIEWS_QUERY,
+            variables={
+                "owner": owner,
+                "name": name,
+                "number": pr_data["number"],
+                "cursor": reviews_data["pageInfo"]["startCursor"],
+            },
+        )
+        reviews_data = response_data["repository"]["pullRequest"]["reviews"]
 
 
 def _get_board_item(
     *,
     pr_data: dict,
-    project_number: int,
+    project_id: str,
 ) -> board_mirror.BoardItem | None:
     matching_items = [
         _item_data for _item_data in pr_data["projectItems"]["nodes"]
-        if _item_data["project"]["number"] == project_number
+        if _item_data["project"]["id"] == project_id
     ]
     if len(matching_items) == 0:
         return None
@@ -318,14 +373,16 @@ def _get_board_item(
 
 def _get_pull_request_activity(
     *,
+    repo: str,
     pr_data: dict,
-    project_number: int,
+    project_id: str,
 ) -> board_mirror.PullRequestActivity:
-    author_user_name = pr_data["author"]["login"]
-    feedback_times = tuple(
-        _parse_github_time(_review_data["submittedAt"]) for _review_data in pr_data["reviews"]["nodes"]
-        if (_review_data["author"] is not None) and (_review_data["author"]["__typename"] == "User")
-        and (_review_data["author"]["login"] != author_user_name) and (_review_data["state"] in _FEEDBACK_REVIEW_STATES)
+    author_data = pr_data["author"] or {}
+    author_user_name = author_data.get("login")
+    feedback_times = _get_latest_feedback_times(
+        repo=repo,
+        pr_data=pr_data,
+        author_user_name=author_user_name,
     )
     timeline_items = pr_data["timelineItems"]["nodes"]
     review_request_times = tuple(
@@ -346,7 +403,7 @@ def _get_pull_request_activity(
     )
     board_item = _get_board_item(
         pr_data=pr_data,
-        project_number=project_number,
+        project_id=project_id,
     )
     return board_mirror.PullRequestActivity(
         pr_number=pr_data["number"],
@@ -364,7 +421,7 @@ def _get_pull_request_activity(
 def get_open_pull_request_activities(
     *,
     repo: str,
-    project_number: int,
+    project_id: str,
 ) -> tuple[board_mirror.PullRequestActivity, ...]:
     owner, name = repo.split("/")
     activities = []
@@ -377,8 +434,9 @@ def get_open_pull_request_activities(
         pull_requests_data = response_data["repository"]["pullRequests"]
         for pr_data in pull_requests_data["nodes"]:
             activity = _get_pull_request_activity(
+                repo=repo,
                 pr_data=pr_data,
-                project_number=project_number,
+                project_id=project_id,
             )
             activities.append(activity)
         if not pull_requests_data["pageInfo"]["hasNextPage"]:

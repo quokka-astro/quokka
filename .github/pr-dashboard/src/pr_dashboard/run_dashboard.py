@@ -131,7 +131,7 @@ def mirror_to_board(
     )
     activities = github_api.get_open_pull_request_activities(
         repo=repo,
-        project_number=project_number,
+        project_id=board.project_id,
     )
     num_changes = 0
     for activity in activities:
