@@ -172,7 +172,9 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void numerical_jacobian(System &sys, St
 		ybase[i] = rstate.y[i];
 	}
 
-	// error weights, only for the entries that count toward the error
+	// error weights, only for the entries that count toward the error. As in error_norm, the root mean square and the
+	// size of the system in R0 count only those entries.
+	constexpr auto n_active = static_cast<amrex::Real>(ErrorNormDivisor<System>());
 	amrex::Real fac = 0.0_rt;
 	for (int i = 0; i < int_neqs; ++i) {
 		if (System::counts_toward_error(i)) {
@@ -180,9 +182,9 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void numerical_jacobian(System &sys, St
 			fac += (rstate.k[0][i] * ewt[i]) * (rstate.k[0][i] * ewt[i]);
 		}
 	}
-	fac = std::sqrt(fac / static_cast<amrex::Real>(int_neqs));
+	fac = std::sqrt(fac / n_active);
 
-	amrex::Real R0 = 1000.0_rt * std::abs(rstate.dt) * UROUND * static_cast<amrex::Real>(int_neqs) * fac;
+	amrex::Real R0 = 1000.0_rt * std::abs(rstate.dt) * UROUND * n_active * fac;
 	if (R0 == 0.0_rt) {
 		R0 = 1.0_rt;
 	}
