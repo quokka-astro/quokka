@@ -5,8 +5,7 @@
 #include <fstream>
 #include <iomanip>
 
-struct DustGsdEvolution {
-};
+struct DustGsdEvolution {};
 template <> struct Physics_Traits<DustGsdEvolution> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr bool is_dust_enabled = true;

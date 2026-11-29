@@ -15,8 +15,7 @@
 namespace gsd = quokka::dust::gsd;
 using Real = amrex::Real;
 
-struct MaterialProblem {
-};
+struct MaterialProblem {};
 template <> struct Physics_Traits<MaterialProblem> : DefaultPhysicsTraits {
 	static constexpr int nDustGroups = 5;
 };

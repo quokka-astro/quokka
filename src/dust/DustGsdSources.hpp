@@ -16,8 +16,7 @@
 #include <string>
 
 // Empty for problems without GSD.
-template <typename problem_t, bool Enabled = Physics_Traits<problem_t>::is_dust_gsd_enabled> struct DustGsdSources {
-};
+template <typename problem_t, bool Enabled = Physics_Traits<problem_t>::is_dust_gsd_enabled> struct DustGsdSources {};
 
 template <typename problem_t> struct DustGsdSources<problem_t, true> {
 	using Real = amrex::Real;
@@ -188,9 +187,7 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 					int const component =
 					    Physics_Indices<problem_t>::dustFirstIndex + Physics_Indices<problem_t>::numDustVarsPerGroup * group;
 					// Spectrum reconstruction does not require momentum.
-					BinState const bin{input[b](i, j, k, component + 4),
-							   input[b](i, j, k, component),
-							   {}};
+					BinState const bin{input[b](i, j, k, component + 4), input[b](i, j, k, component), {}};
 					Real const density = config.materials_[s].grainDensity_;
 					// Each material has one more edge than bins.
 					int const edge = group + s;

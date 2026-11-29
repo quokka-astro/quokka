@@ -6,8 +6,7 @@
 #include <fstream>
 #include <iomanip>
 
-struct DustGsdAdvection {
-};
+struct DustGsdAdvection {};
 template <> struct Physics_Traits<DustGsdAdvection> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr bool is_dust_enabled = true;
@@ -31,8 +30,7 @@ using Indices = Physics_Indices<DustGsdAdvection>;
 constexpr int dust = Indices::dustFirstIndex;
 constexpr int stride = Indices::numDustVarsPerGroup;
 static_assert(stride == 5 && Indices::radFirstIndex == dust + 15);
-struct FixedGrains {
-};
+struct FixedGrains {};
 static_assert(Physics_Indices<FixedGrains>::numDustVarsPerGroup == 4);
 
 AMREX_GPU_HOST_DEVICE auto NumberProfile(amrex::Real x) -> amrex::Real { return (1 + 0.2 * std::cos(2 * M_PI * x)) / (2 + 0.2 * std::sin(2 * M_PI * x)); }
