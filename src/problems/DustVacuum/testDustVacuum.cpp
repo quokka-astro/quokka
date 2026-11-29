@@ -4,8 +4,7 @@
 #include "QuokkaSimulation.hpp"
 #include <cmath>
 
-struct DustVacuum {
-};
+struct DustVacuum {};
 template <> struct Physics_Traits<DustVacuum> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr bool is_dust_enabled = true;

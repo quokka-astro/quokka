@@ -35,8 +35,7 @@ struct CollisionPair {
 };
 
 // Optional local gas conditions for collision models; unused by the current models.
-struct CollisionEnvironment {
-};
+struct CollisionEnvironment {};
 
 // Single-speed approximation combining resolved drift and an unresolved relative RMS speed.
 struct RelativeVelocity {

@@ -19,8 +19,7 @@
 #include <string>
 
 // Empty for problems without GSD.
-template <typename problem_t, bool Enabled = Physics_Traits<problem_t>::is_dust_gsd_enabled> struct DustGsdSources {
-};
+template <typename problem_t, bool Enabled = Physics_Traits<problem_t>::is_dust_gsd_enabled> struct DustGsdSources {};
 
 template <typename problem_t> struct DustGsdSources<problem_t, true> {
 	using Real = amrex::Real;
