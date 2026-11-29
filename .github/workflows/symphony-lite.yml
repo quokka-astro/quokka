@@ -1,0 +1,61 @@
+name: 🎻 symphony-lite GPU
+
+# Build and test Quokka on real GPUs: the AMD MI210 on moth (rocm) and the
+# NVIDIA RTX PRO 6000 on magpie (cuda), through the symphony-lite Spur cluster.
+# Each job runs in a rootless container with no network except an HTTPS proxy.
+"on":
+  push:
+    branches: [ development ]
+  pull_request:
+    branches: [ development ]
+  merge_group:
+    branches: [ development ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.ref }}-${{ github.head_ref }}-symphony-lite
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check_changes:
+    uses: ./.github/workflows/check_changes.yml
+    with:
+      workflow_file: '.github/workflows/symphony-lite.yml'
+
+  gpu:
+    name: ${{ matrix.backend }}
+    needs: check_changes
+    # The self-hosted runner executes workflow steps as a shared account, so
+    # code from forks must never reach it: only pushes, the merge queue,
+    # manual runs and pull requests from branches of this repository.
+    if: >-
+      needs.check_changes.outputs.has_non_docs_changes == 'true' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, symphony-lite]
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [rocm, cuda]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Build and test (${{ matrix.backend }})
+        run: >-
+          ~/symphony-lite/bin/spur-ci --backend ${{ matrix.backend }}
+          --artifacts "${{ runner.temp }}/artifacts"
+          -- .github/workflows/symphony-lite/build_and_test.sh ${{ matrix.backend }}
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symphony-lite-${{ matrix.backend }}
+          path: ${{ runner.temp }}/artifacts
+          if-no-files-found: ignore
