@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testTallBoxSf.cpp
 /// \brief Defines a problem for a galactic patch (tall box) with self-consistent star formation and SN feedback.
 ///
@@ -17,11 +20,11 @@
 #include "util/BC.hpp"
 
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
 #include "io/projection.hpp"
 #include "math/interpolate.hpp"
 #include "util/DataTable.hpp"
+#include "util/fundamental_constants.hpp"
 
 constexpr double mu = 1.0 * C::m_p;
 

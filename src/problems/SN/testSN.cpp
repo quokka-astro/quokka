@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testSN.cpp
 /// \brief Defines a test problem for supernova feedback.
 /// In this test, two supernovae explode and in the end the gas temperature and velocity is checked for
@@ -17,10 +20,10 @@
 #include <iomanip>
 
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
 #include "particles/particle_types.hpp"
 #include "util/BC.hpp"
+#include "util/fundamental_constants.hpp"
 
 #ifdef HAVE_PYTHON
 #include "util/matplotlibcpp.h"

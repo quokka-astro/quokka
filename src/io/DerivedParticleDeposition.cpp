@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #include "io/DerivedParticleDeposition.H"
 
 #include <algorithm>
@@ -7,7 +10,7 @@
 
 #include "AMReX_ParmParse.H"
 #include "AMReX_Parser.H"
-#include "fundamental_constants.H"
+#include "util/fundamental_constants.hpp"
 
 namespace quokka
 {

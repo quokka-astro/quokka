@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #ifndef PHYSICS_PARTICLES_HPP_
 #define PHYSICS_PARTICLES_HPP_
 
@@ -24,7 +27,6 @@
 #include "AMReX_SPACE.H"
 #include "AMReX_Vector.H"
 
-#include "fundamental_constants.H"
 #include "particle_IO.hpp"
 #include "particle_accretion.hpp"
 #include "particle_creation.hpp"
@@ -34,6 +36,7 @@
 #include "particle_types.hpp"
 #include "particle_update.hpp"
 #include "physics_info.hpp"
+#include "util/fundamental_constants.hpp"
 
 #include "cooling/PhotoelectricHeating.hpp"
 
@@ -231,7 +234,7 @@ class PhysicsParticleDescriptorBase
 	virtual auto depositSN(amrex::MultiFab & /*state*/, std::array<amrex::MultiFab, AMREX_SPACEDIM> const * /*state_fc*/, int /*lev*/, amrex::Real /*time*/,
 			       amrex::Real /*dt*/) -> std::pair<int, amrex::Real>
 	{
-		return {0, 0.0_rt};
+		return {0, static_cast<amrex::Real>(0.0)};
 	}
 
 	virtual auto depositEarlyFeedback(amrex::MultiFab & /*state*/, std::array<amrex::MultiFab, AMREX_SPACEDIM> const * /*state_fc*/, int /*lev*/,
@@ -1031,7 +1034,7 @@ template <typename problem_t> class PhysicsParticleRegister
 		} else if constexpr (particleType == ParticleType::Star) {
 			constexpr int lum_idx = (Physics_Traits<problem_t>::nGroups > 0) ? StarParticleLumIdx : -1;
 			descriptor = std::make_unique<PhysicsParticleDescriptor<ContainerType, problem_t, ParticleType::Star>>(
-			    container, StarParticleMassIdx, lum_idx, StarParticleBirthTimeIdx, -1, /*allows_creation=*/false,
+			    container, StarParticleMassIdx, lum_idx, StarParticleBirthTimeIdx, StarParticleDeathTimeIdx, /*allows_creation=*/true,
 			    /*allows_destruction=*/false, /*evolution_stage_idx=*/-1, /*allows_accretion=*/true, /*mass_at_birth_idx=*/-1, StarParticleMdotIdx);
 			descriptor->setForceFinestLevel(true); // star particles must always reside on the finest AMR level
 		} else if constexpr (particleType == ParticleType::Test) {

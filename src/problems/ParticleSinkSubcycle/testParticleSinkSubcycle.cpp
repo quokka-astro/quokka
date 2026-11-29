@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testParticleSinkSubcycle.cpp
 /// \brief Regression test for issue #1957: sink particles losing finest-level coverage
 ///        under AMR subcycling with max_level >= 2.
@@ -34,10 +37,10 @@
 #include "AMReX_ParmParse.H"
 #include "AMReX_Print.H"
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
 #include "particles/particle_types.hpp"
 #include "util/BC.hpp"
+#include "util/fundamental_constants.hpp"
 
 struct SubcycleProblem {};
 namespace
