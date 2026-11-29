@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file GrainSizeDistribution.hpp
 /// \brief Defines grain-size moments and nonnegative power-law reconstruction.
 
@@ -7,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 
 #include "AMReX_Array.H"
 #include "AMReX_GpuQualifiers.H"
@@ -15,7 +19,7 @@
 namespace quokka::dust::gsd
 {
 using Real = amrex::Real;
-constexpr Real pi = 3.141592653589793238462643383279502884;
+constexpr Real pi = std::numbers::pi_v<Real>;
 
 enum class Status : std::uint8_t { success, invalidInput, invalidState, noConvergence, nonFinite };
 enum class SpectrumKind : std::uint8_t { empty, powerLaw, point };
@@ -174,7 +178,13 @@ AMREX_GPU_HOST_DEVICE inline auto ReconstructBin(BinState const &state, BinGeome
 	result.spectrum_.number_ = state.number_;
 	if (position <= options.endpointTolerance_ || 1 - position <= options.endpointTolerance_) {
 		result.spectrum_.kind_ = SpectrumKind::point;
-		result.spectrum_.pointRadius_ = (position == 0) ? bin.lower_ : ((position == 1) ? bin.upper_ : std::cbrt(meanMass / coefficient));
+		if (position == 0) {
+			result.spectrum_.pointRadius_ = bin.lower_;
+		} else if (position == 1) {
+			result.spectrum_.pointRadius_ = bin.upper_;
+		} else {
+			result.spectrum_.pointRadius_ = std::cbrt(meanMass / coefficient);
+		}
 		result.endpointApproximation_ = (position != 0 && position != 1);
 		result.status_ = Status::success;
 		return result;

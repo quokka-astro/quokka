@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
+#include "AMReX_GpuMemory.H"
 #include "QuokkaSimulation.hpp"
 #include "dust/dustRiemannSolver.hpp"
 #include "util/fextract.hpp"
@@ -86,10 +90,15 @@ auto ReconstructionChecks() -> int
 auto NumberFluxCheck() -> int
 {
 	// Equal opposing mass fluxes need not cancel the number flux.
-	quokka::DustState const left{2, 1, 0, 0, 1};
-	quokka::DustState const right{1, -2, 0, 0, 0.25};
-	auto const flux = quokka::Riemann::dustRiemannSolver<DustGsdAdvection, stride>(left, right);
-	return static_cast<int>(flux[0] != 0 || flux[4] != 0.5);
+	amrex::Gpu::DeviceScalar<int> failure(0);
+	int *result = failure.dataPtr();
+	amrex::ParallelFor(1, [=] AMREX_GPU_DEVICE(int /*unused*/) {
+		quokka::DustState const left{.rho = 2, .u = 1, .v = 0, .w = 0, .numberDensity = 1};
+		quokka::DustState const right{.rho = 1, .u = -2, .v = 0, .w = 0, .numberDensity = 0.25};
+		auto const flux = quokka::Riemann::dustRiemannSolver<DustGsdAdvection, stride>(left, right);
+		*result = static_cast<int>(flux[0] != 0 || flux[4] != 0.5);
+	});
+	return failure.dataValue();
 }
 } // namespace
 
@@ -182,7 +191,7 @@ auto problem_main() -> int
 		summary << std::setprecision(17) << "time,number_l1_error\n" << time << ',' << error << '\n';
 		std::ofstream output("advection.csv");
 		output << std::setprecision(17) << "x,number_density,exact_number_density,cloud_density,cloud_number_density\n";
-		for (std::size_t i = 0; i < xs.size(); ++i) {
+		for (decltype(xs.size()) i = 0; i < xs.size(); ++i) {
 			output << xs[i] << ',' << values[dust + 4][i] << ',' << NumberProfile(xs[i] - time) << ',' << values[dust + 2 * stride][i] << ','
 			       << values[dust + 2 * stride + 4][i] << '\n';
 		}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file DustGsdSources.hpp
 /// \brief Handles GSD collision sources, drag properties, and collision budgets.
 
@@ -24,6 +27,8 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 	using Configuration = quokka::dust::gsd::MaterialConfiguration<problem_t>;
 	static constexpr int nMaterials = Configuration::nMaterials;
 	static constexpr int nGroups = Configuration::nGroups;
+	// Component indices for collision diagnostics.
+	// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class)
 	enum Diagnostic : int {
 		belowNumber,
 		belowMass,
@@ -41,6 +46,8 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 		collisionDissipation,
 		nDiagnostics
 	};
+	// Component indices for collision failure flags.
+	// NOLINTNEXTLINE(cppcoreguidelines-use-enum-class)
 	enum FailureComponent : int {
 		anyFailure,
 		invalidInput,
@@ -188,9 +195,8 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 					int const component =
 					    Physics_Indices<problem_t>::dustFirstIndex + Physics_Indices<problem_t>::numDustVarsPerGroup * group;
 					// Spectrum reconstruction does not require momentum.
-					BinState const bin{input[b](i, j, k, component + 4),
-							   input[b](i, j, k, component),
-							   {}};
+					BinState const bin{
+					    .number_ = input[b](i, j, k, component + 4), .density_ = input[b](i, j, k, component), .momentum_ = {}};
 					Real const density = config.materials_[s].grainDensity_;
 					// Each material has one more edge than bins.
 					int const edge = group + s;
@@ -250,8 +256,6 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 		}
 		constexpr int dust = Physics_Indices<problem_t>::dustFirstIndex;
 		constexpr int stride = Physics_Indices<problem_t>::numDustVarsPerGroup;
-		constexpr int energy = HydroSystem<problem_t>::energy_index;
-		constexpr int internalEnergy = HydroSystem<problem_t>::internalEnergy_index;
 		amrex::ParallelFor(candidate, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) {
 			auto const u = output[b];
 			amrex::GpuArray<BinState, nGroups> bins{};
@@ -336,6 +340,8 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 				diag[b](i, j, k, base + collisionDissipation) = dissipation;
 			}
 			if constexpr (!HydroSystem<problem_t>::is_eos_isothermal()) {
+				constexpr int energy = HydroSystem<problem_t>::energy_index;
+				constexpr int internalEnergy = HydroSystem<problem_t>::internalEnergy_index;
 				u(i, j, k, energy) += totalDissipation;
 				u(i, j, k, internalEnergy) += totalDissipation;
 				if (!std::isfinite(u(i, j, k, energy)) || !std::isfinite(u(i, j, k, internalEnergy)) || u(i, j, k, internalEnergy) <= 0) {

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #include "QuokkaSimulation.hpp"
 #include <cmath>
 
@@ -42,13 +45,18 @@ template <> void QuokkaSimulation<DustVacuum>::setInitialConditionsOnGrid(quokka
 		for (int n = 0; n < Indices::nvarTotal_cc; ++n) {
 			u(i, j, k, n) = 0;
 		}
-		amrex::Real const velocity = scenario == 3 ? 0 : (scenario == 2 ? 1 : 0.5);
+		amrex::Real velocity = 0.5;
+		if (scenario == 3) {
+			velocity = 0;
+		} else if (scenario == 2) {
+			velocity = 1;
+		}
 		u(i, j, k, DustHydro::density_index) = 1;
 		u(i, j, k, DustHydro::x1Momentum_index) = velocity;
 		u(i, j, k, DustHydro::internalEnergy_index) = 1.5;
 		u(i, j, k, DustHydro::energy_index) = 1.5 + 0.5 * velocity * velocity;
 		amrex::Real const x = lo[0] + (i + 0.5) * dx[0];
-		amrex::Real const rho = scenario == 1 ? 1 : ((scenario == 2 && x >= 0.25 && x < 0.5) ? 1 : 0);
+		amrex::Real const rho = (scenario == 1 || (scenario == 2 && x >= 0.25 && x < 0.5)) ? 1 : 0;
 		u(i, j, k, dust + stride) = rho;
 		u(i, j, k, dust + stride + 1) = rho * (scenario == 1 ? -0.5 : 1);
 	});
@@ -108,8 +116,15 @@ auto problem_main() -> int
 			}
 		}
 		if (scenario != 2) {
-			amrex::Real const gasVelocity = scenario == 1 ? 0.5 * decay : (scenario == 3 ? 0 : 0.5);
-			amrex::Real const gasEnergy = scenario == 1 ? 1.75 - 0.125 * decay * decay : (scenario == 3 ? 1.5 : 1.625);
+			amrex::Real gasVelocity = 0.5;
+			amrex::Real gasEnergy = 1.625;
+			if (scenario == 1) {
+				gasVelocity = 0.5 * decay;
+				gasEnergy = 1.75 - 0.125 * decay * decay;
+			} else if (scenario == 3) {
+				gasVelocity = 0;
+				gasEnergy = 1.5;
+			}
 			error += std::abs(u[b](i, j, k, DustHydro::density_index) - 1);
 			error += std::abs(u[b](i, j, k, DustHydro::x1Momentum_index) - gasVelocity);
 			error += std::abs(u[b](i, j, k, DustHydro::energy_index) - gasEnergy);

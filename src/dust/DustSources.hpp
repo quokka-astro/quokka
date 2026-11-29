@@ -462,7 +462,7 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 	amrex::Real const charge_relative_tolerance = iteration_config.chargeRelativeTolerance;
 	int const configured_max_iterations = iteration_config.maxIterations;
 
-	amrex::ParallelFor(consVar_cc_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) {
+	amrex::ParallelFor(consVar_cc_mf, [=, properties = properties] AMREX_GPU_DEVICE(int bx, int i, int j, int k) {
 		amrex::GpuArray<amrex::Real, nDustGroups_> drag_radius{};
 		amrex::GpuArray<amrex::Real, nDustGroups_> grain_density{};
 		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {

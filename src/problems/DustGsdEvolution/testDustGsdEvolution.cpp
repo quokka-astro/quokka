@@ -1,9 +1,13 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #include "QuokkaSimulation.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <numbers>
 
 struct DustGsdEvolution {
 };
@@ -113,7 +117,8 @@ auto problem_main() -> int
 	sim.setInitialConditions();
 	int failures = 0;
 	namespace gsd = quokka::dust::gsd;
-	auto const spectrum = gsd::ReconstructBin({1, 3.75, {}}, {1, 2, 3 / (4 * gsd::pi)});
+	auto const spectrum =
+	    gsd::ReconstructBin({.number_ = 1, .density_ = 3.75, .momentum_ = {}}, {.lower_ = 1, .upper_ = 2, .grainDensity_ = 3 / (4 * gsd::pi)});
 	gsd::BinMoments moments{};
 	if (spectrum.status_ != gsd::Status::success || gsd::ComputeMoments(spectrum.spectrum_, moments) != gsd::Status::success) {
 		return 1;
@@ -126,9 +131,9 @@ auto problem_main() -> int
 	coefficient.dragRadius[0] = gsd::ComputeDragRadius(moments);
 	coefficient.grainDensity[0] = 3 / (4 * gsd::pi);
 	auto const alpha = DustSources<DustGsdEvolution>::ComputeReciprocalStoppingTimeKwokGsd(coefficient, false);
-	Real const expected = 2 * std::sqrt(2.) / (std::sqrt(gsd::pi * (5. / 3.)) * (3 / (4 * gsd::pi)) * (45. / 28.));
+	Real const expected = 2 * std::numbers::sqrt2_v<Real> / (std::sqrt(gsd::pi * (5. / 3.)) * (3 / (4 * gsd::pi)) * (45. / 28.));
 	failures += static_cast<int>(!(std::abs(alpha[0] / expected - 1) <= 1.e-10) || alpha[1] != 0);
-	auto const point = gsd::ReconstructBin({1, 8, {}}, {1, 2, 3 / (4 * gsd::pi)});
+	auto const point = gsd::ReconstructBin({.number_ = 1, .density_ = 8, .momentum_ = {}}, {.lower_ = 1, .upper_ = 2, .grainDensity_ = 3 / (4 * gsd::pi)});
 	if (point.status_ != gsd::Status::success || gsd::ComputeMoments(point.spectrum_, moments) != gsd::Status::success) {
 		return 1;
 	}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -57,13 +60,14 @@ struct SelectedPairCrossSection {
 
 AMREX_GPU_HOST_DEVICE auto EventChecks() -> int
 {
-	gsd::GrainGrid<3> const grid{{1, 2, 4, 8}, 3 / (4 * gsd::pi)}; // m=a^3.
-	amrex::GpuArray<gsd::BinState, 3> state{{{2, 8, {16, 0, 0}}, {3, 48, {96, 0, 0}}, {}}};
+	gsd::GrainGrid<3> const grid{.edges_ = {1, 2, 4, 8}, .grainDensity_ = 3 / (4 * gsd::pi)}; // m=a^3.
+	amrex::GpuArray<gsd::BinState, 3> state{
+	    {{.number_ = 2, .density_ = 8, .momentum_ = {16, 0, 0}}, {.number_ = 3, .density_ = 48, .momentum_ = {96, 0, 0}}, {}}};
 	gsd::ShatteringFragments const fragments{0.25};
 	int errors = 0;
 	for (Real const speed : {static_cast<Real>(0), static_cast<Real>(0.5), static_cast<Real>(1), static_cast<Real>(2), static_cast<Real>(3)}) {
-		auto const source = gsd::ComputeCollisionSource<3>(state, grid, {}, gsd::RelativeVelocity{speed}, SelectedPairCrossSection{0, 1},
-								   gsd::CollisionThreshold{1, 2}, fragments);
+		auto const source = gsd::ComputeCollisionSource<3>(state, grid, {}, gsd::RelativeVelocity{speed}, SelectedPairCrossSection{.i = 0, .j = 1},
+								   gsd::CollisionThreshold{.coagulationSpeed_ = 1, .shatteringSpeed_ = 2}, fragments);
 		errors += static_cast<int>(source.status_ != gsd::Status::success);
 		bool const coagulates = speed > 0 && speed < 1;
 		bool const shatters = speed > 2;
@@ -90,21 +94,21 @@ AMREX_GPU_HOST_DEVICE auto EventChecks() -> int
 	}
 
 	// A same-bin event removes two parents, with the event rate containing 1/2.
-	auto const same =
-	    gsd::ComputeCollisionSource<3>(state, grid, {}, gsd::RelativeVelocity{1}, SelectedPairCrossSection{0, 0}, gsd::CollisionThreshold{2, 3}, fragments);
+	auto const same = gsd::ComputeCollisionSource<3>(state, grid, {}, gsd::RelativeVelocity{1}, SelectedPairCrossSection{.i = 0, .j = 0},
+							 gsd::CollisionThreshold{.coagulationSpeed_ = 2, .shatteringSpeed_ = 3}, fragments);
 	if (same.status_ != gsd::Status::success || same.coagulationRate_ <= 0 || !Near(same.bins_[0].number_, -2 * same.coagulationRate_) ||
 	    !Near(same.bins_[1].number_, same.coagulationRate_)) {
 		++errors; // Product mass 8 belongs to the bin on the right of the edge.
 	}
-	amrex::GpuArray<gsd::BinState, 3> const mono{{{2, 2, {}}, {}, {}}};
+	amrex::GpuArray<gsd::BinState, 3> const mono{{{.number_ = 2, .density_ = 2, .momentum_ = {}}, {}, {}}};
 	auto const monodisperse = gsd::ComputeCollisionSource<3>(mono, grid, {}, gsd::RelativeVelocity{1}, gsd::MomentAveragedCrossSection{},
-								 gsd::CollisionThreshold{2, 3}, fragments);
+								 gsd::CollisionThreshold{.coagulationSpeed_ = 2, .shatteringSpeed_ = 3}, fragments);
 	if (monodisperse.status_ != gsd::Status::success || !Near(monodisperse.coagulationRate_, 8 * gsd::pi, 1.e-12)) {
 		++errors;
 	}
 	state[1].momentum_[0] = -48;
 	auto const drift = gsd::ComputeCollisionSource<3>(state, grid, {}, gsd::RelativeVelocity{}, gsd::MomentAveragedCrossSection{},
-							  gsd::CollisionThreshold{4, 5}, fragments);
+							  gsd::CollisionThreshold{.coagulationSpeed_ = 4, .shatteringSpeed_ = 5}, fragments);
 	Real driftMomentum = drift.below_.momentum_[0] + drift.above_.momentum_[0];
 	for (auto const &bin : drift.bins_) {
 		driftMomentum += bin.momentum_[0];
@@ -113,10 +117,10 @@ AMREX_GPU_HOST_DEVICE auto EventChecks() -> int
 	    !(std::abs(driftMomentum) <= 1.e-10)) {
 		++errors;
 	}
-	gsd::CollisionThreshold const capped{4, 2};
+	gsd::CollisionThreshold const capped{.coagulationSpeed_ = 4, .shatteringSpeed_ = 2};
 	if (capped.Evaluate({}, 1, {}) != gsd::CollisionOutcome::coagulation || capped.Evaluate({}, 2, {}) != gsd::CollisionOutcome::none ||
 	    capped.Evaluate({}, 3, {}) != gsd::CollisionOutcome::shattering ||
-	    gsd::CollisionThreshold{1, 2}.Evaluate({}, 1, {}) != gsd::CollisionOutcome::none) {
+	    gsd::CollisionThreshold{.coagulationSpeed_ = 1, .shatteringSpeed_ = 2}.Evaluate({}, 1, {}) != gsd::CollisionOutcome::none) {
 		++errors;
 	}
 	gsd::CollisionPair pair;
@@ -151,7 +155,7 @@ AMREX_GPU_HOST_DEVICE auto EventChecks() -> int
 // Independent integrals check each deposited bin and both tails, including unequal parent masses.
 auto FragmentChecks() -> int
 {
-	gsd::GrainGrid<4> const grid{{0.01, 0.04, 0.1, 0.2, 0.5}, 3 / (4 * gsd::pi)};
+	gsd::GrainGrid<4> const grid{.edges_ = {0.01, 0.04, 0.1, 0.2, 0.5}, .grainDensity_ = 3 / (4 * gsd::pi)};
 	auto const edges = gsd::detail::MassEdges(grid);
 	Real const coefficient = gsd::MassCoefficient(grid.grainDensity_);
 	gsd::CollisionPair pair;
@@ -192,6 +196,7 @@ auto FragmentChecks() -> int
 				n += 1;
 				m += remnant;
 			}
+			// NOLINTNEXTLINE(readability-avoid-nested-conditional-operator): select the bin or either out-of-grid tail.
 			auto const &value = k == -1 ? deposited.below_ : (k == 4 ? deposited.above_ : deposited.bins_[k]);
 			if (!Near(value.number_, n) || !Near(value.density_, m) || !Near(value.momentum_[0], 2 * m) || !Near(value.momentum_[1], -m) ||
 			    !Near(value.momentum_[2], 3 * m)) {
@@ -214,14 +219,14 @@ struct UnitArea {
 
 AMREX_GPU_HOST_DEVICE auto RollbackCheck() -> int
 {
-	gsd::GrainGrid<1> const grid{{1, 100}, 3 / (4 * gsd::pi)};
-	amrex::GpuArray<gsd::BinState, 1> state{{{1, 2, {0.5, 0, 0}}}};
+	gsd::GrainGrid<1> const grid{.edges_ = {1, 100}, .grainDensity_ = 3 / (4 * gsd::pi)};
+	amrex::GpuArray<gsd::BinState, 1> state{{{.number_ = 1, .density_ = 2, .momentum_ = {0.5, 0, 0}}}};
 	auto const initial = state;
 	gsd::EvolutionOptions options;
 	options.maxStep_ = 0.01;
 	options.maxSubsteps_ = 1;
-	auto const result = gsd::AdvanceCollisions<1>(state, grid, 1, {}, options, gsd::RelativeVelocity{1}, UnitArea{}, gsd::CollisionThreshold{2, 3},
-						      gsd::ShatteringFragments{0.25});
+	auto const result = gsd::AdvanceCollisions<1>(state, grid, 1, {}, options, gsd::RelativeVelocity{1}, UnitArea{},
+						      gsd::CollisionThreshold{.coagulationSpeed_ = 2, .shatteringSpeed_ = 3}, gsd::ShatteringFragments{0.25});
 	int errors = static_cast<int>(result.status_ == gsd::Status::success || result.failure_ != gsd::EvolutionFailure::substepLimit);
 	errors += static_cast<int>(state[0].number_ != initial[0].number_ || state[0].density_ != initial[0].density_);
 	for (int d = 0; d < 3; ++d) {
@@ -237,8 +242,8 @@ AMREX_GPU_HOST_DEVICE auto MaterialChecks(gsd::MaterialConfiguration<MaterialPro
 	amrex::GpuArray<gsd::BinState, 5> initial{};
 	Real const mass0 = gsd::MassCoefficient(grid0.grainDensity_) * std::pow((grid0.edges_[0] + grid0.edges_[1]) / 2, 3);
 	Real const mass1 = gsd::MassCoefficient(grid1.grainDensity_) * std::pow((grid1.edges_[0] + grid1.edges_[1]) / 2, 3);
-	initial[0] = {1, mass0, {mass0 / 4, 0, 0}};
-	initial[3] = {1, mass1, {mass1 / 4, 0, 0}};
+	initial[0] = {.number_ = 1, .density_ = mass0, .momentum_ = {mass0 / 4, 0, 0}};
+	initial[3] = {.number_ = 1, .density_ = mass1, .momentum_ = {mass1 / 4, 0, 0}};
 	auto state = initial;
 	gsd::EvolutionOptions const options;
 	Real const dt = 1.e-4;
@@ -280,14 +285,15 @@ auto TimeConvergence() -> int
 	for (auto const method : {gsd::Integrator::euler, gsd::Integrator::ssprk2}) {
 		Real previous = 0;
 		for (Real const dt : {static_cast<Real>(0.1), static_cast<Real>(0.05)}) {
-			gsd::GrainGrid<1> const grid{{1, 100}, 3 / (4 * gsd::pi)};
-			amrex::GpuArray<gsd::BinState, 1> state{{{1, 2, {0.5, 0, 0}}}};
+			gsd::GrainGrid<1> const grid{.edges_ = {1, 100}, .grainDensity_ = 3 / (4 * gsd::pi)};
+			amrex::GpuArray<gsd::BinState, 1> state{{{.number_ = 1, .density_ = 2, .momentum_ = {0.5, 0, 0}}}};
 			gsd::EvolutionOptions options;
 			options.integrator_ = method;
 			options.maxStep_ = dt;
 			options.safetyFactor_ = 0.5;
-			auto const result = gsd::AdvanceCollisions<1>(state, grid, 1, {}, options, gsd::RelativeVelocity{1}, UnitArea{},
-								      gsd::CollisionThreshold{2, 3}, gsd::ShatteringFragments{0.25});
+			auto const result =
+			    gsd::AdvanceCollisions<1>(state, grid, 1, {}, options, gsd::RelativeVelocity{1}, UnitArea{},
+						      gsd::CollisionThreshold{.coagulationSpeed_ = 2, .shatteringSpeed_ = 3}, gsd::ShatteringFragments{0.25});
 			Real const error = std::abs(state[0].number_ - static_cast<Real>(2) / 3);
 			if (result.status_ != gsd::Status::success || !std::isfinite(error) || error <= 0 || !Near(state[0].density_, 2) ||
 			    !Near(state[0].momentum_[0], 0.5) || !Near(state[0].number_ + result.coagulationEvents_, 1) ||
@@ -308,11 +314,11 @@ auto TimeConvergence() -> int
 auto problem_main() -> int
 {
 	int failures = 0;
-	gsd::BinGeometry const bin{1, 2, 3 / (4 * gsd::pi)};
+	gsd::BinGeometry const bin{.lower_ = 1, .upper_ = 2, .grainDensity_ = 3 / (4 * gsd::pi)};
 	for (Real const beta : {static_cast<Real>(0), static_cast<Real>(1), static_cast<Real>(3.5), static_cast<Real>(4)}) {
 		long double const norm = ReferenceMoment(1, 2, beta, 0);
 		Real const meanCube = static_cast<Real>(ReferenceMoment(1, 2, beta, 3) / norm);
-		auto const rebuilt = gsd::ReconstructBin({2, 2 * meanCube, {}}, bin);
+		auto const rebuilt = gsd::ReconstructBin({.number_ = 2, .density_ = 2 * meanCube, .momentum_ = {}}, bin);
 		if (rebuilt.status_ != gsd::Status::success) {
 			++failures;
 			continue;
@@ -328,16 +334,16 @@ auto problem_main() -> int
 						     !Near(left.value_, expectedLeft, 2.e-8) || !Near(left.value_ + right.value_, full.value_));
 		}
 	}
-	auto const endpoint = gsd::ReconstructBin({2, 16, {}}, bin);
+	auto const endpoint = gsd::ReconstructBin({.number_ = 2, .density_ = 16, .momentum_ = {}}, bin);
 	auto const open = gsd::IntegrateMoment(endpoint.spectrum_, 0, 1, 2);
 	auto const closed = gsd::IntegrateMoment(endpoint.spectrum_, 0, 1, 2, true);
 	failures +=
 	    static_cast<int>(endpoint.status_ != gsd::Status::success || endpoint.spectrum_.kind_ != gsd::SpectrumKind::point ||
 			     open.status_ != gsd::Status::success || closed.status_ != gsd::Status::success || open.value_ != 0 || !Near(closed.value_, 2));
-	failures += static_cast<int>(gsd::ReconstructBin({1, 9, {}}, bin).status_ == gsd::Status::success ||
+	failures += static_cast<int>(gsd::ReconstructBin({.number_ = 1, .density_ = 9, .momentum_ = {}}, bin).status_ == gsd::Status::success ||
 				     gsd::ReconstructBin({}, bin).status_ != gsd::Status::success);
 	// Uniform number spectrum on [1,2]: <a>=3/2 and <a^2>=7/3.
-	gsd::BinMoments const uniform{1, 1.5, 7. / 3., 15. / 4.};
+	gsd::BinMoments const uniform{.number_ = 1, .first_ = 1.5, .second_ = 7. / 3., .third_ = 15. / 4.};
 	failures += static_cast<int>(!Near(gsd::MomentAveragedCrossSection::Evaluate({}, uniform, uniform, 1, {}), gsd::pi * (14. / 3. + 4.5)));
 	gsd::MaterialConfiguration<MaterialProblem> config;
 	std::array<std::string, 2> labels;

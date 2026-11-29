@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file GrainSizeEvolution.hpp
 /// \brief Defines local grain collision sources, conservative deposition, and time integration.
 
@@ -7,6 +10,7 @@
 #include "dust/GrainSizeDistribution.hpp"
 #include <algorithm>
 #include <array>
+#include <numbers>
 
 template <typename problem_t> struct Physics_Traits;
 
@@ -86,7 +90,7 @@ template <int N> struct GrainGrid {
 	Real grainDensity_ = 0;		       // [M/L^3], one material.
 	AMREX_GPU_HOST_DEVICE [[nodiscard]] auto IsValid() const -> bool
 	{
-		if (!(std::isfinite(grainDensity_) && grainDensity_ > 0)) {
+		if (!std::isfinite(grainDensity_) || grainDensity_ <= 0) {
 			return false;
 		}
 		Real previousMass = 0;
@@ -179,6 +183,7 @@ AMREX_GPU_HOST_DEVICE auto DepositPoint(amrex::GpuArray<Real, N + 1> const &edge
 		}
 	}
 	int const bin = mass == edges[N] ? N - 1 : lo - 1;
+	// NOLINTNEXTLINE(readability-avoid-nested-conditional-operator): select the bin or either out-of-grid tail.
 	BinState &target = bin < 0 ? source.below_ : (bin == N ? source.above_ : source.bins_[bin]);
 	AccumulateBinSource(target, rate, rate * mass, velocity);
 	if (bin < 0 || bin == N) {
@@ -218,7 +223,7 @@ struct ShatteringFragments {
 			// phi = E_coll/(m_parent * Q_D*) = v^2/(2*Q_D*) * other/(mass+other),
 			// where mass is the parent mass and other is the impactor mass.
 			Real const logRatio = other >= mass ? -std::log1p(mass / other) : std::log(other) - std::log(mass) - std::log1p(other / mass);
-			Real const logPhi = 2 * std::log(speed) - std::log(disruptionEnergy_) - std::log(static_cast<Real>(2)) + logRatio;
+			Real const logPhi = 2 * std::log(speed) - std::log(disruptionEnergy_) - std::numbers::ln2_v<Real> + logRatio;
 			Real const small = std::exp(-std::abs(logPhi));
 			Real const smallFraction = small / (1 + small);
 			Real const largeFraction = 1 / (1 + small);
@@ -256,7 +261,8 @@ AMREX_GPU_HOST_DEVICE auto DepositFragments(FragmentDistribution const &products
 	if (products.ejectedMass_ > 0) {
 		// Integrate in x=a/a_max to keep the normalization independent of the physical radius scale.
 		Real const lower = products.lowerRadius_ / products.upperRadius_;
-		Reconstruction const spectrum{SpectrumKind::powerLaw, 1, lower, 1, (1 - beta) * std::log(1 / lower), 0};
+		Reconstruction const spectrum{
+		    .kind_ = SpectrumKind::powerLaw, .number_ = 1, .lower_ = lower, .upper_ = 1, .slope_ = (1 - beta) * std::log(1 / lower), .pointRadius_ = 0};
 		auto const massMoment = IntegrateMoment(spectrum, 3, lower, 1);
 		Real const upperMass = MassCoefficient(grid.grainDensity_) * products.upperRadius_ * products.upperRadius_ * products.upperRadius_;
 		if (massMoment.status_ != Status::success || massMoment.value_ <= 0 || !std::isfinite(upperMass) || upperMass <= 0) {
@@ -275,6 +281,7 @@ AMREX_GPU_HOST_DEVICE auto DepositFragments(FragmentDistribution const &products
 			if (n.status_ != Status::success || m.status_ != Status::success) {
 				return Status::nonFinite;
 			}
+			// NOLINTNEXTLINE(readability-avoid-nested-conditional-operator): select the bin or either out-of-grid tail.
 			BinState &target = k == -1 ? source.below_ : (k == N ? source.above_ : source.bins_[k]);
 			Real const depositedMass = rate * products.ejectedMass_ * (m.value_ / massMoment.value_);
 			AccumulateBinSource(target, rate * number * n.value_, depositedMass, velocity);
@@ -411,6 +418,7 @@ AMREX_GPU_HOST_DEVICE auto ComputeCollisionSource(amrex::GpuArray<BinState, N> c
 		}
 	}
 	for (int k = -1; k <= N; ++k) {
+		// NOLINTNEXTLINE(readability-avoid-nested-conditional-operator): select the bin or either out-of-grid tail.
 		auto const &value = k == -1 ? result.below_ : (k == N ? result.above_ : result.bins_[k]);
 		if (!std::isfinite(value.number_) || !std::isfinite(value.density_) || (k >= 0 && k < N && !std::isfinite(result.massLoss_[k]))) {
 			result.status_ = Status::nonFinite;

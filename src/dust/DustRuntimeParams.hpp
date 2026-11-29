@@ -134,10 +134,10 @@ auto ComputeGsdMassBounds(gsd::MaterialConfiguration<problem_t> const &config)
 	for (int s = 0; s < DustGsdTraits<problem_t>::nMaterials; ++s) {
 		amrex::Real const coefficient = gsd::MassCoefficient(config.materials_[s].grainDensity_);
 		for (int b = 0; b < DustGsdTraits<problem_t>::binsPerMaterial[s]; ++b, ++group) {
-			amrex::Real const aLo = config.edges_[group + s];
-			amrex::Real const aHi = config.edges_[group + s + 1];
-			amrex::Real const lo = coefficient * aLo * aLo * aLo;
-			amrex::Real const hi = coefficient * aHi * aHi * aHi;
+			amrex::Real const lowerRadius = config.edges_[group + s];
+			amrex::Real const upperRadius = config.edges_[group + s + 1];
+			amrex::Real const lo = coefficient * lowerRadius * lowerRadius * lowerRadius;
+			amrex::Real const hi = coefficient * upperRadius * upperRadius * upperRadius;
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::isfinite(lo) && std::isfinite(hi) && lo > 0 && hi > lo,
 							 "GSD particle mass bounds must be finite, positive and increasing.");
 			bounds[2 * group] = lo;
