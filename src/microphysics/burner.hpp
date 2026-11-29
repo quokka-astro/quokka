@@ -181,7 +181,7 @@ template <typename problem_t, typename BurnT> struct BurnSystem {
 		return params.atol_spec;
 	}
 
-	/// The smallest magnitude of the finite-difference step of an entry that does not count toward the error.
+	/// The smallest scale of an entry that does not count toward the error, for its finite-difference step.
 	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto passive_floor() const -> amrex::Real { return params.SMALL_X_SAFE; }
 
 	/// Copies the integrated vector y into the burn state. With update_temperature (and call_eos_in_rhs), it also sets the

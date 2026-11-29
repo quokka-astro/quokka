@@ -191,10 +191,12 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void numerical_jacobian(System &sys, St
 
 	for (int j = 0; j < int_neqs; ++j) {
 		const amrex::Real yj = ybase[j];
-		// an entry without tolerances gets the relative step, with |y| floored at the system's passive_floor() so that a
-		// zero entry still moves
+		// An entry without tolerances has no scale from the user, so its scale is the larger of |y| and its change over
+		// the step, |dt f|: an entry that is zero but changing still gets a step that registers in the other rows. The
+		// system's passive_floor() only keeps the step from vanishing for an entry that is zero and not changing.
+		const amrex::Real passive_scale = amrex::max(std::abs(yj), std::abs(rstate.dt * rstate.k[0][j]));
 		const amrex::Real R = System::counts_toward_error(j) ? amrex::max(std::sqrt(UROUND) * std::abs(yj), R0 / ewt[j])
-								     : std::sqrt(UROUND) * amrex::max(std::abs(yj), sys.passive_floor());
+								     : std::sqrt(UROUND) * amrex::max(passive_scale, sys.passive_floor());
 		for (int n = 0; n < int_neqs; ++n) {
 			rstate.y[n] = ybase[n];
 		}
