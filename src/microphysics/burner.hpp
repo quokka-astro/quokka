@@ -184,13 +184,18 @@ template <typename problem_t, typename BurnT> struct BurnSystem {
 	/// The smallest magnitude of the finite-difference step of an entry that does not count toward the error.
 	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto passive_floor() const -> amrex::Real { return params.SMALL_X_SAFE; }
 
-	/// Copies the integrated vector y into the burn state.
-	template <bool include_dust> AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void copy_y_to_state(const Vector &y) const
+	/// Copies the integrated vector y into the burn state. With update_temperature (and call_eos_in_rhs), it also sets the
+	/// temperature and de/dT from the copied e and xn.
+	template <bool update_temperature> AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void copy_y_to_state(const Vector &y) const
 	{
 		for (int n = 0; n < IndexMap::num_spec; ++n) {
 			state.xn[n] = y[n];
 		}
 		state.e = y[IndexMap::energy_row];
+		if constexpr (update_temperature && traits::call_eos_in_rhs) {
+			state.T = EOS::TemperatureFromEnergy(state.e, state.xn);
+			state.dedT = EOS::dEnergy_dT(state.xn);
+		}
 		if constexpr (IndexMap::photochemistry) {
 			for (int n = 0; n < IndexMap::num_chem_rad_eqs; ++n) {
 				state.rn[n] = y[IndexMap::energy_row + 1 + n];
@@ -198,7 +203,7 @@ template <typename problem_t, typename BurnT> struct BurnSystem {
 			for (int n = 0; n < IndexMap::num_thermal_bands; ++n) {
 				state.re_thermal[n] = y[IndexMap::thermal_band_row + n];
 			}
-			if constexpr (include_dust && IndexMap::q_dust) {
+			if constexpr (IndexMap::q_dust) {
 				state.e_dust_absorbed = y[IndexMap::dust_row];
 			}
 		}
@@ -256,11 +261,7 @@ template <typename problem_t, typename BurnT> struct BurnSystem {
 	{
 		clean_state(y);
 
-		copy_y_to_state<false>(y);
-		if constexpr (traits::call_eos_in_rhs) {
-			state.T = EOS::TemperatureFromEnergy(state.e, state.xn);
-			state.dedT = EOS::dEnergy_dT(state.xn);
-		}
+		copy_y_to_state<true>(y);
 
 		const bool in_bounds = temperature_in_bounds();
 
@@ -292,7 +293,8 @@ template <typename problem_t, typename BurnT> struct BurnSystem {
 			return;
 		}
 
-		copy_y_to_state<true>(y);
+		// temperature update is turned off, since the right-hand side just did it.
+		copy_y_to_state<false>(y);
 
 		traits::Network::jac(state, network_params, J);
 
@@ -490,7 +492,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void Burn(BurnT &state, const amrex::Re
 
 	const rb::IntegratorStatus istate = rb::integrate<Tableau, BurnOptions<problem_t>>(sys, rstate, params.ode_max_steps);
 
-	// copy the integration data back to the burn state
+	// copy the integration data back to the burn state, with the temperature of the final energy
 	sys.template copy_y_to_state<true>(rstate.y);
 	state.time = rstate.t;
 
