@@ -5,6 +5,8 @@
 #   build  configure and build (no GPU; a cpu-partition job on the GPU's host)
 #   test   run the test suite in the build tree the build stage left
 #   all    both, in one job (the cpu backend)
+# Quokka is built in 3D, as in the other GPU CI. With CI_CACHE (a directory
+# that persists across runs on the host), compilation goes through ccache.
 #
 #   build_and_test.sh <cpu|cuda|rocm> [canary arguments...]
 set -euo pipefail
@@ -30,9 +32,20 @@ esac
 echo "== $BACKEND $STAGE on $(hostname -s), $JOBS CPUs"
 
 if [ "$STAGE" != test ]; then
-    cmake -S "$SRC" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 "${GPU[@]}" \
-        2>&1 | tee /artifacts/configure.log
+    CACHE=()
+    if [ -n "${CI_CACHE:-}" ] && command -v ccache >/dev/null; then
+        # One cache per backend. Paths are made relative to the run's directory
+        # (which holds both src/ and build/), so runs share cache entries.
+        export CCACHE_DIR=$CI_CACHE/ccache-$BACKEND CCACHE_BASEDIR=$(dirname "$SRC") CCACHE_NOHASHDIR=1
+        export CCACHE_MAXSIZE=20G CCACHE_COMPRESS=1
+        mkdir -p "$CCACHE_DIR" && ccache --zero-stats >/dev/null
+        CACHE=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+               -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache)
+    fi
+    cmake -S "$SRC" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 \
+        -DAMReX_SPACEDIM=3 "${GPU[@]}" "${CACHE[@]}" 2>&1 | tee /artifacts/configure.log
     cmake --build "$BUILD" --parallel "$JOBS" 2>&1 | tee /artifacts/build.log
+    [ ${#CACHE[@]} -eq 0 ] || ccache --show-stats 2>&1 | tee /artifacts/ccache-stats.log
 fi
 
 status=0

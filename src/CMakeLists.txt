@@ -118,14 +118,18 @@ include(${CMAKE_SOURCE_DIR}/src/networks/NetworkRegistry.cmake)
 # from upstream tag v1.13.1, commit a20b0fc0206ff7d99a96fe4afdfe8205b01c8220
 include_directories(SYSTEM ${CMAKE_SOURCE_DIR}/extern/gcem/include) # SYSTEM: no compiler or clang-tidy diagnostics from vendored headers
 
-# Libraries that link AMReX come before it: one listed after AMReX makes CMake
-# repeat libamrex on the link line, and with -fgpu-rdc ROCm's offload linker
-# then extracts AMReX's device code twice (duplicate symbols).
+# libamrex must appear only once on a link line: with -fgpu-rdc, ROCm's offload
+# linker extracts AMReX's device code once per occurrence (duplicate symbols).
+# So libraries that link AMReX come first, and AMReX itself is listed only when
+# AMReX-Hydro doesn't bring it: amrex_hydro_api links the OBJECT library
+# amrex_hydro, whose AMReX dependency CMake adds as a separate entry, so an
+# explicit AMReX::amrex as well puts it on the line twice.
 link_libraries(turbulence::turbulence)
 if(TARGET amrex_hydro_api)
   link_libraries(amrex_hydro_api)
+else()
+  link_libraries(AMReX::amrex)
 endif()
-link_libraries(AMReX::amrex)
 link_libraries(${HDF5_LIBRARIES})
 link_libraries(yaml-cpp::yaml-cpp)
 
