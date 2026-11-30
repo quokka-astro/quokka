@@ -43,5 +43,8 @@ if [ "$STAGE" != build ]; then
     esac
     (cd "$BUILD" && canary run --output-on-failure --workers=1 "$@" .) 2>&1 | tee /artifacts/canary.log || status=$?
     cp -r "$SRC/tests" /artifacts/test-output 2>/dev/null || true
+    # Each test's own stdout/stderr (canary-out.txt etc.), in canary's layout.
+    mkdir -p /artifacts/test-logs
+    (cd "$BUILD" && find . -name 'canary-*.txt' -print0 | tar --null -cf - -T - | tar -xf - -C /artifacts/test-logs) || true
 fi
 exit $status
