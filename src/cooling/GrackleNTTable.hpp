@@ -30,8 +30,8 @@ using amrex::Real;
 /// The table's handles for use in kernels, with the attributes of the file.
 struct GrackleNTGpuConst {
 	quokka::DataTableGpuConst<2, 2> table; ///< outputs: 0 Lambda_net, 1 xe_CIE
-	Real zmet;			       ///< metallicity of the table, in units of Z'
-	Real H_mass_fraction;		       ///< hydrogen mass fraction assumed by the table
+	Real zmet{};			       ///< metallicity of the table, in units of Z'
+	Real H_mass_fraction{};		       ///< hydrogen mass fraction assumed by the table
 };
 
 /// The scalar attributes stored in the table file.

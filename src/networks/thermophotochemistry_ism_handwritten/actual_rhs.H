@@ -148,7 +148,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto get_ism_energy_terms(const burn_t 
 	const amrex::Real Zp = ism_metallicity;
 
 	const auto nt = ISM::LookupGrackleNT(n_HI + n_Hp, T, *table);
-	auto ne = ISM::ElectronDensityMax(n_HI, n_Hp, T, nt.xe, nt.dxe_dT, nt.dxe_dnH, Zp, cr_ionization_rate_HI, get_recombination_coefficient(T),
+	auto ne = ISM::ElectronDensityMax(n_HI, n_Hp, nt.xe, nt.dxe_dT, nt.dxe_dnH, Zp, cr_ionization_rate_HI, get_recombination_coefficient(T),
 					  dRecombination_coefficient_dT(T));
 	// keep the rates finite when there is no gas at all
 	if (ne.ne < ISM::ne_floor) {

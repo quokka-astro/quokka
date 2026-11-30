@@ -225,6 +225,9 @@ template <> void QuokkaSimulation<ISMCoolingSlab>::computeAfterTimestep()
 	}
 }
 
+namespace
+{
+
 /// The outcome of one run of the slab.
 struct SlabRun {
 	amrex::Real max_profile_error{}; ///< max |N(x) / N(first cell) - exp(-kappa rho x)|
@@ -238,7 +241,7 @@ struct SlabRun {
 };
 
 /// Run the slab to stop_time and measure it.
-static auto RunSlab() -> SlabRun
+auto RunSlab() -> SlabRun
 {
 	const double CFL_number = 0.3;
 
@@ -311,6 +314,8 @@ static auto RunSlab() -> SlabRun
 	return run;
 }
 
+} // namespace
+
 auto problem_main() -> int
 {
 	const SlabRun run = RunSlab();
@@ -358,7 +363,7 @@ auto problem_main() -> int
 		amrex::Print() << "Test failed: the absorption changed the gas internal energy.\n";
 		status = 1;
 	}
-	if (!(run.momentum_ratio >= momentum_lo && run.momentum_ratio <= momentum_hi)) {
+	if (!(run.momentum_ratio >= momentum_lo) || !(run.momentum_ratio <= momentum_hi)) {
 		amrex::Print() << "Test failed: the gas momentum does not match the absorbed photon momentum.\n";
 		status = 1;
 	}

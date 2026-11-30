@@ -49,6 +49,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "actual_eos_data.H"
@@ -73,6 +74,9 @@ constexpr Real n_gamma_flux_test = 5.0e-4;
 constexpr Real dust_kappa_test = 1.0e-2;
 constexpr int max_reports = 10;
 
+namespace
+{
+
 struct GasState {
 	const char *name;
 	Real nH;
@@ -82,15 +86,15 @@ struct GasState {
 };
 
 constexpr std::array<GasState, 6> gas_states = {{
-    {"CNM", 30.0, 60.0, 1.0e-4, 2},
-    {"WNM", 0.5, 8000.0, 0.02, 0},
-    {"HII", 10.0, 9000.0, 0.999, 0},
-    {"partial", 1.0, 1.2e4, 0.5, 0},
-    {"CIE", 1.0, 2.0e4, 1.0e-3, 1},
-    {"CR", 1.0, 120.0, 1.0e-5, 3}, // not T = 100 K: the recombination cooling fit switches on there,
+    {.name = "CNM", .nH = 30.0, .T = 60.0, .xHp = 1.0e-4, .branch = 2},
+    {.name = "WNM", .nH = 0.5, .T = 8000.0, .xHp = 0.02, .branch = 0},
+    {.name = "HII", .nH = 10.0, .T = 9000.0, .xHp = 0.999, .branch = 0},
+    {.name = "partial", .nH = 1.0, .T = 1.2e4, .xHp = 0.5, .branch = 0},
+    {.name = "CIE", .nH = 1.0, .T = 2.0e4, .xHp = 1.0e-3, .branch = 1},
+    {.name = "CR", .nH = 1.0, .T = 120.0, .xHp = 1.0e-5, .branch = 3}, // not T = 100 K: the recombination cooling fit switches on there,
 }};
 
-static auto MakeState(const GasState &g, bool photons = true) -> burn_t
+auto MakeState(const GasState &g, bool photons = true) -> burn_t
 {
 	burn_t state;
 	state.xn[e_idx] = g.xHp * g.nH;
@@ -110,7 +114,7 @@ static auto MakeState(const GasState &g, bool photons = true) -> burn_t
 
 /// Perturb variable `col` (a column of the Jacobian) of the state by `delta`. Energy is perturbed through T, with dT = delta / dedT.
 /// Returns false if the column has no state variable behind it.
-static auto Perturb(burn_t &state, int col, Real delta) -> bool
+auto Perturb(burn_t &state, int col, Real delta) -> bool
 {
 	if (col >= 1 && col <= NumSpec) {
 		state.xn[col - 1] += delta;
@@ -126,7 +130,7 @@ static auto Perturb(burn_t &state, int col, Real delta) -> bool
 	return true;
 }
 
-static auto Variable(const burn_t &state, int col) -> Real
+auto Variable(const burn_t &state, int col) -> Real
 {
 	if (col >= 1 && col <= NumSpec) {
 		return state.xn[col - 1];
@@ -137,7 +141,7 @@ static auto Variable(const burn_t &state, int col) -> Real
 	return (col == i_ngamma) ? state.rn[0] : state.rn[1];
 }
 
-static auto CheckJacobian(const GasState &g, bool photons) -> int
+auto CheckJacobian(const GasState &g, bool photons) -> int
 {
 	const burn_t state = MakeState(g, photons);
 	JacNetArray2D jac;
@@ -158,8 +162,8 @@ static auto CheckJacobian(const GasState &g, bool photons) -> int
 			}
 			continue;
 		}
-		Array1D<Real, 1, INT_NEQS> yp;
-		Array1D<Real, 1, INT_NEQS> ym;
+		Array1D<Real, 1, INT_NEQS> yp{};
+		Array1D<Real, 1, INT_NEQS> ym{};
 		actual_rhs(sp, yp);
 		actual_rhs(sm, ym);
 		// the actual step in the variable, which differs from h by roundoff
@@ -184,15 +188,15 @@ static auto CheckJacobian(const GasState &g, bool photons) -> int
 	return failures;
 }
 
-static auto ElectronDensityOf(const burn_t &state) -> ISM::ElectronDensity
+auto ElectronDensityOf(const burn_t &state) -> ISM::ElectronDensity
 {
 	const Real T = state.T;
 	const auto nt = ISM::LookupGrackleNT(state.xn[H_idx] + state.xn[Hp_idx], T, *ISM::GetGrackleNTTable());
-	return ISM::ElectronDensityMax(state.xn[H_idx], state.xn[Hp_idx], T, nt.xe, nt.dxe_dT, nt.dxe_dnH, ism_metallicity, cr_ionization_rate_HI,
+	return ISM::ElectronDensityMax(state.xn[H_idx], state.xn[Hp_idx], nt.xe, nt.dxe_dT, nt.dxe_dnH, ism_metallicity, cr_ionization_rate_HI,
 				       get_recombination_coefficient(T), dRecombination_coefficient_dT(T));
 }
 
-static auto CheckBranch(const GasState &g) -> int
+auto CheckBranch(const GasState &g) -> int
 {
 	const int branch = ElectronDensityOf(MakeState(g)).branch;
 	if (branch != g.branch) {
@@ -203,7 +207,7 @@ static auto CheckBranch(const GasState &g) -> int
 }
 
 /// get_ism_energy_terms against a centred finite difference of its value in T, n_HI and n_H+.
-static auto CheckIsmTerms(const GasState &g) -> int
+auto CheckIsmTerms(const GasState &g) -> int
 {
 	const burn_t state = MakeState(g);
 	const auto an = get_ism_energy_terms(state);
@@ -212,18 +216,21 @@ static auto CheckIsmTerms(const GasState &g) -> int
 	const Real nHp = state.xn[Hp_idx];
 	// the size of the terms: roundoff floor of the finite differences
 	const Real scale = std::abs(an.dT * T) + std::abs(an.dnHI * nHI) + std::abs(an.dnHp * nHp);
+	const std::array<Real, 3> x_all = {T, nHI, nHp};
+	const std::array<Real, 3> analytic_all = {an.dT, an.dnHI, an.dnHp};
 	int failures = 0;
 	for (int v = 0; v < 3; ++v) {
 		burn_t sp = state;
 		burn_t sm = state;
-		const Real x0 = (v == 0) ? T : ((v == 1) ? nHI : nHp);
+		const Real x0 = x_all.at(v);
 		const Real h = fd_step * x0;
-		Real &xp = (v == 0) ? sp.T : ((v == 1) ? sp.xn[H_idx] : sp.xn[Hp_idx]);
-		Real &xm = (v == 0) ? sm.T : ((v == 1) ? sm.xn[H_idx] : sm.xn[Hp_idx]);
+		const int species = (v == 1) ? H_idx : Hp_idx;
+		Real &xp = (v == 0) ? sp.T : sp.xn[species];
+		Real &xm = (v == 0) ? sm.T : sm.xn[species];
 		xp += h;
 		xm -= h;
 		const Real fd = (get_ism_energy_terms(sp).val - get_ism_energy_terms(sm).val) / (xp - xm);
-		const Real analytic = (v == 0) ? an.dT : ((v == 1) ? an.dnHI : an.dnHp);
+		const Real analytic = analytic_all.at(v);
 		if (!(std::abs(fd - analytic) <= jac_rtol * std::abs(analytic) + fd_noise_floor * scale / x0)) {
 			std::cout << "  " << g.name << ": get_ism_energy_terms partial " << v << " (T, nHI, nHp): analytic " << analytic
 				  << ", finite difference " << fd << '\n';
@@ -234,7 +241,7 @@ static auto CheckIsmTerms(const GasState &g) -> int
 }
 
 /// The energy rate [erg cm^-3 s^-1] from the rate functions, written out independently of actual_rhs.
-static auto DirectEnergySum(const GasState &g) -> Real
+auto DirectEnergySum(const GasState &g) -> Real
 {
 	const burn_t state = MakeState(g);
 	const Real T = state.T;
@@ -245,7 +252,7 @@ static auto DirectEnergySum(const GasState &g) -> Real
 	// the new terms, on n_e^max
 	const auto *table = ISM::GetGrackleNTTable();
 	const auto nt = ISM::LookupGrackleNT(n_HI + n_Hp, T, *table);
-	const auto ne_max = ISM::ElectronDensityMax(n_HI, n_Hp, T, nt.xe, nt.dxe_dT, nt.dxe_dnH, ism_metallicity, cr_ionization_rate_HI,
+	const auto ne_max = ISM::ElectronDensityMax(n_HI, n_Hp, nt.xe, nt.dxe_dT, nt.dxe_dnH, ism_metallicity, cr_ionization_rate_HI,
 						    get_recombination_coefficient(T), dRecombination_coefficient_dT(T));
 	const Real Zp = ism_metallicity;
 	Real sum = 0.0;
@@ -267,10 +274,10 @@ static auto DirectEnergySum(const GasState &g) -> Real
 	return sum;
 }
 
-static auto CheckEnergySum(const GasState &g) -> int
+auto CheckEnergySum(const GasState &g) -> int
 {
 	const burn_t state = MakeState(g);
-	Array1D<Real, 1, INT_NEQS> ydot;
+	Array1D<Real, 1, INT_NEQS> ydot{};
 	actual_rhs(state, ydot);
 	const Real got = ydot(net_ienuc) * state.rho;
 	const Real expected = DirectEnergySum(g);
@@ -280,6 +287,8 @@ static auto CheckEnergySum(const GasState &g) -> int
 	}
 	return 0;
 }
+
+} // namespace
 
 struct ISMCoolingOneZone {};
 
@@ -442,7 +451,9 @@ template <> void QuokkaSimulation<ISMCoolingOneZone>::setInitialConditionsOnGrid
 	});
 }
 
-static auto ReadCellGas(amrex::MultiFab &mf, amrex::Geometry &geom) -> CellGas
+namespace
+{
+auto ReadCellGas(amrex::MultiFab &mf, amrex::Geometry &geom) -> CellGas
 {
 	using Hydro = HydroSystem<ISMCoolingOneZone>;
 	using Rad = RadSystem<ISMCoolingOneZone>;
@@ -459,11 +470,12 @@ static auto ReadCellGas(amrex::MultiFab &mf, amrex::Geometry &geom) -> CellGas
 		}
 		gas.n_HI.push_back(scalars[Species::H] / spmasses[Species::H]);
 		gas.n_Hp.push_back(scalars[Species::H_p] / spmasses[Species::H_p]);
-		quokka::optional<amrex::GpuArray<amrex::Real, NumSpec>> massScalars = scalars;
+		const quokka::optional<amrex::GpuArray<amrex::Real, NumSpec>> massScalars = scalars;
 		gas.T.push_back(quokka::EOS<ISMCoolingOneZone>::ComputeTgasFromEint(rho, Eint, massScalars));
 	}
 	return gas;
 }
+} // namespace
 
 /// Modes "equilibrium" and "cross_threshold": record the gas of every cell after each step.
 template <> void QuokkaSimulation<ISMCoolingOneZone>::computeAfterTimestep()
@@ -475,8 +487,11 @@ template <> void QuokkaSimulation<ISMCoolingOneZone>::computeAfterTimestep()
 	userData_.gas_history_.push_back(ReadCellGas(state_new_cc_[0], geom[0]));
 }
 
+namespace
+{
+
 /// Mode "startup": construct the simulation, so that its startup checks run, set the initial conditions and take the steps of max_timesteps.
-static auto RunStartupMode() -> int
+auto RunStartupMode() -> int
 {
 	QuokkaSimulation<ISMCoolingOneZone> sim;
 	if (ISM::GetGrackleNTTable() == nullptr) {
@@ -491,7 +506,7 @@ static auto RunStartupMode() -> int
 }
 
 /// Mode "jacobian": builds burn_t states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
-static auto RunJacobianMode() -> int
+auto RunJacobianMode() -> int
 {
 	amrex::ParmParse const pp_cooling("ism_cooling");
 	std::string table_path;
@@ -510,7 +525,8 @@ static auto RunJacobianMode() -> int
 
 	const auto data = ISM::ReadGrackleNTTable(table_path);
 	const auto attrs = ISM::ReadGrackleNTAttributes(table_path);
-	ISM::RegisterGrackleNTTable({data->const_tables_host(), attrs.zmet, attrs.H_mass_fraction}, {data->const_tables(), attrs.zmet, attrs.H_mass_fraction});
+	ISM::RegisterGrackleNTTable({.table = data->const_tables_host(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction},
+				    {.table = data->const_tables(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction});
 
 	int failures = 0;
 	for (const GasState &g : gas_states) {
@@ -529,7 +545,7 @@ static auto RunJacobianMode() -> int
 /// A reference table of extern/cooling/ism_cooling_reference.py: a header line, then rows of 8 numbers. For ism_equilibrium_reference.csv, one row per
 /// cell of (n_H, T, x_H+, n_e^max, branch) of the ODE solution at stop_time, then (T, x_H+, number of roots) of the steady state, which is only printed.
 /// For ism_hot_cell_reference.csv, one row (n_H, T0, x_H+0, G0, dt, E_int0, E_int_end, T_end).
-static auto ReadReference(std::string const &path) -> std::vector<std::array<Real, 8>>
+auto ReadReference(std::string const &path) -> std::vector<std::array<Real, 8>>
 {
 	std::ifstream file(path);
 	if (!file.is_open()) {
@@ -554,7 +570,7 @@ static auto ReadReference(std::string const &path) -> std::vector<std::array<Rea
 /// Mode "equilibrium": a row of cells at fixed n_H (log-spaced from n_H_min to n_H_max), with G0 = 1, Z' = 1 and no photons, evolved from T = 1e3 K to
 /// stop_time with hydro off. Their temperatures must match the Python integration of the network ODE from the same initial state to temperature_rtol,
 /// must no longer change (the last tenth of the run changes none of them by more than drift_rtol), and the curve must show the two phases.
-static auto RunEquilibriumMode() -> int
+auto RunEquilibriumMode() -> int
 {
 	constexpr Real temperature_rtol = 1.0e-3;
 	constexpr Real drift_rtol = 1.0e-4;
@@ -641,7 +657,7 @@ static auto RunEquilibriumMode() -> int
 /// Mode "hot_cell": one step of length dt of a row of hot cells, one of them below photochemistry.min_density_allowed. Each hot cell must be fully
 /// ionized, with E_int (and E_gas, hydro being off) matching the Python integration of the hot-cell ODE to eint_rtol, and its photons must be attenuated
 /// by dust only, N -> exp(-c_hat kappa_d rho dt) N. The low-density cell must come out bit-unchanged in every component.
-static auto RunHotCellMode() -> int
+auto RunHotCellMode() -> int
 {
 	using Rad = RadSystem<ISMCoolingOneZone>;
 	using Hydro = HydroSystem<ISMCoolingOneZone>;
@@ -676,7 +692,7 @@ static auto RunHotCellMode() -> int
 		++failures;
 	}
 	const size_t n = initial.T.size();
-	if (low < 0 || static_cast<size_t>(low) >= n) {
+	if (low < 0 || std::cmp_greater_equal(low, n)) {
 		std::cout << "  ism_test.low_density_cell = " << low << " is not a cell\n";
 		return 1;
 	}
@@ -684,7 +700,7 @@ static auto RunHotCellMode() -> int
 	std::cout << "ISMCoolingOneZone hot_cell: one step of " << ref_dt << " s, kappa_d = " << kappa << " cm^2 g^-1\n"
 		  << "  cell   E_int C++        E_int Python     rel. error   x_H+ after   N after / (f N before) - 1\n";
 	for (size_t i = 0; i < n; ++i) {
-		if (static_cast<int>(i) == low) {
+		if (std::cmp_equal(i, low)) {
 			for (amrex::Long c = 0; c < before.size(); ++c) {
 				if (!(before[c][i] == after[c][i])) { // bit-unchanged
 					std::cout << "  low-density cell " << i << ": component " << c << " changed from " << before[c][i] << " to "
@@ -736,7 +752,7 @@ static auto RunHotCellMode() -> int
 
 /// Mode "cross_threshold": two steps of a cell that starts hot. The first step's hot-cell cooling must leave it fully ionized and below the threshold,
 /// and on the second step it is cold, so the burn runs and H+ recombines: x_H+ must then be below 1 by more than xHp_drop_min.
-static auto RunCrossThresholdMode() -> int
+auto RunCrossThresholdMode() -> int
 {
 	constexpr Real xHp_drop_min = 1.0e-6;
 	constexpr Real T_th = 2.0e4; // K, SPEC 5.1
@@ -777,7 +793,7 @@ static auto RunCrossThresholdMode() -> int
 
 /// Mode "hot_cell_no_G0": one step of a dense hot cell without heating. The hot-cell step must finish (not abort) with a finite T >= temperature_floor
 /// that is below T_th.
-static auto RunHotCellNoG0Mode() -> int
+auto RunHotCellNoG0Mode() -> int
 {
 	constexpr Real T_th = 2.0e4; // K, SPEC 5.1
 	QuokkaSimulation<ISMCoolingOneZone> sim;
@@ -799,6 +815,8 @@ static auto RunHotCellNoG0Mode() -> int
 	std::cout << (failures == 0 ? "ISMCoolingOneZone hot_cell_no_G0: PASSED\n" : "ISMCoolingOneZone hot_cell_no_G0: FAILED\n");
 	return (failures == 0) ? 0 : 1;
 }
+
+} // namespace
 
 auto problem_main() -> int
 {

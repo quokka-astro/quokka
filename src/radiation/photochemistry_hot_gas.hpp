@@ -131,7 +131,7 @@ struct HotGasCoolingRHS {
 		const auto nt = ISM::LookupGrackleNT(nH, T, *ISM::GetGrackleNTTable());
 		const auto alphaB = ISM::CaseBRecombinationCoefficient(T, alphaB_T_dependent);
 		const amrex::Real ne =
-		    amrex::max(ISM::ElectronDensityMax(nHI, nH, T, nt.xe, nt.dxe_dT, nt.dxe_dnH, Zp, zetaHI, alphaB.val, alphaB.dT).ne, ISM::ne_floor);
+		    amrex::max(ISM::ElectronDensityMax(nHI, nH, nt.xe, nt.dxe_dT, nt.dxe_dnH, Zp, zetaHI, alphaB.val, alphaB.dT).ne, ISM::ne_floor);
 		const amrex::Real pe = pe_heating ? ISM::PEHeating(nHI, nH, ne, T, G0, Zp).val : 0.0;
 		const amrex::Real cr = cr_heating ? ISM::CRHeating(nHI, zetaHI, yHe).val : 0.0;
 		const amrex::Real Lambda = (T <= T_cool_min) ? amrex::min(nt.Lambda, 0.0) : nt.Lambda;
@@ -247,7 +247,16 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 			}
 			const amrex::Real Eint = detail::CellInternalEnergy<problem_t>(s, i, j, k, cons_fc);
 			const amrex::Real G0 = amrex::max(G0Rate(i, j, k), 0.0);
-			const detail::HotGasCoolingRHS rhs{rho, nH, xn, G0, Zp, zetaHI, T_cool_min, alphaB_T_dependent, pe_heating, cr_heating};
+			const detail::HotGasCoolingRHS rhs{.rho = rho,
+							   .nH = nH,
+							   .xn = xn,
+							   .G0 = G0,
+							   .Zp = Zp,
+							   .zetaHI = zetaHI,
+							   .T_cool_min = T_cool_min,
+							   .alphaB_T_dependent = alphaB_T_dependent,
+							   .pe_heating = pe_heating,
+							   .cr_heating = cr_heating};
 			const amrex::Real Eint_floor = (tempFloor > 0.0) ? rhs.InternalEnergy(tempFloor) : 0.0;
 			quokka::valarray<amrex::Real, 1> y = {Eint};
 			quokka::valarray<amrex::Real, 1> const abstol = {reltol_floor * amrex::max(Eint_floor, std::numeric_limits<amrex::Real>::min())};
@@ -255,6 +264,7 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 			rk_adaptive_integrate(rhs, 0, y, dt_hydro, rtol, abstol, nsteps);
 			nsubsteps(i, j, k) = nsteps;
 			if (nsteps >= maxStepsODEIntegrate) {
+				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
 				printf("ComputeHotGasCooling: max substeps exceeded! rho = %.17e, n_H = %.17e, Eint = %.17e, T = %.17e, G0 = %.17e, dt = "
 				       "%.17e\n", // NOLINT
 				       rho, nH, Eint, detail::PhotochemistryTemperature(rho, Eint, xn), rhs.G0, dt_hydro);

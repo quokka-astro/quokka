@@ -65,7 +65,7 @@ auto ReadGrackleNTAttributes(std::string const &path) -> GrackleNTAttributes
 		H5Fclose(file_id);
 	}
 	amrex::ParallelDescriptor::Bcast(values.data(), 2, amrex::ParallelDescriptor::IOProcessorNumber());
-	return {static_cast<Real>(values[0]), static_cast<Real>(values[1])};
+	return {.zmet = static_cast<Real>(values[0]), .H_mass_fraction = static_cast<Real>(values[1])};
 }
 
 void RegisterGrackleNTTable(GrackleNTGpuConst host, GrackleNTGpuConst device)

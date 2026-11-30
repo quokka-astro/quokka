@@ -30,6 +30,9 @@
 using amrex::Real;
 using quokka::ISMCooling::Rate;
 
+namespace
+{
+
 constexpr Real reference_rtol = 1.0e-10;
 constexpr Real fd_step = 1.0e-6;
 constexpr Real fd_rtol = 1.0e-5;
@@ -46,7 +49,7 @@ struct Row {
 
 constexpr const char *expected_header = "func,nHI,nHp,ne,T,G0,Zp,zeta,yHe,xeCIE,dxeCIE_dT,dxeCIE_dnH,alphaB,dalphaB_dT,val,dT,dne,dnHI,dnHp,branch";
 
-static auto ReadCSV(const std::string &path) -> std::vector<Row>
+auto ReadCSV(const std::string &path) -> std::vector<Row>
 {
 	std::vector<Row> rows;
 	std::ifstream file(path);
@@ -66,9 +69,9 @@ static auto ReadCSV(const std::string &path) -> std::vector<Row>
 		std::getline(ss, tok, ',');
 		Row r{};
 		r.func = tok;
-		std::array<Real *, 18> fields = {&r.nHI,	&r.nHp,	    &r.ne,     &r.T,	     &r.G0,	    &r.Zp,
-						 &r.zeta,	&r.yHe,	    &r.xeCIE,  &r.dxeCIE_dT, &r.dxeCIE_dnH, &r.alphaB,
-						 &r.dalphaB_dT, &r.ref.val, &r.ref.dT, &r.ref.dne,   &r.ref.dnHI,   &r.ref.dnHp};
+		const std::array<Real *, 18> fields = {&r.nHI,	      &r.nHp,	  &r.ne,     &r.T,	   &r.G0,	  &r.Zp,
+						       &r.zeta,	      &r.yHe,	  &r.xeCIE,  &r.dxeCIE_dT, &r.dxeCIE_dnH, &r.alphaB,
+						       &r.dalphaB_dT, &r.ref.val, &r.ref.dT, &r.ref.dne,   &r.ref.dnHI,	  &r.ref.dnHp};
 		for (Real *f : fields) {
 			std::getline(ss, tok, ',');
 			*f = std::stod(tok);
@@ -81,7 +84,7 @@ static auto ReadCSV(const std::string &path) -> std::vector<Row>
 }
 
 /// Evaluate the function named in the row at the given (T, ne, nHI, nHp); ElectronDensityMax is returned in Rate form.
-static auto Evaluate(const Row &r, Real T, Real ne, Real nHI, Real nHp, int *branch = nullptr) -> Rate
+auto Evaluate(const Row &r, Real T, Real ne, Real nHI, Real nHp, int *branch = nullptr) -> Rate
 {
 	namespace ISM = quokka::ISMCooling;
 	if (r.func == "Lya") {
@@ -106,25 +109,25 @@ static auto Evaluate(const Row &r, Real T, Real ne, Real nHI, Real nHp, int *bra
 		return ISM::CRHeating(nHI, r.zeta, r.yHe);
 	}
 	if (r.func == "ElectronDensityMax") {
-		const auto e = ISM::ElectronDensityMax(nHI, nHp, T, r.xeCIE, r.dxeCIE_dT, r.dxeCIE_dnH, r.Zp, r.zeta, r.alphaB, r.dalphaB_dT);
+		const auto e = ISM::ElectronDensityMax(nHI, nHp, r.xeCIE, r.dxeCIE_dT, r.dxeCIE_dnH, r.Zp, r.zeta, r.alphaB, r.dalphaB_dT);
 		if (branch != nullptr) {
 			*branch = e.branch;
 		}
-		return Rate{e.ne, e.dT, 0., e.dnHI, e.dnHp};
+		return Rate{.val = e.ne, .dT = e.dT, .dne = 0., .dnHI = e.dnHI, .dnHp = e.dnHp};
 	}
 	std::cout << "ISMCoolingRates: unknown function '" << r.func << "' in reference file\n";
-	return Rate{std::nan(""), 0., 0., 0., 0.};
+	return Rate{.val = std::nan(""), .dT = 0., .dne = 0., .dnHI = 0., .dnHp = 0.};
 }
 
-static auto Components(const Rate &x) -> std::array<Real, 5> { return {x.val, x.dT, x.dne, x.dnHI, x.dnHp}; }
+auto Components(const Rate &x) -> std::array<Real, 5> { return {x.val, x.dT, x.dne, x.dnHI, x.dnHp}; }
 
-static void PrintRow(const Row &r)
+void PrintRow(const Row &r)
 {
 	std::cout << "  row: " << r.func << " nHI=" << r.nHI << " nHp=" << r.nHp << " ne=" << r.ne << " T=" << r.T << " G0=" << r.G0 << " Zp=" << r.Zp
 		  << " zeta=" << r.zeta << " yHe=" << r.yHe << '\n';
 }
 
-static auto CheckAgainstReference(const std::vector<Row> &rows) -> int
+auto CheckAgainstReference(const std::vector<Row> &rows) -> int
 {
 	constexpr std::array<const char *, 5> names = {"val", "dT", "dne", "dnHI", "dnHp"};
 	int failures = 0;
@@ -156,7 +159,7 @@ static auto CheckAgainstReference(const std::vector<Row> &rows) -> int
 	return failures;
 }
 
-static auto CheckDerivativesFD(const std::vector<Row> &rows) -> int
+auto CheckDerivativesFD(const std::vector<Row> &rows) -> int
 {
 	// ElectronDensityMax takes its table derivatives as arguments, so it is checked against the reference only.
 	// Rows with a zero value are skipped. Each function contributes evenly spaced rows.
@@ -171,7 +174,7 @@ static auto CheckDerivativesFD(const std::vector<Row> &rows) -> int
 	for (const auto &entry : by_function) {
 		const auto &candidates = entry.second;
 		for (int j = 0; j < fd_rows_per_function; ++j) {
-			const Row &r = *candidates.at((candidates.size() * (2 * j + 1)) / (2 * fd_rows_per_function));
+			const Row &r = *candidates.at((candidates.size() * static_cast<size_t>(2 * j + 1)) / static_cast<size_t>(2 * fd_rows_per_function));
 			++checked;
 			const auto an = Components(Evaluate(r, r.T, r.ne, r.nHI, r.nHp));
 			const std::array<Real, 4> x0 = {r.T, r.ne, r.nHI, r.nHp};
@@ -202,7 +205,7 @@ static auto CheckDerivativesFD(const std::vector<Row> &rows) -> int
 	return failures;
 }
 
-static auto CheckFinite(const std::vector<Row> &rows) -> int
+auto CheckFinite(const std::vector<Row> &rows) -> int
 {
 	int failures = 0;
 	int edge_rows = 0;
@@ -240,7 +243,7 @@ struct GrackleRow {
 	Real nH, T, Lambda, xe, dLambda_dT, dxe_dT, dxe_dnH;
 };
 
-static auto ReadGrackleCSV(const std::string &path) -> std::vector<GrackleRow>
+auto ReadGrackleCSV(const std::string &path) -> std::vector<GrackleRow>
 {
 	std::vector<GrackleRow> rows;
 	std::ifstream file(path);
@@ -269,9 +272,9 @@ static auto ReadGrackleCSV(const std::string &path) -> std::vector<GrackleRow>
 }
 
 /// Relative comparison with an absolute floor, for quantities that vanish.
-static auto Close(Real got, Real ref, Real rtol, Real floor = 0.) -> bool { return std::abs(got - ref) <= rtol * std::abs(ref) + floor; }
+auto Close(Real got, Real ref, Real rtol, Real floor = 0.) -> bool { return std::abs(got - ref) <= rtol * std::abs(ref) + floor; }
 
-static auto CheckGrackleLookup(const quokka::ISMCooling::GrackleNTGpuConst &table, const std::vector<GrackleRow> &rows) -> int
+auto CheckGrackleLookup(const quokka::ISMCooling::GrackleNTGpuConst &table, const std::vector<GrackleRow> &rows) -> int
 {
 	int failures = 0;
 	for (const GrackleRow &r : rows) {
@@ -295,7 +298,7 @@ static auto CheckGrackleLookup(const quokka::ISMCooling::GrackleNTGpuConst &tabl
 }
 
 /// Equal up to the roundoff of the log/exp round trip of the clamped inputs
-static auto GrackleValuesAreEqual(const quokka::ISMCooling::GrackleNTValues &a, const quokka::ISMCooling::GrackleNTValues &b, bool derivatives = true) -> bool
+auto GrackleValuesAreEqual(const quokka::ISMCooling::GrackleNTValues &a, const quokka::ISMCooling::GrackleNTValues &b, bool derivatives = true) -> bool
 {
 	constexpr Real rtol = 1.0e-9;
 	const bool values = Close(a.Lambda, b.Lambda, rtol) && Close(a.xe, b.xe, rtol);
@@ -303,12 +306,12 @@ static auto GrackleValuesAreEqual(const quokka::ISMCooling::GrackleNTValues &a, 
 }
 
 /// The derivatives with respect to a coordinate that lies outside the table range must vanish.
-static auto GrackleDerivativesVanishOutside(const quokka::ISMCooling::GrackleNTValues &v, bool nH_outside, bool T_outside) -> bool
+auto GrackleDerivativesVanishOutside(const quokka::ISMCooling::GrackleNTValues &v, bool nH_outside, bool T_outside) -> bool
 {
 	return (!T_outside || (v.dLambda_dT == 0. && v.dxe_dT == 0.)) && (!nH_outside || v.dxe_dnH == 0.);
 }
 
-static auto GrackleValuesAreSane(const quokka::ISMCooling::GrackleNTValues &v) -> bool
+auto GrackleValuesAreSane(const quokka::ISMCooling::GrackleNTValues &v) -> bool
 {
 	const bool finite =
 	    std::isfinite(v.Lambda) && std::isfinite(v.dLambda_dT) && std::isfinite(v.xe) && std::isfinite(v.dxe_dT) && std::isfinite(v.dxe_dnH);
@@ -316,7 +319,7 @@ static auto GrackleValuesAreSane(const quokka::ISMCooling::GrackleNTValues &v) -
 	return finite && v.xe >= 0. && clamped_ok;
 }
 
-static auto CheckGrackleClamp(const quokka::ISMCooling::GrackleNTGpuConst &table) -> int
+auto CheckGrackleClamp(const quokka::ISMCooling::GrackleNTGpuConst &table) -> int
 {
 	using quokka::ISMCooling::LookupGrackleNT;
 	const std::array<Real, 2> lo = {table.table.coord_min[0], table.table.coord_min[1]};
@@ -369,7 +372,7 @@ static auto CheckGrackleClamp(const quokka::ISMCooling::GrackleNTGpuConst &table
 	return failures;
 }
 
-static auto CheckGrackleRegistry(const quokka::ISMCooling::GrackleNTGpuConst &table, Real zmet, Real X) -> int
+auto CheckGrackleRegistry(const quokka::ISMCooling::GrackleNTGpuConst &table, Real zmet, Real X) -> int
 {
 	int failures = 0;
 	if (quokka::ISMCooling::GetGrackleNTTable() != nullptr) {
@@ -398,7 +401,7 @@ static auto CheckGrackleRegistry(const quokka::ISMCooling::GrackleNTGpuConst &ta
 	return failures;
 }
 
-static auto RunGrackleChecks() -> int
+auto RunGrackleChecks() -> int
 {
 	amrex::ParmParse const pp_ism("ism_test");
 	amrex::ParmParse const pp_cooling("ism_cooling");
@@ -412,9 +415,11 @@ static auto RunGrackleChecks() -> int
 	}
 	const auto data = quokka::ISMCooling::ReadGrackleNTTable(table_path);
 	const auto attrs = quokka::ISMCooling::ReadGrackleNTAttributes(table_path);
-	const quokka::ISMCooling::GrackleNTGpuConst table{data->const_tables_host(), attrs.zmet, attrs.H_mass_fraction};
+	const quokka::ISMCooling::GrackleNTGpuConst table{.table = data->const_tables_host(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction};
 	return CheckGrackleLookup(table, rows) + CheckGrackleClamp(table) + CheckGrackleRegistry(table, attrs.zmet, attrs.H_mass_fraction);
 }
+
+} // namespace
 
 auto problem_main() -> int
 {

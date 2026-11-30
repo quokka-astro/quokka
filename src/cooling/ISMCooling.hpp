@@ -12,11 +12,13 @@
 /// derivatives with respect to (T, ne, nHI, nHp). The partial with respect to ne is taken at fixed ne; the caller chains it through
 /// ElectronDensityMax. Zp is the metallicity in solar units, and G0 is the FUV field in Habing units.
 
+#include "AMReX_Array.H"
 #include "AMReX_Extension.H"
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_REAL.H"
 
 #include <cmath>
+#include <numbers>
 
 namespace quokka::ISMCooling
 {
@@ -55,9 +57,9 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto CaseBRecombinationCoefficient(Real
 {
 	constexpr Real coeff = 2.63e-13;
 	if (!temperatureDependent) {
-		return {coeff, 0.};
+		return {.val = coeff, .dT = 0.};
 	}
-	return {coeff * std::pow(T / 1.0e4, -0.7), -coeff * 0.7 * std::pow(T / 1.0e4, -1.7) / 1.0e4};
+	return {.val = coeff * std::pow(T / 1.0e4, -0.7), .dT = -coeff * 0.7 * std::pow(T / 1.0e4, -1.7) / 1.0e4};
 }
 
 namespace detail
@@ -70,13 +72,13 @@ constexpr Real x_O_tot = 3.2e-4;     // per H, times Zp
 constexpr Real T_PE_max = 1.0e4;     // K, upper limit of the PE fit
 constexpr Real Zd_over_001 = 0.68;   // Z_d / 0.01 = 0.5 * 0.0136 * Zp / 0.01, per Zp
 constexpr Real E_CR = 1.6022e-11;    // erg per CR ionization
-constexpr Real ln10 = 2.302585092994046;
+constexpr Real ln10 = std::numbers::ln10_v<Real>;
 
 /// Forward-mode dual number: a value and its partial derivatives with respect to (T, ne, nHI, nHp).
 struct Dual {
 	Real v, dT, dne, dnHI, dnHp;
-	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Dual(Real v_ = 0., Real dT_ = 0., Real dne_ = 0., Real dnHI_ = 0.,
-						      Real dnHp_ = 0.) // NOLINT(google-explicit-constructor, hicpp-explicit-conversions)
+	// NOLINTNEXTLINE(google-explicit-constructor, hicpp-explicit-conversions, cppcoreguidelines-explicit-constructor, misc-explicit-constructor)
+	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Dual(Real v_ = 0., Real dT_ = 0., Real dne_ = 0., Real dnHI_ = 0., Real dnHp_ = 0.)
 	    : v(v_), dT(dT_), dne(dne_), dnHI(dnHI_), dnHp(dnHp_)
 	{
 	}
@@ -139,14 +141,16 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto Pow(const Dual &a, Real p) -> Dual
 /// a^b for a positive base and a dual exponent.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto Pow(const Dual &a, const Dual &b) -> Dual { return Exp(b * Log(a)); }
 
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto ToRate(const Dual &a) -> Rate { return {a.v, a.dT, a.dne, a.dnHI, a.dnHp}; }
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto ToRate(const Dual &a) -> Rate { return {.val = a.v, .dT = a.dT, .dne = a.dne, .dnHI = a.dnHI, .dnHp = a.dnHp}; }
 
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto Variables(Real nHI, Real nHp, Real ne, Real T, Dual &dT, Dual &dne, Dual &dnHI, Dual &dnHp) -> void
+/// The independent variables as dual numbers.
+struct Variables {
+	Dual T, ne, nHI, nHp;
+};
+
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto MakeVariables(Real nHI, Real nHp, Real ne, Real T) -> Variables
 {
-	dT = Dual(T, 1., 0., 0., 0.);
-	dne = Dual(ne, 0., 1., 0., 0.);
-	dnHI = Dual(nHI, 0., 0., 1., 0.);
-	dnHp = Dual(nHp, 0., 0., 0., 1.);
+	return {.T = Dual(T, 1., 0., 0., 0.), .ne = Dual(ne, 0., 1., 0., 0.), .nHI = Dual(nHI, 0., 0., 1., 0.), .nHp = Dual(nHp, 0., 0., 0., 1.)};
 }
 
 /// Cooling per H (times xs) of a two-level atom with collisional rates q01, q10 (Athena++ Cooling2Level_).
@@ -174,9 +178,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto Cooling3Level(const Dual &q01, con
 /// Ly-alpha cooling by collisional excitation of HI (NCR Eq. 42).
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto LyaCooling(Real nHI, Real ne, Real T) -> Rate
 {
-	using namespace detail;
-	Dual vT, vne, vnHI, vnHp;
-	Variables(nHI, 0., ne, T, vT, vne, vnHI, vnHp);
+	using detail::Dual, detail::eV;
+	const auto [vT, vne, vnHI, vnHp] = detail::MakeVariables(nHI, 0., ne, T);
 	const Dual T4 = vT / 1.0e4;
 	const Dual k12 = 5.31e-8 * Pow(T4, 0.15) / (1. + Pow(T4 / 5., 0.65)) * Exp(-11.84 / T4);
 	return ToRate(10.2 * eV * vnHI * vne * k12);
@@ -185,10 +188,9 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto LyaCooling(Real nHI, Real ne, Real
 /// Nebular metal-line cooling in ionized gas (NCR Eq. 47, NCR's printed coefficients).
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto NebularCooling(Real nHp, Real ne, Real T, Real Zp) -> Rate
 {
-	using namespace detail;
-	constexpr Real a[7] = {0.692, -0.586, 0.816, -0.505, 0.118, 7.66e-3, -5.08e-3};
-	Dual vT, vne, vnHI, vnHp;
-	Variables(0., nHp, ne, T, vT, vne, vnHI, vnHp);
+	using detail::Dual, detail::ln10;
+	constexpr amrex::GpuArray<Real, 7> a{0.692, -0.586, 0.816, -0.505, 0.118, 7.66e-3, -5.08e-3};
+	const auto [vT, vne, vnHI, vnHp] = detail::MakeVariables(0., nHp, ne, T);
 	const Dual T4 = vT / 1.0e4;
 	const Dual lnT4 = Log(T4);
 	Dual poly = a[6];
@@ -209,13 +211,12 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto NebularCooling(Real nHp, Real ne, 
 /// C II 158 micron cooling (RIGEL A.4 Eq. A.3). All carbon is C+, n_C+ = x_C,tot Zp n_H.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto CIICooling(Real nHI, Real nHp, Real ne, Real T, Real Zp) -> Rate
 {
-	using namespace detail;
+	using detail::Dual, detail::k_B, detail::x_C_tot;
 	constexpr Real A10 = 2.3e-6;
 	constexpr Real E10 = 1.26e-14;
 	constexpr Real g0 = 2.;
 	constexpr Real g1 = 4.;
-	Dual vT, vne, vnHI, vnHp;
-	Variables(nHI, nHp, ne, T, vT, vne, vnHI, vnHp);
+	const auto [vT, vne, vnHI, vnHp] = detail::MakeVariables(nHI, nHp, ne, T);
 	const Dual T2 = vT / 100.;
 	const Dual k10e = 4.53e-8 * Sqrt(1.0e4 / vT);
 	const Dual k10HI = 7.58e-10 * Pow(T2, 0.1281 + 0.0087 * Log(T2));
@@ -227,7 +228,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto CIICooling(Real nHI, Real nHp, Rea
 /// O I 63 and 146 micron cooling (RIGEL A.4). Neutral O follows HI, n_O = x_O,tot Zp n_HI.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto OICooling(Real nHI, Real ne, Real T, Real Zp) -> Rate
 {
-	using namespace detail;
+	using detail::Dual, detail::k_B, detail::x_O_tot;
 	constexpr Real g0 = 5.;
 	constexpr Real g1 = 3.;
 	constexpr Real g2 = 1.;
@@ -237,8 +238,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto OICooling(Real nHI, Real ne, Real 
 	constexpr Real E10 = 3.144e-14;
 	constexpr Real E20 = 4.509e-14;
 	constexpr Real E21 = 1.365e-14;
-	Dual vT, vne, vnHI, vnHp;
-	Variables(nHI, 0., ne, T, vT, vne, vnHI, vnHp);
+	const auto [vT, vne, vnHI, vnHp] = detail::MakeVariables(nHI, 0., ne, T);
 	const Dual T2 = vT / 100.;
 	const Dual lnT2 = Log(T2);
 	const Dual k10HI = 3.57e-10 * Pow(T2, 0.419 - 0.003 * lnT2);
@@ -260,14 +260,13 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto OICooling(Real nHI, Real ne, Real 
 /// Our G0 is in Habing units, so x = G0 sqrt(T) / ne + 50. Scales linearly with Zp.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto GrainRecombinationCooling(Real nHI, Real nHp, Real ne, Real T, Real G0, Real Zp) -> Rate
 {
-	using namespace detail;
+	using detail::Dual;
 	constexpr Real D0 = 0.4535;
 	constexpr Real D1 = 2.234;
 	constexpr Real D2 = -6.266;
-	constexpr Real D3 = 1.442;
+	constexpr Real D3 = 1.442; // NOLINT(modernize-use-std-numbers): a fit coefficient, not log2(e)
 	constexpr Real D4 = 0.05089;
-	Dual vT, vne, vnHI, vnHp;
-	Variables(nHI, nHp, ne, T, vT, vne, vnHI, vnHp);
+	const auto [vT, vne, vnHI, vnHp] = detail::MakeVariables(nHI, nHp, ne, T);
 	const Dual x = G0 * Sqrt(vT) / vne + 50.;
 	const Dual lnx = Log(x);
 	const Dual rate = 1.0e-28 * Zp * vne * (vnHI + vnHp) * Pow(vT, D0 + D1 / lnx) * Exp(D2 + (D3 - D4 * lnx) * lnx);
@@ -278,9 +277,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto GrainRecombinationCooling(Real nHI
 /// (T/1e4)^0.7 term, and dT = 0 above the cap.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto PEHeating(Real nHI, Real nHp, Real ne, Real T, Real G0, Real Zp) -> Rate
 {
-	using namespace detail;
-	Dual vT, vne, vnHI, vnHp;
-	Variables(nHI, nHp, ne, T, vT, vne, vnHI, vnHp);
+	using detail::Dual, detail::T_PE_max, detail::Zd_over_001;
+	const auto [vT, vne, vnHI, vnHp] = detail::MakeVariables(nHI, nHp, ne, T);
 	const Dual Tt = (T < T_PE_max) ? vT : Dual(T_PE_max);
 	const Dual psi = G0 * Sqrt(Tt) / (0.5 * vne);
 	const Dual eps = 0.0487 / (1. + 0.004 * Pow(psi, 0.73)) + 0.0365 * Pow(Tt / 1.0e4, 0.7) / (1. + 2.0e-4 * psi);
@@ -291,13 +289,13 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto PEHeating(Real nHI, Real nHp, Real
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto CRHeating(Real nHI, Real zetaHI, Real yHe) -> Rate
 {
 	const Real perHI = detail::E_CR * zetaHI * (1. + 1.1 * yHe);
-	return {perHI * nHI, 0., 0., perHI, 0.};
+	return {.val = perHI * nHI, .dT = 0., .dne = 0., .dnHI = perHI, .dnHp = 0.};
 }
 
 /// Electron density for the cooling and heating rates (SPEC 5.4): the maximum of the network electrons, the CIE value, the C+ floor,
 /// and the CR floor sqrt(zeta n_H / alphaB). Derivatives are those of the branch that is active; ties go to the lower branch number.
 /// The CIE term is xeCIE(n_H, T) n_H, with the given partials dxeCIE_dT and dxeCIE_dnH of the electron fraction.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto ElectronDensityMax(Real nHI, Real nHp, Real T, Real xeCIE, Real dxeCIE_dT, Real dxeCIE_dnH, Real Zp, Real zetaHI,
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto ElectronDensityMax(Real nHI, Real nHp, Real xeCIE, Real dxeCIE_dT, Real dxeCIE_dnH, Real Zp, Real zetaHI,
 								 Real alphaB, Real dalphaB_dT) -> ElectronDensity
 {
 	using detail::x_C_tot;
@@ -306,17 +304,17 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto ElectronDensityMax(Real nHI, Real 
 	const Real cplus = x_C_tot * Zp * nH;
 	const Real cr = std::sqrt(zetaHI * nH / alphaB);
 
-	ElectronDensity e{nHp, 0., 0., 1., 0};
+	ElectronDensity e{.ne = nHp, .dT = 0., .dnHI = 0., .dnHp = 1., .branch = 0};
 	if (cie > e.ne) {
 		const Real dnH = xeCIE + nH * dxeCIE_dnH;
-		e = {cie, dxeCIE_dT * nH, dnH, dnH, 1};
+		e = {.ne = cie, .dT = dxeCIE_dT * nH, .dnHI = dnH, .dnHp = dnH, .branch = 1};
 	}
 	if (cplus > e.ne) {
-		e = {cplus, 0., x_C_tot * Zp, x_C_tot * Zp, 2};
+		e = {.ne = cplus, .dT = 0., .dnHI = x_C_tot * Zp, .dnHp = x_C_tot * Zp, .branch = 2};
 	}
 	if (cr > e.ne) {
 		const Real dnH = (nH > 0.) ? cr / (2. * nH) : 0.;
-		e = {cr, -cr / (2. * alphaB) * dalphaB_dT, dnH, dnH, 3};
+		e = {.ne = cr, .dT = -cr / (2. * alphaB) * dalphaB_dT, .dnHI = dnH, .dnHp = dnH, .branch = 3};
 	}
 	return e;
 }
