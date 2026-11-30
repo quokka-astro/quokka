@@ -130,8 +130,8 @@ struct HotGasCoolingRHS {
 		constexpr amrex::Real yHe = 0.0; // SPEC §5.0
 		const auto nt = ISM::LookupGrackleNT(nH, T, *ISM::GetGrackleNTTable());
 		const auto alphaB = ISM::CaseBRecombinationCoefficient(T, alphaB_T_dependent);
-		const amrex::Real ne =
-		    amrex::max(ISM::ElectronDensityMax(nHI, nH, nt.xe, nt.dxe_dT, nt.dxe_dnH, Zp, zetaHI, alphaB.val, alphaB.dT).ne, ISM::ne_floor);
+		const amrex::Real ne = amrex::max(ISM::ElectronDensityMax(nHI, nH, nt.xe, nt.dxe_dT, nt.dxe_dnH, Zp, zetaHI, alphaB.val, alphaB.dT).ne,
+						  amrex::Real{ISM::ne_floor});
 		const amrex::Real pe = pe_heating ? ISM::PEHeating(nHI, nH, ne, T, G0, Zp).val : 0.0;
 		const amrex::Real cr = cr_heating ? ISM::CRHeating(nHI, zetaHI, yHe).val : 0.0;
 		const amrex::Real Lambda = (T <= T_cool_min) ? amrex::min(nt.Lambda, 0.0) : nt.Lambda;
