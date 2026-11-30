@@ -3,7 +3,8 @@
 
 The formulas are written once with sympy, and the partial derivatives are taken symbolically,
 so this file shares no code (and no hand-derived derivative) with the C++ implementation.
-Run it to regenerate ism_cooling_reference.csv:
+Run it to regenerate ism_cooling_reference.csv (the repository stores it as ism_cooling_reference.csv.zip, which CMake extracts; re-zip it
+with `zip -9 -X ism_cooling_reference.csv.zip ism_cooling_reference.csv`):
 
     python3 ism_cooling_reference.py [ism_output.csv [grackle_output.csv [equilibrium_output.csv [hot_cell_output.csv]]]]
 
