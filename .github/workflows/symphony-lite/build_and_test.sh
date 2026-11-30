@@ -37,7 +37,9 @@ if [ "$STAGE" != test ]; then
         # One cache per backend. Paths are made relative to the run's directory
         # (which holds both src/ and build/), so runs share cache entries.
         export CCACHE_DIR=$CI_CACHE/ccache-$BACKEND CCACHE_BASEDIR=$(dirname "$SRC") CCACHE_NOHASHDIR=1
-        export CCACHE_MAXSIZE=20G CCACHE_COMPRESS=1
+        # Identify compilers by content, not mtime: each pinned image has new
+        # mtimes, but usually the same compilers.
+        export CCACHE_MAXSIZE=20G CCACHE_COMPRESS=1 CCACHE_COMPILERCHECK=content
         mkdir -p "$CCACHE_DIR" && ccache --zero-stats >/dev/null
         CACHE=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
                -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache)
