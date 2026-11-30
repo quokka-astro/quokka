@@ -118,6 +118,11 @@ include(${CMAKE_SOURCE_DIR}/src/networks/NetworkRegistry.cmake)
 # from upstream tag v1.13.1, commit a20b0fc0206ff7d99a96fe4afdfe8205b01c8220
 include_directories(SYSTEM ${CMAKE_SOURCE_DIR}/extern/gcem/include) # SYSTEM: no compiler or clang-tidy diagnostics from vendored headers
 
+# Flux-limited diffusion radiation solver (src/radiation/fld); it is 3-D only.
+if(AMReX_SPACEDIM EQUAL 3)
+  add_subdirectory(radiation/fld)
+endif()
+
 if(TARGET amrex_hydro_api)
   link_libraries(amrex_hydro_api)
 endif()
@@ -125,6 +130,9 @@ link_libraries(AMReX::amrex)
 link_libraries(${HDF5_LIBRARIES})
 link_libraries(yaml-cpp::yaml-cpp)
 link_libraries(turbulence::turbulence)
+if(TARGET fld_solver)
+  link_libraries(fld_solver)
+endif()
 
 include(CTest)
 
