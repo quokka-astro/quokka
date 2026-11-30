@@ -9,9 +9,10 @@ BACKEND=$1; shift
 JOBS=${SPUR_CPUS_ON_NODE:-$(nproc)}
 SRC=/tmp/src BUILD=/tmp/build
 
-# Tests write next to the sources, so work on a writable copy. Ownership can't
-# be kept: in the rootless container the files' host group is unmapped.
-cp -a --no-preserve=ownership /src "$SRC"
+# Tests write next to the sources, so work on a writable copy. Plain cp -R:
+# in the rootless container the host group is unmapped and ACLs can't be set,
+# so cp -a fails; the mode bits and symlinks are kept either way.
+cp -R /src "$SRC"
 mkdir -p "$SRC/tests" /artifacts
 
 case $BACKEND in

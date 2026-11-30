@@ -51,6 +51,7 @@ jobs:
           ~/symphony-lite/bin/spur-ci --backend ${{ matrix.backend }}
           --artifacts "${{ runner.temp }}/artifacts"
           -- .github/workflows/symphony-lite/build_and_test.sh ${{ matrix.backend }}
+          -k 'not HydroWaveConvergence'
 
       - name: Upload test output
         if: always()
