@@ -411,7 +411,6 @@ Coagulation and shattering conserve dust mass and momentum when out-of-range pro
 ### Current limitations
 
 - **Dust evolution processes:** accretion, sputtering, supernova dust destruction, stellar dust production, and astration are not yet implemented in GSD.
-- **Size spectra:** piecewise-linear size spectra are not yet supported.
 - **Open size boundaries:** products outside the radius grid are removed from the active dust population. Their number, mass, momentum, and kinetic energy are recorded in cumulative budgets; they are neither transported further nor returned to the gas.
 - **Collision physics:** thresholds are constant for each material; the fragment prescription is fixed. Cross-material collisions and Coulomb corrections are not included.
 - **Collision timesteps:** the per-bin removal limit can be restrictive. A cell-wide mass-transfer timescale ([Choban et al. (2026), Appendix D](https://arxiv.org/html/2603.08504v1#A4)) is a possible alternative.
