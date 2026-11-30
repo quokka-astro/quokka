@@ -241,6 +241,15 @@ template <typename problem_t> struct RadSystem_EnergyUnit<problem_t, std::void_t
 	static constexpr double value = RadSystem_Traits<problem_t>::energy_unit;
 };
 
+/// Whether the radiation is evolved with implicit grey flux-limited diffusion (src/radiation/fld) instead of the two-moment
+/// (M1) solver: set `static constexpr bool use_fld = true;` in RadSystem_Traits<problem_t>. FLD is 3-D only, needs one
+/// group, c_hat_over_c = 1, and do_subcycle = 0. The radiation energy keeps its state component; the flux components
+/// hold the comoving FLD flux, for output only.
+template <typename problem_t, typename = void> struct RadSystem_UsesFLD : std::false_type {};
+
+template <typename problem_t>
+struct RadSystem_UsesFLD<problem_t, std::void_t<decltype(RadSystem_Traits<problem_t>::use_fld)>> : std::bool_constant<RadSystem_Traits<problem_t>::use_fld> {};
+
 /// Class for the radiation moment equations
 ///
 template <typename problem_t> class RadSystem : public HyperbolicSystem<problem_t>
@@ -466,6 +475,9 @@ template <typename problem_t> class RadSystem : public HyperbolicSystem<problem_
 	AMREX_GPU_HOST_DEVICE static auto ComputePlanckOpacity(double rho, double Tgas) -> Real;
 	AMREX_GPU_HOST_DEVICE static auto ComputeFluxMeanOpacity(double rho, double Tgas) -> Real;
 	AMREX_GPU_HOST_DEVICE static auto ComputeEnergyMeanOpacity(double rho, double Tgas) -> Real;
+	// The fraction of the gas that carries the opacity (for example a passive-scalar tracer of the dusty gas), which
+	// multiplies the Planck and flux-mean opacities in the FLD solver. Default: 1 (all gas).
+	AMREX_GPU_HOST_DEVICE static auto ComputeOpacityWeight(amrex::Array4<const amrex::Real> const &cons, int i, int j, int k) -> Real;
 
 	// For multi-group RHD, use DefineOpacityExponentsAndLowerValues to define the opacities.
 	AMREX_GPU_HOST_DEVICE static auto DefineOpacityExponentsAndLowerValues(amrex::GpuArray<double, nGroups_ + 1> rad_boundaries, double rho, double Tgas)
@@ -1584,6 +1596,13 @@ template <typename problem_t> AMREX_GPU_HOST_DEVICE auto RadSystem<problem_t>::C
 template <typename problem_t> AMREX_GPU_HOST_DEVICE auto RadSystem<problem_t>::ComputeEnergyMeanOpacity(const double rho, const double Tgas) -> Real
 {
 	return ComputePlanckOpacity(rho, Tgas);
+}
+
+template <typename problem_t>
+AMREX_GPU_HOST_DEVICE auto RadSystem<problem_t>::ComputeOpacityWeight(amrex::Array4<const amrex::Real> const & /*cons*/, int /*i*/, int /*j*/, int /*k*/)
+    -> Real
+{
+	return 1.0;
 }
 
 template <typename problem_t>

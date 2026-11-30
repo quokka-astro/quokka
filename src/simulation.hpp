@@ -325,6 +325,8 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 #endif // AMREX_SPACEDIM == 3
 	virtual void computeBeforeTimestep() = 0;
 	virtual void computeAfterTimestep() = 0;
+	// Implicit physics solved over all levels at once after the level advances (synchronized time steps only)
+	virtual void advanceImplicitAllLevels(amrex::Real /*time*/, amrex::Real /*dt*/) {}
 	virtual void computeAfterEvolve(amrex::Vector<amrex::Real> &initSumCons) = 0;
 	virtual void fillPoissonRhsAtLevel(amrex::MultiFab &rhs, int lev) = 0;
 	virtual void applyPoissonGravityAtLevel(amrex::MultiFab const &phi, int lev, amrex::Real dt) = 0;
@@ -1654,6 +1656,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 		int lev = 0;		 // coarsest level
 		const int iteration = 1; // this is the first call to advance level 'lev'
 		timeStepWithSubcycling(lev, cur_time, iteration);
+
+		// implicit solves over the whole AMR hierarchy (e.g. flux-limited diffusion radiation)
+		advanceImplicitAllLevels(cur_time, dt_[0]);
 
 #if AMREX_SPACEDIM == 3
 		if constexpr (Particle_Traits<problem_t>::particle_switch != ParticleSwitch::None) {
