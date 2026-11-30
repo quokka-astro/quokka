@@ -270,11 +270,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	explicit QuokkaSimulation() : AMRSimulation<problem_t>() { initialize(); }
 
 #ifdef PHOTOCHEM_ISM_COOLING
-	/// Re-register empty Grackle (nH, T) table handles, so that no registered handle outlives grackleNTTable_.
+	/// Unregister the Grackle (nH, T) table, so that no registered handle outlives grackleNTTable_.
 	~QuokkaSimulation() override
 	{
 		if (grackleNTTable_ != nullptr) {
-			quokka::ISMCooling::RegisterGrackleNTTable({}, {});
+			quokka::ISMCooling::UnregisterGrackleNTTable();
 		}
 	}
 	QuokkaSimulation(QuokkaSimulation const &) = delete;

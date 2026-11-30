@@ -389,6 +389,11 @@ static auto CheckGrackleRegistry(const quokka::ISMCooling::GrackleNTGpuConst &ta
 		const auto via_registry = quokka::ISMCooling::LookupGrackleNT(1.0, 1.0e4, *registered);
 		failures += GrackleValuesAreEqual(direct, via_registry) ? 0 : 1;
 	}
+	quokka::ISMCooling::UnregisterGrackleNTTable();
+	if (quokka::ISMCooling::GetGrackleNTTable() != nullptr) {
+		std::cout << "CheckGrackleRegistry: the table is still registered after UnregisterGrackleNTTable\n";
+		++failures;
+	}
 	std::cout << "CheckGrackleRegistry: " << failures << " failures\n";
 	return failures;
 }

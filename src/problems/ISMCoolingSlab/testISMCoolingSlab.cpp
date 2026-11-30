@@ -16,7 +16,8 @@
 ///
 /// In the hot slab (ISMCoolingSlabHot.toml, slab.compare_without_dust = 1) the gas is at T = 1e6 K, half ionized, with the switches on. Every cell is
 /// hot, so the burn is skipped, H does not absorb, and E_int changes only by the hot-cell cooling: it must equal E_int of a second run with
-/// network.dust_kappa = 0. One cell (slab.dark_cell) starts with no photons; after every step its photon density must be finite and >= small_x.
+/// network.dust_kappa = 0. One cell (slab.dark_cell) starts with almost no photons (E_r = 1e-100 erg cm^-3); after every step its photon density must be finite
+/// and >= small_x.
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
@@ -43,6 +44,7 @@ struct ISMCoolingSlab {};
 
 constexpr double c_hat = C::c_light;
 constexpr double Erad_floor_ = 1.0e-60; // erg cm^-3
+constexpr double Erad_dark_ = 1.0e-100; // erg cm^-3, the start of slab.dark_cell (E_r must be > 0 for the transport)
 
 template <> struct quokka::EOS_Traits<ISMCoolingSlab> {
 	static constexpr double mean_molecular_weight = 1.0;
@@ -89,7 +91,7 @@ template <> struct SimulationData<ISMCoolingSlab> {
 	amrex::Real kappa_rho{};       ///< dust_kappa * rho [cm^-1]
 	amrex::Real Eint_init{};       ///< initial gas internal energy density [erg cm^-3]
 	amrex::Real momentum_budget{}; ///< integral of rho kappa F / c over the volume and time, per unit cross-section [g cm s^-1 cm^-2]
-	int dark_cell{-1};	       ///< the cell that starts with no photons (none if -1)
+	int dark_cell{-1};	       ///< the cell that starts with almost no photons (none if -1)
 	amrex::Real dark_N_min{std::numeric_limits<amrex::Real>::max()}; ///< the smallest photon density of dark_cell after a step [cm^-3]
 	bool dark_N_finite{true};					 ///< whether the photon density of dark_cell was finite after every step
 };
@@ -184,7 +186,7 @@ template <> void QuokkaSimulation<ISMCoolingSlab>::setInitialConditionsOnGrid(qu
 	const int dark_cell = userData_.dark_cell;
 
 	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::radEnergy_index) = (i == dark_cell) ? 0.0_rt : Erad_floor_;
+		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::radEnergy_index) = (i == dark_cell) ? Erad_dark_ : Erad_floor_;
 		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::x1RadFlux_index) = 0.0_rt;
 		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::x2RadFlux_index) = 0.0_rt;
 		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::x3RadFlux_index) = 0.0_rt;
@@ -230,7 +232,7 @@ struct SlabRun {
 	amrex::Real kappa_rho_L{};	 ///< optical depth of the slab
 	amrex::Real Eint_init{};	 ///< initial gas internal energy density [erg cm^-3]
 	std::vector<amrex::Real> Eint;	 ///< gas internal energy density of each cell at the end, in cell order [erg cm^-3]
-	int dark_cell{-1};		 ///< the cell that started with no photons (none if -1)
+	int dark_cell{-1};		 ///< the cell that started with almost no photons (none if -1)
 	amrex::Real dark_N_min{};	 ///< the smallest photon density of dark_cell after a step [cm^-3]
 	bool dark_N_finite{};		 ///< whether the photon density of dark_cell was finite after every step
 };

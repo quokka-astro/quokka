@@ -8,6 +8,7 @@
 
 #include "AMReX_Arena.H"
 #include "AMReX_FileSystem.H"
+#include "AMReX_GpuDevice.H"
 #include "AMReX_ParallelDescriptor.H"
 
 #include <H5Apublic.h>
@@ -75,6 +76,15 @@ void RegisterGrackleNTTable(GrackleNTGpuConst host, GrackleNTGpuConst device)
 	}
 	g_grackle_nt_registry->host = host;
 	g_grackle_nt_registry->device = device;
+}
+
+void UnregisterGrackleNTTable()
+{
+	if (g_grackle_nt_registry != nullptr) {
+		amrex::Gpu::streamSynchronize();
+		amrex::The_Managed_Arena()->free(g_grackle_nt_registry);
+		g_grackle_nt_registry = nullptr;
+	}
 }
 
 } // namespace quokka::ISMCooling

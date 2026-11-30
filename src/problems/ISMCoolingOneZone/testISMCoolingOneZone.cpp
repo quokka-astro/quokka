@@ -685,7 +685,7 @@ static auto RunHotCellMode() -> int
 		  << "  cell   E_int C++        E_int Python     rel. error   x_H+ after   N after / (f N before) - 1\n";
 	for (size_t i = 0; i < n; ++i) {
 		if (static_cast<int>(i) == low) {
-			for (size_t c = 0; c < before.size(); ++c) {
+			for (amrex::Long c = 0; c < before.size(); ++c) {
 				if (!(before[c][i] == after[c][i])) { // bit-unchanged
 					std::cout << "  low-density cell " << i << ": component " << c << " changed from " << before[c][i] << " to "
 						  << after[c][i] << '\n';
