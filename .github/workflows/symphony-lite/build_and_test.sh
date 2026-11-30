@@ -9,8 +9,9 @@ BACKEND=$1; shift
 JOBS=${SPUR_CPUS_ON_NODE:-$(nproc)}
 SRC=/tmp/src BUILD=/tmp/build
 
-# Tests write next to the sources, so work on a writable copy.
-cp -a /src "$SRC"
+# Tests write next to the sources, so work on a writable copy. Ownership can't
+# be kept: in the rootless container the files' host group is unmapped.
+cp -a --no-preserve=ownership /src "$SRC"
 mkdir -p "$SRC/tests" /artifacts
 
 case $BACKEND in

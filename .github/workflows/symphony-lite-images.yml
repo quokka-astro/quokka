@@ -57,6 +57,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push ci-${{ matrix.variant }}
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .github/workflows/dockerfiles/symphony-lite-ci
@@ -69,6 +70,16 @@ jobs:
           cache-from: type=gha,scope=symphony-lite-ci-${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=symphony-lite-ci-${{ matrix.variant }}
 
+      # symphony-lite runs only the images pinned by digest in its deploy/site.conf;
+      # a maintainer copies this line there to adopt the image.
       - name: Image
         if: ${{ env.PUBLISH == 'true' }}
-        run: echo "pushed ${{ env.IMAGE }}:ci-${{ matrix.variant }}-${{ env.SHA }}"
+        env:
+          VARIANT: ${{ matrix.variant }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          pin="CI_IMAGE_${VARIANT^^}=$IMAGE@$DIGEST"
+          echo "pushed $IMAGE:ci-$VARIANT-$SHA"
+          echo "$pin"
+          printf '### ci-%s\n\n`%s:ci-%s-%s`\n\nPin in symphony-lite `deploy/site.conf`:\n\n```\n%s\n```\n' \
+            "$VARIANT" "$IMAGE" "$VARIANT" "$SHA" "$pin" >> "$GITHUB_STEP_SUMMARY"
