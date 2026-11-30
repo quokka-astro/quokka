@@ -41,6 +41,8 @@
 #include "extern_parameters.H"
 #include "network_properties.H"
 
+// The code below needs the thermophotochemistry_ism_handwritten network parameters (network_rp::ism_metallicity, ...).
+#ifdef PHOTOCHEM_ISM_COOLING
 namespace quokka::photochemistry
 {
 
@@ -287,5 +289,6 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 }
 
 } // namespace quokka::photochemistry
+#endif // PHOTOCHEM_ISM_COOLING
 
 #endif // PHOTOCHEMISTRY_HOT_GAS_HPP_
