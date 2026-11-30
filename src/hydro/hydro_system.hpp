@@ -87,11 +87,18 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 		dustDensity_index = Physics_Indices<problem_t>::dustFirstIndex,
 		x1DustMomentum_index,
 		x2DustMomentum_index,
-		x3DustMomentum_index
+		x3DustMomentum_index,
+		dustNumberDensity_index // Used only when GSD is enabled.
 	};
 
 	static constexpr int primDustFirstIndex = primScalar0_index + nscalars_;
-	enum primDustVarIndex { primDustDensity_index = primDustFirstIndex, x1DustVelocity_index, x2DustVelocity_index, x3DustVelocity_index }; // NOLINT
+	enum primDustVarIndex { // NOLINT
+		primDustDensity_index = primDustFirstIndex,
+		x1DustVelocity_index,
+		x2DustVelocity_index,
+		x3DustVelocity_index,
+		primDustNumberDensity_index // Used only when GSD is enabled.
+	};
 
 	static void ConservedToPrimitive(amrex::MultiFab const &cons_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
 					 amrex::MultiFab &primVar_mf, int nghost);
@@ -338,8 +345,8 @@ void HydroSystem<problem_t>::ConservedToPrimitive(amrex::MultiFab const &cons_cc
 
 				AMREX_ASSERT(dust_rho >= 0.);
 				if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
-					primVar[bx](i, j, k, primDustFirstIndex + 4 + numDustVars_ * g) =
-					    cons_cc[bx](i, j, k, dustDensity_index + 4 + numDustVars_ * g);
+					primVar[bx](i, j, k, primDustNumberDensity_index + numDustVars_ * g) =
+					    cons_cc[bx](i, j, k, dustNumberDensity_index + numDustVars_ * g);
 				}
 
 				const amrex::Real dust_vx = (dust_rho == 0) ? 0 : dust_px / dust_rho;
@@ -773,7 +780,7 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::isStateValid(am
 				valid = valid && std::isfinite(momentum) && (dust_rho > 0 || momentum == 0);
 			}
 			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
-				amrex::Real const number = cons(i, j, k, dustDensity_index + 4 + g * numDustVars_);
+				amrex::Real const number = cons(i, j, k, dustNumberDensity_index + g * numDustVars_);
 				valid = valid && std::isfinite(number) && number >= 0 && ((dust_rho == 0) == (number == 0));
 			}
 			isDensityPositive = isDensityPositive && valid;

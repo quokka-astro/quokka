@@ -7,6 +7,8 @@
 
 This module implements dust transport and dust-gas source terms. When dust is enabled without MHD, the source term is aerodynamic drag. When both dust and MHD are enabled, Quokka integrates aerodynamic drag together with the charged-dust Lorentz force.
 
+Quokka also implements a two-moment [grain-size distribution (GSD)](#grain-size-evolution) scheme with coagulation and shattering. The equations below omit grain-size collision terms.
+
 ## Equations for Gas-Dust-MHD System
 
 <script type="math/tex; mode=display">
@@ -123,11 +125,11 @@ problem for `UnitSystem::CONSTANTS`.
 
 ## Variable Storage
 
-The dust cell-centred conserved variables (\\(\rho_{\mathrm{d}}\\), \\(\rho_{\mathrm{d}}\mathbf{v}_{\mathrm{d}}\\)) are added to MultiFab.
+The dust cell-centred conserved variables (\\(\rho_{\mathrm{d}}\\), \\(\rho_{\mathrm{d}}\mathbf{v}_{\mathrm{d}}\\)) are stored in MultiFab. With GSD enabled, each dust group also stores the grain number density; see [State Variable Component Indices](components.md).
 
 ## Reconstruction and Riemann Solver
 
-Dust reconstruction is performed together with gas using the same method. The Riemann solver used is as follows:
+Without GSD, dust reconstruction uses the same method as gas. With GSD, dust uses donor-cell or piecewise-linear reconstruction (PLM), independently of the gas reconstruction method. In PLM, mass and number density slopes are limited together to keep the reconstructed mean grain mass within the bin bounds; velocity slopes are limited separately.
 
 In one dimension along the x-direction, given the left/right states \\(W_{\mathrm{d}}^{\mathrm{L}/\mathrm{R}}\\), one can provide the Riemann flux for conserved variables as follows. The density flux reads (Huang & Bai 2022):
 
@@ -143,13 +145,13 @@ F_{x}^{\mathrm{a}}(\rho_{\mathrm{d}}) =
 \end{align*}
 </script>
 
-Similar expressions hold for the momentum flux for all directions.
+Similar expressions hold for the momentum flux and, with GSD, the grain number density flux.
 
 This is implemented in `src/dust/dustRiemannSolver.hpp` and called in `DustSystem::ComputeDustFluxes` to compute the dust advection flux.
 
 ## Time Integrator
 
-A Strang-split method is used to integrate the dust-gas source terms together with the explicit transport update:
+Without grain-size collisions, a Strang-split method integrates the dust-gas source terms together with the explicit transport update:
 
 <script type="math/tex; mode=display">
 \mathbf{u}^{n+1} = \mathcal{C}_{\Delta t/2} \mathcal{H}_{\Delta t} \mathcal{C}_{\Delta t/2} \mathbf{u}^n
@@ -170,6 +172,33 @@ For dust species \\(n\\) and GIRK stage \\(a\\), the relevant local rates in cod
 </script>
 
 The resolved coefficients are used when the full transport timestep satisfies \\(\Delta t < \tau_{\mathrm{DL}}\\); otherwise, the stiff coefficients are used. Because both branches are implicit, the drag and gyrofrequency timescales do not impose an additional explicit timestep restriction. The resolved coefficients may be selected at runtime with `dust.resolved_rk_scheme`: `GL4` chooses the current two-stage Gauss-Legendre coefficients, `Midpoint` chooses the implicit midpoint coefficients, and `TP2025` reuses the resolved-branch coefficients from `DustSources::computeDustDrag`.
+
+### Grain-size collision integration
+
+With grain-size collisions enabled, two collision half-steps are added to the dust-related operator splitting:
+
+<script type="math/tex; mode=display">
+\mathbf{u}^{n+1} = \mathcal{G}_{\Delta t/2}\mathcal{C}_{\Delta t/2}\mathcal{H}_{\Delta t}\mathcal{C}_{\Delta t/2}\mathcal{G}_{\Delta t/2}\mathbf{u}^{n}.
+</script>
+
+Here \\(\mathcal{G}\\) updates grain number, dust mass, momentum, and (for a non-isothermal EOS) gas energy due to coagulation and shattering. Drag properties are prepared from the current grain-size distribution before each \\(\mathcal{C}\\) update. The transport operator \\(\mathcal{H}\\) also advects grain number density.
+
+Collisions are integrated locally with subcycling, using SSPRK2 by default or forward Euler.
+
+The collision substep is limited by
+
+<script type="math/tex; mode=display">
+h\le C_{\rm safe}\min_{k:L_{M,k}>0}\frac{\rho_k}{L_{M,k}},
+</script>
+
+where \\(C_{\rm safe}\\) is the safety factor and \\(L_{M,k}\\) is the gross mass removal rate per unit volume from bin \\(k\\), before adding collision products:
+
+<script type="math/tex; mode=display">
+L_{M,k}=\sum_{i\leq j}\mathcal{R}_{ij}
+\left(m_i\delta_{ki}+m_j\delta_{kj}\right).
+</script>
+
+The collision event rate \\(\mathcal{R}_{ij}\\) is defined under [Collision events and bin updates](#collision-events-and-bin-updates). Invalid trial states are retried with shorter substeps and do not contribute to cumulative budgets.
 
 ### Optional Picard iteration for dust–gas source update
 
@@ -214,6 +243,14 @@ When \\(\gamma=1\\), this expression reduces exactly to the isothermal \\(t_{\ma
 
 For charged dust in MHD, users must also specialize `DustSources::ComputeDustDimensionlessChargeToMassRatio`. This function returns the signed dimensionless \\(\xi_n\\) defined above for each dust group. The default implementation returns zero for all groups, so dust behaves as neutral dust unless a problem overrides it. Examples of both constant and state-dependent charge can be found in `src/problems/DustDampedGyromotion`.
 
+With GSD, the Kwok stopping time can be evaluated by replacing \\(a\\) in the formula above with the effective grain radius
+
+<script type="math/tex; mode=display">
+a_{\rm drag,i}=\frac{M_{3,i}}{M_{2,i}},\qquad M_{q,i}=\int_{a_i}^{a_{i+1}} a^q f_i(a)\,da.
+</script>
+
+To use spectrum-averaged Kwok drag, call `DustSources::ComputeReciprocalStoppingTimeKwokGsd` in the problem-specific stopping-time callback. GSD does not change the chosen stopping-time law automatically.
+
 ## CFL Condition for Dust
 
 For the dust-gas coupled system with \\(N\\) dust species, the CFL condition depends on whether MHD is enabled. Without MHD, we use
@@ -227,6 +264,175 @@ When MHD is enabled, the sound speed is replaced by the maximum fast-magnetosoni
 <script type="math/tex; mode=display">
 \Delta t_{\mathrm{CFL}} = C_{\mathrm{CFL}} \cdot \min_{\mathrm{cells}} \left( \frac{\Delta x_{\min}}{\max\left( |\mathbf{v}_{\mathrm{g}}| + c_{\mathrm{f,max}}, \max_{n=1}^{N} \left[|\mathbf{v}_{\mathrm{d},n}| + c_{\mathrm{f,max}}\right] \right)} \right).
 </script>
+
+## Grain-size evolution
+
+### Grain-size representation
+
+Each material has a fixed grain-radius grid and solid density \\(\rho_{\rm gr}\\). Bin \\(i\\) stores grain number density \\(N_i\\), mass density \\(\rho_i\\), and momentum density \\(\mathbf{p}_i=\rho_i\mathbf{u}_i\\), with an independent bulk velocity \\(\mathbf{u}_i\\).
+
+In the absence of grain-size collisions, the grain number density obeys
+
+<script type="math/tex; mode=display">
+\frac{\partial N_i}{\partial t}+\nabla\cdot(N_i\mathbf u_i)=0.
+</script>
+
+The grain-size distribution within a bin is generally represented by a power law:
+
+<script type="math/tex; mode=display">
+f_i(a)=C_i a^{-\beta_i},\qquad a_i\leq a<a_{i+1},\qquad
+m(a)=A a^3,\qquad A=\frac{4\pi}{3}\rho_{\rm gr}.
+</script>
+
+The normalization and slope are determined by the two stored moments:
+
+<script type="math/tex; mode=display">
+I_q(\beta_i)=\int_{a_i}^{a_{i+1}}a^{q-\beta_i}\,da,
+\qquad N_i=C_i I_0(\beta_i),\qquad \rho_i=A C_i I_3(\beta_i),
+</script>
+
+Following the power-law approach of [Sumpter & Van Loo (2020)](https://arxiv.org/abs/2003.10792), Quokka solves \\(\rho_i/N_i=A I_3(\beta_i)/I_0(\beta_i)\\) for \\(\beta_i\\) using a bounded scalar solve, then sets \\(C_i=N_i/I_0(\beta_i)\\). Empty bins are allowed. A single-radius spectrum is used when the mean grain mass reaches or approaches either bin mass bound:
+
+<script type="math/tex; mode=display">
+f_i(a)=N_i\delta(a-a_{\rm eff,i}),\qquad
+a_{\rm eff,i}=\left(\frac{\rho_i}{A N_i}\right)^{1/3}.
+</script>
+
+Here \\(\delta\\) is the Dirac delta, with endpoint spectra assigned to their original bins. Roundoff-level excursions outside the mass bounds are clamped to the boundary.
+
+### Coagulation and shattering
+
+Collisions are evaluated between occupied bins of the same material, using representative grain masses \\(m_i=\rho_i/N_i\\) and bulk velocities \\(\mathbf{u}_i=\mathbf{p}_i/\rho_i\\).
+
+#### Relative collision speeds
+
+The collision speed is
+
+<script type="math/tex; mode=display">
+v_{ij}^2=|\mathbf{u}_i-\mathbf{u}_j|^2+v_{\rm unresolved}^2.
+</script>
+
+Here `unresolved_speed` specifies a non-negative, constant unresolved relative RMS speed for each material (zero by default). Same-bin collisions require a nonzero unresolved speed.
+
+An environment-dependent unresolved velocity model and Brownian motion are planned:
+
+<script type="math/tex; mode=display">
+v_{ij}^2=v_{{\rm resolved},ij}^2+v_{{\rm unresolved},ij}^2+v_{{\rm Brownian},ij}^2.
+</script>
+
+This quadrature form is motivated by [Bate, Hutchison & Elsender (2026), Eq. (50)](https://arxiv.org/html/2512.06409v1#S2.SS5).
+
+Each material specifies constant thresholds `v_coag` and `v_shat`:
+
+- \\(v_{ij}<\min(v_{\rm coag},v_{\rm shat})\\): coagulation.
+- \\(v_{ij}>v_{\rm shat}\\): shattering.
+- Otherwise: no size-changing collision.
+
+#### Collision events and bin updates
+
+The number-weighted geometric cross section and event rate are
+
+<script type="math/tex; mode=display">
+\begin{aligned}
+\langle\sigma_{ij}\rangle
+ &=\pi\left(\langle a^2\rangle_i+2\langle a\rangle_i\langle a\rangle_j+\langle a^2\rangle_j\right),
+ &\langle a^q\rangle_i&=\frac{1}{N_i}\int_{a_i}^{a_{i+1}}a^q f_i(a)\,da,\\
+\mathcal{R}_{ij}&=\frac{N_iN_j}{1+\delta_{ij}}\langle\sigma_{ij}\rangle v_{ij},
+ &i&\leq j.
+\end{aligned}
+</script>
+
+Here \\(\mathcal{R}_{ij}\\) is the collision event rate per unit volume per unit time and \\(\delta_{ij}\\) is the Kronecker delta. The factor of \\(1/2\\) avoids double counting grain pairs in same-bin collisions, with two parent grains consumed per event. The rate is zero if neither collision threshold is satisfied.
+
+Let \\(B^N_{k,ij}\\), \\(B^M_{k,ij}\\), and \\(\mathbf{B}^P_{k,ij}\\) denote the number, mass, and momentum deposited in bin \\(k\\) per collision event. The collision source terms are
+
+<script type="math/tex; mode=display">
+\begin{aligned}
+\dot N_k &= \sum_{i\leq j}\mathcal R_{ij}
+ \left(B^N_{k,ij}-\delta_{ki}-\delta_{kj}\right),\\
+\dot\rho_k &= \sum_{i\leq j}\mathcal R_{ij}
+ \left(B^M_{k,ij}-m_i\delta_{ki}-m_j\delta_{kj}\right),\\
+\dot{\mathbf p}_k &= \sum_{i\leq j}\mathcal R_{ij}
+ \left(\mathbf B^P_{k,ij}-m_i\mathbf u_i\delta_{ki}-m_j\mathbf u_j\delta_{kj}\right).
+\end{aligned}
+</script>
+
+#### Coagulation products
+
+Two grains merge into a single grain with mass, velocity, and radius
+
+<script type="math/tex; mode=display">
+m_c=m_i+m_j,\qquad
+\mathbf u_c=\frac{m_i\mathbf u_i+m_j\mathbf u_j}{m_c},\qquad
+a_c=(m_c/A)^{1/3}.
+</script>
+
+If \\(\chi_k(a)\\) is one when radius \\(a\\) belongs to bin \\(k\\), and zero otherwise, the product contributions are
+
+<script type="math/tex; mode=display">
+B^N_{k,ij}=\chi_k(a_c),\qquad
+B^M_{k,ij}=m_c\chi_k(a_c),\qquad
+\mathbf B^P_{k,ij}=m_c\mathbf u_c\chi_k(a_c).
+</script>
+
+Internal radius edges belong to the bin on the right; the final upper edge belongs to the last bin.
+
+#### Shattering products
+
+Each of the two parents contributes fragments and a surviving remnant. For parent \\(p\\), the ejected mass is determined by
+
+<script type="math/tex; mode=display">
+E_{\rm imp}=\frac12\frac{m_i m_j}{m_i+m_j}v_{ij}^2,\qquad
+\phi_p=\frac{E_{\rm imp}}{m_p Q_D^*},\qquad
+m_{{\rm ej},p}=\frac{\phi_p}{1+\phi_p}m_p,\qquad
+m_{{\rm rem},p}=m_p-m_{{\rm ej},p}.
+</script>
+
+Here \\(Q_D^*\\) is the specific disruption energy. Following [Choban et al. (2026), §3.6.1](https://arxiv.org/html/2603.08504v1#S3.SS6.SSS1), the fragment number spectrum per parent per event is \\(F_p(a)=C_p a^{-3.3}\\), normalized by \\(\int m(a)F_p(a)\,da=m_{{\rm ej},p}\\). The maximum fragment mass is \\(0.02m_{{\rm ej},p}\\), and the minimum fragment radius is 0.01 times the maximum radius.
+
+For each parent, fragments and the remnant inherit \\(\mathbf u_p\\). With \\(a_{{\rm rem},p}=(m_{{\rm rem},p}/A)^{1/3}\\), their contributions are
+
+<script type="math/tex; mode=display">
+\begin{aligned}
+b^N_{k,p}&=\int_{\text{bin }k}F_p(a)\,da+\chi_k(a_{{\rm rem},p}),\\
+b^M_{k,p}&=\int_{\text{bin }k}m(a)F_p(a)\,da+m_{{\rm rem},p}\chi_k(a_{{\rm rem},p}),\\
+B^N_{k,ij}&=b^N_{k,i}+b^N_{k,j},\qquad
+B^M_{k,ij}=b^M_{k,i}+b^M_{k,j},\\
+\mathbf B^P_{k,ij}&=\mathbf u_i b^M_{k,i}+\mathbf u_j b^M_{k,j}.
+\end{aligned}
+</script>
+
+The integrals are restricted to the overlap of bin \\(k\\) with the fragment spectrum; zero-mass remnants are omitted.
+
+#### Conservation and energy treatment
+
+Coagulation and shattering conserve dust mass and momentum when out-of-range products are included. Resolved dust kinetic energy dissipated by collisions is deposited as gas heat for a non-isothermal EOS and removed for an isothermal EOS. The unresolved collision speed is not associated with an evolved kinetic-energy reservoir.
+
+### Current limitations
+
+- **Dust evolution processes:** accretion, sputtering, supernova dust destruction, stellar dust production, and astration are not yet implemented in GSD.
+- **Size spectra:** piecewise-linear size spectra are not yet supported.
+- **Open size boundaries:** products outside the radius grid are removed from the active dust population. Their number, mass, momentum, and kinetic energy are recorded in cumulative budgets; they are neither transported further nor returned to the gas.
+- **Collision physics:** thresholds are constant for each material; the fragment prescription is fixed. Cross-material collisions and Coulomb corrections are not included.
+- **Collision timesteps:** the per-bin removal limit can be restrictive. A cell-wide mass-transfer timescale ([Choban et al. (2026), Appendix D](https://arxiv.org/html/2603.08504v1#A4)) is a possible alternative.
+- **Collision cost:** for \\(N\\) bins per material, there are \\(O(N^2)\\) parent pairs; shattering can scale as \\(O(N^3)\\) because fragments from each pair may populate all bins. Grouping contributions to fully covered bins is a possible optimization.
+- **AMR and dust floors:** GSD currently requires `amr.max_level = 0` and `dust.density_floor = 0`.
+
+### Enabling GSD and examples
+
+To enable GSD, set `is_dust_enabled` and `is_dust_gsd_enabled` in `Physics_Traits`, set `nDustGroups` to the total number of bins, and specialize `DustGsdTraits` with `nMaterials` and `binsPerMaterial`.
+
+Enable collisions with `dust.gsd.collisions_enabled = true` and specify the material properties in `dust.gsd.material0`, `dust.gsd.material1`, etc. See [Runtime parameters](parameters.md#gsd-numerical-controls) for the available controls, defaults, and units.
+
+Checkpoints store the GSD state, material configuration, and cumulative budgets. Restart requires compatible state layouts, grain-size grids, and material densities; changes to material labels or collision parameters trigger warnings.
+
+Example problems:
+
+- **DustGsdUnit:** independent moment integrals, collision conservation, and constant-kernel coagulation time convergence.
+- **DustGsdAdvection:** spatial transport, empty bins, and PLM convergence against an analytic translated profile.
+- **DustGsdEvolution:** two-material collision evolution, drag coupling, conservation budgets, and checkpoint continuation.
+
+See `src/problems/` and `inputs/DustGsd*.toml`. The collision parameters are chosen for numerical tests, not calibrated material models.
 
 ## Runtime Controls
 
@@ -244,3 +450,23 @@ The following input parameters tune the dust module and are documented in more d
 - `dust.density_floor` - the minimum dust density value allowed in the simulation.
 - `dust.grain_radius` - optional dust grain radius values for problem setups that use the Kwok stopping-time helper.
 - `dust.grain_density` - optional dust grain material density values for problem setups that use the Kwok stopping-time helper.
+
+GSD controls (see also the full [numerical](parameters.md#gsd-numerical-controls) and [material](parameters.md#gsd-material-parameters) parameter tables):
+
+- `dust.gsd.collisions_enabled` – enables coagulation and shattering.
+- `dust.gsd.reconstruction_order` – selects donor-cell (`1`) or PLM (`2`) spatial reconstruction for GSD.
+- `dust.gsd.integrator` – selects the local collision integrator, `ssprk2` or `euler`.
+- `dust.gsd.safety_factor` – limits the fraction of parent-bin mass removed in a collision substep.
+- `dust.gsd.max_step` – sets an upper limit on the collision substep duration.
+- `dust.gsd.max_substeps` – limits accepted substeps in a local collision update.
+- `dust.gsd.max_retries` – limits retries of a collision substep.
+- `dust.gsd.print_counters` – prints collision substep and retry counts.
+- `dust.gsd.material{s}.label` – sets the material's display label.
+- `dust.gsd.material{s}.bin_edges` – specifies the material's grain-radius bin edges.
+- `dust.gsd.material{s}.rho_gr` – specifies the solid grain material density.
+- `dust.gsd.material{s}.v_coag` – sets the constant coagulation speed threshold, capped at `v_shat`.
+- `dust.gsd.material{s}.v_shat` – sets the constant shattering speed threshold.
+- `dust.gsd.material{s}.specific_disruption_energy` – sets the energy per mass controlling fragment ejection.
+- `dust.gsd.material{s}.unresolved_speed` – sets the unresolved relative RMS collision speed.
+
+Replace `{s}` with the zero-based material index, for example `dust.gsd.material0.bin_edges`.

@@ -47,11 +47,18 @@ template <typename problem_t> class DustSystem
 		dustDensity_index = Physics_Indices<problem_t>::dustFirstIndex,
 		x1DustMomentum_index,
 		x2DustMomentum_index,
-		x3DustMomentum_index
+		x3DustMomentum_index,
+		dustNumberDensity_index // Used only when GSD is enabled.
 	};
 
 	static constexpr int primDustFirstIndex = primScalar0_index + nscalars_;
-	enum primDustVarIndex { primDustDensity_index = primDustFirstIndex, x1DustVelocity_index, x2DustVelocity_index, x3DustVelocity_index }; // NOLINT
+	enum primDustVarIndex { // NOLINT
+		primDustDensity_index = primDustFirstIndex,
+		x1DustVelocity_index,
+		x2DustVelocity_index,
+		x3DustVelocity_index,
+		primDustNumberDensity_index // Used only when GSD is enabled.
+	};
 
 	// Minimum and maximum grain mass for each dust group.
 	using GrainMassBounds = amrex::GpuArray<amrex::Real, 2 * Physics_Traits<problem_t>::nDustGroups>;
@@ -74,7 +81,7 @@ template <typename problem_t> void DustSystem<problem_t>::FlagInvalidGsdCells(am
 		for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
 			int const n = Physics_Indices<problem_t>::dustFirstIndex + g * numDustVars_;
 			amrex::Real const rho = u[box](i, j, k, n);
-			amrex::Real const number = u[box](i, j, k, n + 4);
+			amrex::Real const number = u[box](i, j, k, dustNumberDensity_index + g * numDustVars_);
 			bool valid = std::isfinite(rho) && std::isfinite(number) && rho >= 0 && number >= 0 && ((rho == 0) == (number == 0)) &&
 				     (number == 0 || quokka::dust::gsd::detail::IsMeanMassInBounds(rho / number, bounds[2 * g], bounds[2 * g + 1]));
 			for (int d = 1; d <= 3; ++d) {
@@ -114,7 +121,7 @@ void DustSystem<problem_t>::ReconstructGsdInterfaces(amrex::MultiFab const &prim
 				}
 			}
 			amrex::Real const rho = q(i, j, k, n);
-			amrex::Real const number = q(i, j, k, n + 4);
+			amrex::Real const number = q(i, j, k, primDustNumberDensity_index + g * numDustVars_);
 			amrex::GpuArray<amrex::Real, 3> const constraintValue{number, rho - bounds[2 * g] * number, bounds[2 * g + 1] * number - rho};
 			amrex::GpuArray<amrex::Real, 3> const constraintSlope{slope[4], slope[0] - bounds[2 * g] * slope[4],
 									      bounds[2 * g + 1] * slope[4] - slope[0]};
@@ -189,8 +196,8 @@ AMREX_GPU_DEVICE void DustSystem<problem_t>::ComputeDustFluxes(quokka::Array4Vie
 		dust_sR.w = x1RightState(i, j, k, dust_velW_index);
 
 		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
-			dust_sL.numberDensity = x1LeftState(i, j, k, primDustFirstIndex + 4 + numDustVars_ * g);
-			dust_sR.numberDensity = x1RightState(i, j, k, primDustFirstIndex + 4 + numDustVars_ * g);
+			dust_sL.numberDensity = x1LeftState(i, j, k, primDustNumberDensity_index + numDustVars_ * g);
+			dust_sR.numberDensity = x1RightState(i, j, k, primDustNumberDensity_index + numDustVars_ * g);
 		}
 
 		// solve the dust Riemann problem in canonical form (i.e., where the x-dir is the normal direction)

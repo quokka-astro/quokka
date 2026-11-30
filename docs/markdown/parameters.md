@@ -186,6 +186,39 @@ These parameters are read in the `QuokkaSimulation<problem_t>::readParmParse()` 
 | dust.grain_radius                  | Float or list | Problem default | Optional dust grain radius values used by problem setups that call the Kwok stopping-time helper. Must contain one value per dust group.         |
 | dust.grain_density                 | Float or list | Problem default | Optional dust grain material density values used by problem setups that call the Kwok stopping-time helper. Must contain one value per dust group. |
 
+### GSD numerical controls
+
+These parameters apply when `Physics_Traits<problem_t>::is_dust_gsd_enabled` is true. They are read during simulation setup by `QuokkaSimulation::readParmParse` and `DustGsdSources::ReadEvolutionParameters`. For the method and limitations, see [Grain-size evolution](dust_module.md#grain-size-evolution).
+
+| Parameter Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dust.gsd.collisions_enabled` | Boolean | `false` | Enable coagulation and shattering. Requires `is_hydro_enabled = true`. |
+| `dust.gsd.reconstruction_order` | Integer | `2` | Dust spatial reconstruction: `1` for donor-cell, `2` for PLM. Independent of the gas reconstruction order. |
+| `dust.gsd.integrator` | String | `ssprk2` | Local collision integrator: `ssprk2` or `euler`. |
+| `dust.gsd.safety_factor` | Float | `0.1` | Fraction of each bin's parent-mass removal timescale used to limit collision substeps; must be in `(0, 1]`. |
+| `dust.gsd.max_step` | Float | Largest finite `amrex::Real` | Upper limit on collision substep duration, in code time units; must be finite and positive. |
+| `dust.gsd.max_substeps` | Integer | `10000` | Maximum number of accepted substeps per material in a local collision update; must be positive. |
+| `dust.gsd.max_retries` | Integer | `20` | Maximum number of retries for a collision substep; must be non-negative. |
+| `dust.gsd.print_counters` | Boolean | `false` | Print collision substep and retry counters. |
+
+Currently, GSD supports only `amr.max_level = 0` and `dust.density_floor = 0`. `hydro.abort_on_fofc_failure` must remain enabled so a failed flux correction rejects the trial step. Positive dust floors are a possible future extension; see [Current GSD limitations](dust_module.md#current-limitations).
+
+### GSD material parameters
+
+For each material, replace `{s}` below with its zero-based index: `material0`, `material1`, etc. `quokka::dust::readGsdMaterialParams` reads these parameters during setup. Required parameters must be supplied even when collisions are disabled. Dimensional values use the problem's code units.
+
+| Parameter Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dust.gsd.material{s}.label` | String | `material{s}` | Display label; does not select a material physics model. |
+| `dust.gsd.material{s}.bin_edges` | List of floats | Required | Grain radii, in length units. Must be finite, positive, strictly increasing, and contain one more entry than the material's bin count. |
+| `dust.gsd.material{s}.rho_gr` | Float | Required | Solid grain material density, in mass per volume; finite and positive. |
+| `dust.gsd.material{s}.v_coag` | Float | Required | Constant coagulation threshold, in velocity units; finite and non-negative. The effective threshold is `min(v_coag, v_shat)`. |
+| `dust.gsd.material{s}.v_shat` | Float | Required | Constant shattering threshold, in velocity units; finite and non-negative. |
+| `dust.gsd.material{s}.specific_disruption_energy` | Float | Required | Specific disruption energy used to calculate the ejected fragment mass, in energy per mass (velocity squared); finite and positive. |
+| `dust.gsd.material{s}.unresolved_speed` | Float | `0` | Unresolved relative RMS collision speed, in velocity units; finite and non-negative. Added in quadrature to the resolved relative speed. |
+
+Coagulation requires a speed strictly below the effective coagulation threshold; shattering requires a speed strictly above `v_shat`. Otherwise the collision does not change grain sizes.
+
 ## Particles
 
 These parameters are read in the `particleParmParse()` function in `src/particles/particle_types.hpp` and `readParmParse()` in `src/simulation.hpp`.
