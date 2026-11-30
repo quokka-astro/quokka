@@ -1,18 +1,15 @@
 #!/bin/bash
-# Runs inside a symphony-lite container: /src is the checkout (read-only) and
-# /artifacts is kept after the job. Configures, builds and runs the test suite
+# Runs inside a symphony-lite container: /src is a writable copy of the checkout
+# (spur-ci unpacks it there) and /artifacts is kept after the job. Configures, builds and runs the test suite
 # for one backend.
 #
 #   build_and_test.sh <cpu|cuda|rocm> [canary arguments...]
 set -euo pipefail
 BACKEND=$1; shift
 JOBS=${SPUR_CPUS_ON_NODE:-$(nproc)}
-SRC=/tmp/src BUILD=/tmp/build
+SRC=/src BUILD=/tmp/build
 
-# Tests write next to the sources, so work on a writable copy. Plain cp -R:
-# in the rootless container the host group is unmapped and ACLs can't be set,
-# so cp -a fails; the mode bits and symlinks are kept either way.
-cp -R /src "$SRC"
+# Tests write next to the sources.
 mkdir -p "$SRC/tests" /artifacts
 
 case $BACKEND in
