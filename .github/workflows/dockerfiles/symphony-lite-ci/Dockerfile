@@ -10,7 +10,7 @@ FROM ${BASE}
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential gcc-13 g++-13 cmake ninja-build ccache git ca-certificates pkg-config \
-        python3-dev python3-venv python3-numpy python3-matplotlib python3-pip \
+        python3-dev python3-venv python3-numpy python3-matplotlib python3-h5py python3-pip \
         libopenmpi-dev openmpi-bin libhdf5-mpi-dev \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv --system-site-packages /opt/canary \
