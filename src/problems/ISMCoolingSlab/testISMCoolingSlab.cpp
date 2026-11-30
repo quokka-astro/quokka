@@ -301,7 +301,9 @@ static auto RunSlab() -> SlabRun
 	}
 	amrex::ParallelDescriptor::ReduceRealMax(run.max_profile_error);
 
-	run.momentum_ratio = (momentum / transverse_area) / sim.userData_.momentum_budget;
+	// a run without dust absorbs nothing (budget 0); its ratio is not checked
+	const amrex::Real budget = sim.userData_.momentum_budget;
+	run.momentum_ratio = (budget > 0.0) ? (momentum / transverse_area) / budget : 0.0;
 
 	auto [position, values] = fextract(sim.state_new_cc_[0], sim.geom[0], 0, 0.0);
 	const auto &Eint = values.at(RadSystem<ISMCoolingSlab>::gasInternalEnergy_index);
