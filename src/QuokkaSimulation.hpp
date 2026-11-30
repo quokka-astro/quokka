@@ -81,6 +81,9 @@ namespace filesystem = experimental::filesystem;
 #include "physics_numVars.hpp"
 #include "radiation/photochemistry.hpp"
 #include "radiation/radiation_system.hpp"
+#if AMREX_SPACEDIM == 3
+#include "radiation/fld_coupling.hpp"
+#endif
 #include "simulation.hpp"
 #include "turbulence/TurbulentDriving.hpp"
 
@@ -215,7 +218,21 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	bool print_dust_counter_ = false;
 
 	amrex::Real radiationCflNumber_ = 0.3;
-	int maxSubsteps_ = 10;				// maximum number of radiation subcycles per hydro step
+	int maxSubsteps_ = 10; // maximum number of radiation subcycles per hydro step
+
+	// flux-limited diffusion radiation (RadSystem_Traits<problem_t>::use_fld); see radiation/fld_coupling.hpp
+	static constexpr bool use_fld_ = RadSystem_UsesFLD<problem_t>::value;
+#if AMREX_SPACEDIM == 3
+	quokka::fld::RadiationMaterialOptions fldOptions_; // solver options; runtime parameters fld.* override some of them
+	// Energy density [erg cm^-3] of the blackbody radiation bath outside each face 2 * direction + side (side 0 = low),
+	// entering through a Marshak boundary; a negative value gives the face no radiation flux. Periodic faces ignore it.
+	std::array<amrex::Real, static_cast<std::size_t>(2 * AMREX_SPACEDIM)> fldBathEnergy_{-1., -1., -1., -1., -1., -1.};
+	amrex::Real fldTimeUnit_ = 1.0;	       // [s]; see fld_coupling.hpp
+	amrex::Real fldMinOpticalDepth_ = 1.0; // the flux-mean optical depth across the domain is at least this (mean free path <= box)
+	int fldVerbose_ = 0;
+	std::unique_ptr<quokka::FLDSolverCache<quokka::FLDOpacity<problem_t>>> fldCache_;
+	void advanceFLDAllLevels(amrex::Real time, amrex::Real dt);
+#endif
 	amrex::Real dustGasInteractionCoeff_ = 2.5e-34; // erg cm^3 s^−1 K^−3/2
 
 	amrex::Real errorNorm_ = NAN;
@@ -355,6 +372,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void advanceSingleTimestepAtLevel(int lev, amrex::Real time, amrex::Real dt_lev, int ncycle) override;
 	void computeBeforeTimestep() override;
 	void computeAfterTimestep() override;
+	void advanceImplicitAllLevels(amrex::Real time, amrex::Real dt) override;
 	void computeAfterLevelAdvance(int lev, amrex::Real time, amrex::Real dt_lev, int /*ncycle*/);
 	void computeAfterEvolve(amrex::Vector<amrex::Real> &initSumCons) override;
 	void computeReferenceSolution(amrex::MultiFab &ref, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &dx,
@@ -950,6 +968,29 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		rpp.query("iteration_tolerance", radiation_iteration_tolerance_);
 		rpp.query("iteration_tolerance_rel", radiation_iteration_tolerance_rel_);
 	}
+
+#if AMREX_SPACEDIM == 3
+	// flux-limited diffusion runtime parameters
+	if constexpr (use_fld_) {
+		amrex::ParmParse const fpp("fld");
+		// The solver is nonlinear elimination with Newton-Krylov, the Levermore-Pomraning limiter lagged from the start of
+		// the step, and the velocity terms left out of the preconditioner; these choices are no longer options.
+		for (const char *removed : {"solver", "limiter", "lag_limiter", "drift_preconditioner", "eisenstat_walker", "linearized_probes"}) {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!fpp.contains(removed),
+							 (std::string("fld.") + removed + " has been removed; delete it from the input file").c_str());
+		}
+		fpp.query("nonlinear_tolerance", fldOptions_.nonlinear_tolerance);
+		fpp.query("max_nonlinear_iterations", fldOptions_.maximum_nonlinear_iterations);
+		fpp.query("max_linear_iterations", fldOptions_.maximum_linear_iterations);
+		fpp.query("time_unit", fldTimeUnit_);
+		fpp.query("min_optical_depth", fldMinOpticalDepth_);
+		fpp.query("verbose", fldVerbose_);
+		fpp.query("linear_verbosity", fldOptions_.linear_verbosity);
+		int jacobian_check = fldOptions_.jacobian_check ? 1 : 0;
+		fpp.query("jacobian_check", jacobian_check);
+		fldOptions_.jacobian_check = jacobian_check != 0;
+	}
+#endif
 }
 
 template <typename problem_t> void QuokkaSimulation<problem_t>::rereadRuntimeParameters()
@@ -994,9 +1035,31 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::computeMaxSignal
 		}
 		auto const &maxSignal = max_signal_speed_[level].array(iter);
 
-		if constexpr (Physics_Traits<problem_t>::is_hydro_enabled && !(Physics_Traits<problem_t>::is_radiation_enabled)) {
+		if constexpr (Physics_Traits<problem_t>::is_hydro_enabled && (!(Physics_Traits<problem_t>::is_radiation_enabled) || use_fld_)) {
 			// hydro/mhd
 			HydroSystem<problem_t>::ComputeMaxSignalSpeed(stateNew_cc, stateNew_fc, maxSignal, indexRange);
+			if constexpr (Physics_Traits<problem_t>::is_radiation_enabled && use_fld_) {
+				// Implicit FLD radiation has no time step limit of its own, but where it is coupled to the gas (cells
+				// thicker than one optical depth) the radiation pressure raises the sound speed, up to
+				// sqrt(c_s^2 + (4/9) E_rad / rho) for an optically thick, radiation-dominated gas; the explicit hydro step
+				// must resolve that. The radiation term is bounded by the sum of the two speeds.
+				auto const dx = geom[level].CellSizeArray();
+				const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
+				amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+					const amrex::Real rho = stateNew_cc(i, j, k, RadSystem<problem_t>::gasDensity_index);
+					const amrex::Real Erad = stateNew_cc(i, j, k, RadSystem<problem_t>::radEnergy_index);
+					const amrex::Real Tgas = quokka::EOS<problem_t>::ComputeTgasFromEint(
+					    rho,
+					    quokka::EOS<problem_t>::ComputeEintFromEgas(rho, stateNew_cc(i, j, k, RadSystem<problem_t>::x1GasMomentum_index),
+											stateNew_cc(i, j, k, RadSystem<problem_t>::x2GasMomentum_index),
+											stateNew_cc(i, j, k, RadSystem<problem_t>::x3GasMomentum_index),
+											stateNew_cc(i, j, k, RadSystem<problem_t>::gasEnergy_index), 0.0),
+					    RadSystem<problem_t>::ComputeMassScalars(stateNew_cc, i, j, k));
+					const amrex::Real tau_cell = rho * RadSystem<problem_t>::ComputeFluxMeanOpacity(rho, Tgas) * dx_min;
+					const amrex::Real coupling = std::min(tau_cell, 1.0);
+					maxSignal(i, j, k) += coupling * std::sqrt(4.0 * std::max(Erad, 0.0) / (9.0 * rho));
+				});
+			}
 		} else if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
 			// radiation hydro/mhd, or radiation only
 			RadSystem<problem_t>::ComputeMaxSignalSpeed(stateNew_cc, maxSignal, indexRange);
@@ -1222,6 +1285,257 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::computeAfterTime
 {
 	// do nothing -- user should implement if desired
 }
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::advanceImplicitAllLevels(amrex::Real time, amrex::Real dt)
+{
+	if constexpr (Physics_Traits<problem_t>::is_radiation_enabled && use_fld_) {
+#if AMREX_SPACEDIM == 3
+		advanceFLDAllLevels(time, dt);
+#else
+		amrex::ignore_unused(time, dt);
+		amrex::Abort("Flux-limited diffusion radiation needs AMREX_SPACEDIM == 3");
+#endif
+	} else {
+		amrex::ignore_unused(time, dt);
+	}
+}
+
+#if AMREX_SPACEDIM == 3
+/// One backward-Euler step of grey flux-limited diffusion coupled to the gas internal energy over the whole AMR
+/// hierarchy, with the O(v/c) terms (enthalpy advection, work, radiation force), after the hydro update of all levels.
+/// The solver evaluates the problem's opacities at the cell density and every temperature it tries; the heat capacity is
+/// dE_int/dT at the start of the step.
+/// The gas internal energy changes by C dT, its momentum by dt times the radiation force, and its total energy by the
+/// sum of the internal and kinetic energy changes, so the total energy of gas and radiation is conserved (up to the
+/// boundary flux and the particle luminosity) to the solver tolerance.
+template <typename problem_t> void QuokkaSimulation<problem_t>::advanceFLDAllLevels(amrex::Real time, amrex::Real dt)
+{
+	const BL_PROFILE("QuokkaSimulation::advanceFLDAllLevels()");
+	static_assert(Physics_Traits<problem_t>::nGroups == 1, "Flux-limited diffusion is grey: nGroups must be 1");
+	static_assert(RadSystem_Traits<problem_t>::c_hat_over_c == 1.0, "Flux-limited diffusion needs c_hat_over_c = 1");
+	static_assert(!Physics_Traits<problem_t>::is_mhd_enabled, "Flux-limited diffusion does not support MHD yet");
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(do_subcycle == 0, "Flux-limited diffusion radiation needs do_subcycle = 0");
+
+	using RS = RadSystem<problem_t>;
+	using EOS = quokka::EOS<problem_t>;
+	constexpr int rho_idx = RS::gasDensity_index;
+	constexpr int px_idx = RS::x1GasMomentum_index;
+	constexpr int py_idx = RS::x2GasMomentum_index;
+	constexpr int pz_idx = RS::x3GasMomentum_index;
+	constexpr int etot_idx = RS::gasEnergy_index;
+	constexpr int eint_idx = RS::gasInternalEnergy_index;
+	constexpr int erad_idx = RS::radEnergy_index;
+	constexpr int frad_idx = RS::x1RadFlux_index;
+
+	const amrex::Real a_r = RS::radiation_constant_;
+	const amrex::Real c = RS::c_light_;
+	const amrex::Real t0 = fldTimeUnit_;
+	const amrex::Real L0 = c * t0;
+	const int nlevels = finest_level + 1;
+
+	// solver (rebuilt when the grids change)
+	if (fldCache_ == nullptr) {
+		fldCache_ = std::make_unique<quokka::FLDSolverCache<quokka::FLDOpacity<problem_t>>>();
+	}
+	quokka::fld::RadiationMaterialOptions options = fldOptions_;
+	options.abort_on_failure = false; // a failed step is retried in substeps (below)
+	amrex::Real domain_length = std::numeric_limits<amrex::Real>::max();
+	for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+		domain_length = std::min(domain_length, geom[0].ProbLength(d) / L0);
+		for (int side = 0; side < 2; ++side) {
+			const int face = 2 * d + side;
+			if (geom[0].isPeriodic(d)) {
+				options.boundary[face] = quokka::fld::RadiationBoundary::Periodic;
+			} else if (fldBathEnergy_[face] >= 0.0) {
+				options.boundary[face] = quokka::fld::RadiationBoundary::Robin;
+				options.robin_a[face] = 0.25;
+				options.incoming[face] = 0.25 * fldBathEnergy_[face] / a_r;
+			} else {
+				options.boundary[face] = quokka::fld::RadiationBoundary::Neumann;
+			}
+		}
+	}
+	options.opacity_floor = fldMinOpticalDepth_ / domain_length;
+	amrex::Vector<amrex::BoxArray> grids_v(nlevels);
+	amrex::Vector<amrex::DistributionMapping> dmap_v(nlevels);
+	amrex::Vector<amrex::Geometry> geom_v(nlevels);
+	amrex::Vector<amrex::IntVect> ratio_v(std::max(nlevels - 1, 0));
+	for (int lev = 0; lev < nlevels; ++lev) {
+		grids_v[lev] = grids[lev];
+		dmap_v[lev] = dmap[lev];
+		geom_v[lev] = geom[lev];
+		if (lev + 1 < nlevels) {
+			ratio_v[lev] = refRatio(lev);
+		}
+	}
+	quokka::FLDOpacity<problem_t> opacity_model;
+	opacity_model.length_unit = L0;
+	auto &solver = fldCache_->get(geom_v, grids_v, dmap_v, ratio_v, L0, options, opacity_model);
+	auto const &hierarchy = fldCache_->hierarchy();
+
+	// gather the solver's fields in its units
+	quokka::fld::RadiationMaterialState state = solver.make_state();
+	auto opacity = quokka::fld::make_cell_data(hierarchy, quokka::FLDOpacity<problem_t>::ncomp, 0); // gas density, opacity weight
+	auto heat_capacity = quokka::fld::make_cell_data(hierarchy, 1, 0);				// [erg cm^-3 K^-1], converted below
+	auto old_temperature = quokka::fld::make_cell_data(hierarchy, 1, 0);
+	auto velocity = quokka::fld::make_cell_data(hierarchy, 3, 1);
+	auto source_energy = quokka::fld::make_cell_data(hierarchy, 1, 0);
+	auto source_temperature = quokka::fld::make_cell_data(hierarchy, 1, 0);
+	quokka::fld::set_level_data(source_temperature, 0.0);
+	for (int lev = 0; lev < nlevels; ++lev) {
+		for (amrex::MFIter mfi(state_new_cc_[lev]); mfi.isValid(); ++mfi) {
+			const amrex::Box &box = mfi.validbox();
+			auto const &cons = state_new_cc_[lev].const_array(mfi);
+			auto const &e = state.energy[lev]->array(mfi);
+			auto const &t = state.temperature[lev]->array(mfi);
+			auto const &o = opacity[lev]->array(mfi);
+			auto const &hc = heat_capacity[lev]->array(mfi);
+			auto const &told = old_temperature[lev]->array(mfi);
+			auto const &v = velocity[lev]->array(mfi);
+			amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+				const amrex::Real rho = cons(i, j, k, rho_idx);
+				const amrex::Real px = cons(i, j, k, px_idx);
+				const amrex::Real py = cons(i, j, k, py_idx);
+				const amrex::Real pz = cons(i, j, k, pz_idx);
+				const auto massScalars = RS::ComputeMassScalars(cons, i, j, k);
+				const amrex::Real Eint = EOS::ComputeEintFromEgas(rho, px, py, pz, cons(i, j, k, etot_idx), 0.0);
+				const amrex::Real Tgas = EOS::ComputeTgasFromEint(rho, Eint, massScalars);
+				hc(i, j, k) = EOS::ComputeEintTempDerivative(rho, Tgas, massScalars);
+				told(i, j, k) = Tgas;
+				t(i, j, k) = Tgas;
+				e(i, j, k) = cons(i, j, k, erad_idx) / a_r;
+				v(i, j, k, 0) = px / (rho * c);
+				v(i, j, k, 1) = py / (rho * c);
+				v(i, j, k, 2) = pz / (rho * c);
+				o(i, j, k, 0) = rho;
+				o(i, j, k, 1) = RS::ComputeOpacityWeight(cons, i, j, k);
+			});
+		}
+
+		// sources: radiating particles and the user source (AddRadSource), as luminosity densities [erg s^-1 cm^-3]
+		amrex::MultiFab radEnergySource(grids[lev], dmap[lev], 1, 3); // ghost cells for the particle deposition kernel
+		amrex::MultiFab userEnergySource(grids[lev], dmap[lev], 1, 0);
+		amrex::MultiFab userReducedFlux(grids[lev], dmap[lev], 3, 0);
+		radEnergySource.setVal(0.0);
+		userEnergySource.setVal(0.0);
+		userReducedFlux.setVal(0.0);
+		particleRegister_.depositRadiation(radEnergySource, lev, time + dt);
+		auto const &dx = geom[lev].CellSizeArray();
+		auto const &prob_lo = geom[lev].ProbLoArray();
+		auto const &prob_hi = geom[lev].ProbHiArray();
+		for (amrex::MFIter mfi(userEnergySource); mfi.isValid(); ++mfi) {
+			const amrex::Box &box = mfi.validbox();
+			auto const &user_e = userEnergySource.array(mfi);
+			auto const &user_f = userReducedFlux.array(mfi);
+			RS::AddRadSource(user_e, user_f, box, dx, prob_lo, prob_hi, time + dt);
+			auto const &particle_e = radEnergySource.const_array(mfi);
+			auto const &se = source_energy[lev]->array(mfi);
+			amrex::ParallelFor(
+			    box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept { se(i, j, k) = (particle_e(i, j, k) + user_e(i, j, k)) * t0 / a_r; });
+		}
+	}
+	quokka::fld::fill_level_ghosts(velocity, hierarchy);
+	if (fldVerbose_ > 1) {
+		for (int lev = 0; lev < nlevels; ++lev) {
+			amrex::Print() << "FLD level " << lev << " (solver units): E [" << state.energy[lev]->min(0) << ", " << state.energy[lev]->max(0)
+				       << "], T [" << state.temperature[lev]->min(0) << ", " << state.temperature[lev]->max(0) << "], rho ["
+				       << opacity[lev]->min(0) << ", " << opacity[lev]->max(0) << "]\n";
+		}
+	}
+	auto heat_capacity_scaled = quokka::fld::clone_level_data(heat_capacity);
+	for (auto &mf : heat_capacity_scaled) {
+		mf->mult(1.0 / a_r);
+	}
+	solver.set_opacities(opacity);
+	solver.set_heat_capacity(heat_capacity_scaled);
+	solver.set_velocity(velocity);
+	solver.set_sources(source_energy, source_temperature);
+
+	const quokka::fld::RadiationMaterialCounters before = solver.counters(); // the solver's counters are cumulative
+	// Advance by dt. A step the solver cannot converge (it restores the state) is retried in halves, and after each
+	// converged substep the next is doubled again where that keeps the substeps aligned. The radiation force is the
+	// time-weighted mean over the substeps.
+	auto force = quokka::fld::make_cell_data(hierarchy, 3, 0);
+	auto force_substep = quokka::fld::make_cell_data(hierarchy, 3, 0);
+	auto flux = quokka::fld::make_cell_data(hierarchy, 3, 0);
+	quokka::fld::set_level_data(force, 0.0);
+	constexpr unsigned max_halvings = 10;
+	unsigned halvings = 0; // the substep is dt / 2^halvings
+	uint64_t done = 0;     // in units of dt / 2^max_halvings
+	int substeps = 0;
+	constexpr uint64_t whole = uint64_t{1} << max_halvings;
+	while (done < whole) {
+		const uint64_t size = uint64_t{1} << (max_halvings - halvings);
+		const amrex::Real h = dt * static_cast<amrex::Real>(size) / static_cast<amrex::Real>(whole);
+		bool converged = false;
+		{
+			// MFIter, FillPatch and ParallelCopy loops stay in program order on the device without host syncs; the
+			// host waits only where it reads a result (reductions, device-to-host copies).
+			[[maybe_unused]] const quokka::FLDStreamOrderedRegion ordered{};
+			converged = solver.advance(state, h / t0);
+		}
+		if (!converged) {
+			++halvings;
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(halvings <= max_halvings, "the FLD step did not converge in 2^10 substeps");
+			continue;
+		}
+		solver.fill_radiation_force(state, force_substep);
+		for (int lev = 0; lev < nlevels; ++lev) {
+			amrex::MultiFab::Saxpy(*force[lev], h / dt, *force_substep[lev], 0, 0, 3, 0);
+		}
+		done += size;
+		++substeps;
+		if (halvings > 0 && done % (2 * size) == 0) {
+			--halvings; // try a longer substep, aligned so that the substeps still tile dt
+		}
+	}
+	solver.fill_cell_flux(state, flux);
+	if (fldVerbose_ > 0) {
+		auto const &counters = solver.counters();
+		amrex::Print() << "FLD step: Newton iterations = " << counters.nonlinear - before.nonlinear
+			       << ", lagged-work passes = " << counters.lag_iterations - before.lag_iterations
+			       << ", Krylov iterations = " << counters.krylov - before.krylov
+			       << ", predictor fallbacks = " << counters.predictor_fallbacks - before.predictor_fallbacks
+			       << ", final coupled residual = " << counters.final_coupled_residual << ", solver rebuilds = " << fldCache_->rebuilds()
+			       << ", substeps = " << substeps << "\n";
+	}
+
+	// write back: radiation energy and flux, and the gas internal energy, momentum, and total energy
+	const amrex::Real force_scale = dt * a_r / L0; // momentum density change per unit G in solver units
+	for (int lev = 0; lev < nlevels; ++lev) {
+		for (amrex::MFIter mfi(state_new_cc_[lev]); mfi.isValid(); ++mfi) {
+			const amrex::Box &box = mfi.validbox();
+			auto const &cons = state_new_cc_[lev].array(mfi);
+			auto const &e = state.energy[lev]->const_array(mfi);
+			auto const &t = state.temperature[lev]->const_array(mfi);
+			auto const &hc = heat_capacity[lev]->const_array(mfi);
+			auto const &told = old_temperature[lev]->const_array(mfi);
+			auto const &g = force[lev]->const_array(mfi);
+			auto const &f = flux[lev]->const_array(mfi);
+			amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+				const amrex::Real rho = cons(i, j, k, rho_idx);
+				amrex::GpuArray<amrex::Real, 3> p = {cons(i, j, k, px_idx), cons(i, j, k, py_idx), cons(i, j, k, pz_idx)};
+				const amrex::Real kinetic_old = 0.5 * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) / rho;
+				for (int n = 0; n < 3; ++n) {
+					p[n] += force_scale * g(i, j, k, n);
+				}
+				const amrex::Real kinetic_new = 0.5 * (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) / rho;
+				const amrex::Real dEint = hc(i, j, k) * (t(i, j, k) - told(i, j, k));
+				cons(i, j, k, px_idx) = p[0];
+				cons(i, j, k, py_idx) = p[1];
+				cons(i, j, k, pz_idx) = p[2];
+				cons(i, j, k, etot_idx) += dEint + kinetic_new - kinetic_old;
+				cons(i, j, k, eint_idx) += dEint;
+				cons(i, j, k, erad_idx) = e(i, j, k) * a_r;
+				for (int n = 0; n < 3; ++n) {
+					cons(i, j, k, frad_idx + n) = f(i, j, k, n) * a_r * c;
+				}
+			});
+		}
+	}
+	this->AverageDown();
+}
+#endif // AMREX_SPACEDIM == 3
 
 template <typename problem_t> void QuokkaSimulation<problem_t>::computeAfterLevelAdvance(int lev, amrex::Real time, amrex::Real dt_lev, int ncycle)
 {
@@ -1816,8 +2130,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceSingleTim
 	// check hydro states after hydro update
 	CheckHydroStates(state_new_cc_[lev], state_new_fc_[lev]);
 
-	// subcycle radiation
-	if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
+	// subcycle radiation (FLD radiation is advanced over all levels in advanceImplicitAllLevels)
+	if constexpr (Physics_Traits<problem_t>::is_radiation_enabled && !use_fld_) {
 		subcycleRadiationAtLevel(lev, time, dt_lev, fr_as_crse, fr_as_fine);
 	}
 
@@ -3336,6 +3650,8 @@ template <typename problem_t>
 void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real time, amrex::Real dt_lev_hydro, amrex::FluxRegister *fr_as_crse,
 							   amrex::FluxRegister *fr_as_fine)
 {
+	const BL_PROFILE_REGION("RadiationSolver");
+
 	// compute radiation timestep
 	int nsubSteps = 0;
 	amrex::Real dt_radiation = NAN;
