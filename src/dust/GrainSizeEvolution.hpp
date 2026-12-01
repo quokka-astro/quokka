@@ -40,7 +40,7 @@ struct CollisionEnvironment {};
 // Single-speed approximation combining resolved drift and an unresolved relative RMS speed.
 struct RelativeVelocity {
 	Real unresolvedSpeed_ = 0; // Unresolved relative RMS speed [L/T], currently zero by default.
-	AMREX_GPU_HOST_DEVICE [[nodiscard]] auto Evaluate(CollisionPair const &pair, CollisionEnvironment const & /*unused*/) const -> Real
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto Evaluate(CollisionPair const &pair, CollisionEnvironment const & /*unused*/) const -> Real
 	{
 		if (!std::isfinite(unresolvedSpeed_) || unresolvedSpeed_ < 0) {
 			return std::numeric_limits<Real>::quiet_NaN();
@@ -53,7 +53,7 @@ struct RelativeVelocity {
 
 struct MomentAveragedCrossSection {
 	// Mean cross section: <sigma_ij> = pi * [M2_i/N_i + 2*(M1_i/N_i)*(M1_j/N_j) + M2_j/N_j].
-	AMREX_GPU_HOST_DEVICE [[nodiscard]] static auto Evaluate([[maybe_unused]] CollisionPair const &pair, BinMoments const &a, BinMoments const &b,
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE static auto Evaluate([[maybe_unused]] CollisionPair const &pair, BinMoments const &a, BinMoments const &b,
 								 [[maybe_unused]] Real speed, [[maybe_unused]] CollisionEnvironment const &environment) -> Real
 	{
 		return pi * (a.second_ / a.number_ + 2 * (a.first_ / a.number_) * (b.first_ / b.number_) + b.second_ / b.number_);
@@ -66,7 +66,7 @@ enum class CollisionOutcome : std::uint8_t { none, coagulation, shattering, inva
 struct CollisionThreshold {
 	Real coagulationSpeed_ = 0;
 	Real shatteringSpeed_ = 0;
-	AMREX_GPU_HOST_DEVICE [[nodiscard]] auto Evaluate([[maybe_unused]] CollisionPair const &pair, Real speed,
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto Evaluate([[maybe_unused]] CollisionPair const &pair, Real speed,
 							  [[maybe_unused]] CollisionEnvironment const &environment) const -> CollisionOutcome
 	{
 		if (!std::isfinite(coagulationSpeed_) || !std::isfinite(shatteringSpeed_) || coagulationSpeed_ < 0 || shatteringSpeed_ < 0) {
@@ -87,7 +87,7 @@ template <int N> struct GrainGrid {
 	static_assert(N > 0);
 	amrex::GpuArray<Real, N + 1> edges_{}; // Half-open bins, final bin includes the upper edge [L].
 	Real grainDensity_ = 0;		       // [M/L^3], one material.
-	AMREX_GPU_HOST_DEVICE [[nodiscard]] auto IsValid() const -> bool
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto IsValid() const -> bool
 	{
 		if (!std::isfinite(grainDensity_) || grainDensity_ <= 0) {
 			return false;
@@ -206,7 +206,7 @@ struct ShatteringFragments {
 	Real disruptionEnergy_ = 0; // Specific disruption energy Q_D* [L^2/T^2].
 	static constexpr Real beta = 3.3;
 
-	AMREX_GPU_HOST_DEVICE [[nodiscard]] auto IsValid() const -> bool { return std::isfinite(disruptionEnergy_) && disruptionEnergy_ > 0; }
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto IsValid() const -> bool { return std::isfinite(disruptionEnergy_) && disruptionEnergy_ > 0; }
 
 	template <int N>
 	AMREX_GPU_HOST_DEVICE auto Evaluate(CollisionPair const &pair, int parent, Real speed, GrainGrid<N> const &grid) const -> FragmentDistribution
