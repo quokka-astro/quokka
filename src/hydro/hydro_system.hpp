@@ -38,9 +38,6 @@
 #include "util/ArrayView.hpp"
 #include "util/valarray.hpp"
 
-// Microphysics headers
-#include "extern_parameters.H"
-
 // this struct is specialized by the user application code
 //
 template <typename problem_t> struct HydroSystem_Traits {
@@ -137,6 +134,9 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	AMREX_GPU_DEVICE static auto ComputePressure(amrex::Array4<const amrex::Real> const &cons, int i, int j, int k,
 						     std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc = nullptr) -> amrex::Real;
 
+	static void ComputeGasPressure(amrex::MultiFab &cc_mf_out, int out_comp, amrex::MultiFab const &cc_mf_cVars,
+				       amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &fc_mf_cVars);
+
 	AMREX_GPU_DEVICE static auto ComputeInternalEnergy(amrex::Array4<const amrex::Real> const &cons, int i, int j, int k,
 							   std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc = nullptr)
 	    -> amrex::Real;
@@ -182,8 +182,8 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	AMREX_GPU_DEVICE static auto GetGradFixedPotential(amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> posvec) -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>;
 
 	template <typename DensityFloorFunc>
-	static void EnforceLimits(amrex::Real densityFloor, amrex::Real dustDensityFloor, amrex::Real tempFloor, amrex::MultiFab &state_mf,
-				  std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
+	static void EnforceLimits(amrex::Real densityFloor, amrex::Real dustDensityFloor, amrex::Real tempFloor, amrex::Real massScalarFloor,
+				  amrex::MultiFab &state_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
 				  DensityFloorFunc const &density_floor_func);
 
 	static void AddInternalEnergyPdV(amrex::MultiFab &rhs_mf, amrex::MultiFab const &consVar_mf,
@@ -689,6 +689,26 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::ComputePressure
 }
 
 template <typename problem_t>
+void HydroSystem<problem_t>::ComputeGasPressure(amrex::MultiFab &cc_mf_out, int out_comp, amrex::MultiFab const &cc_mf_cVars,
+						amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &fc_mf_cVars)
+{
+	for (amrex::MFIter mfi(cc_mf_out); mfi.isValid(); ++mfi) {
+		const amrex::Box box_cc = mfi.growntilebox(cc_mf_out.nGrowVect());
+		const auto &cc_a4_out = cc_mf_out.array(mfi);
+		const auto &cc_a4_cVars = cc_mf_cVars.const_array(mfi);
+		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> fc_a4_cVars{};
+		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+			for (int wcomp = 0; wcomp < AMREX_SPACEDIM; ++wcomp) {
+				fc_a4_cVars[wcomp] = fc_mf_cVars[wcomp].const_array(mfi);
+			}
+		}
+		amrex::ParallelFor(box_cc, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+			cc_a4_out(i, j, k, out_comp) = ComputePressure(cc_a4_cVars, i, j, k, &fc_a4_cVars);
+		});
+	}
+}
+
+template <typename problem_t>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto
 HydroSystem<problem_t>::ComputeInternalEnergy(amrex::Array4<const amrex::Real> const &cons, int i, int j, int k,
 					      std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc) -> amrex::Real
@@ -1120,8 +1140,9 @@ void HydroSystem<problem_t>::FlattenShocks(amrex::MultiFab const &q_mf, amrex::M
 template <typename problem_t>
 template <typename DensityFloorFunc>
 void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex::Real const dustDensityFloor, amrex::Real const tempFloor,
-					   amrex::MultiFab &state_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf,
-					   amrex::Geometry const &geom, DensityFloorFunc const &density_floor_func)
+					   amrex::Real const massScalarFloor, amrex::MultiFab &state_mf,
+					   std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
+					   DensityFloorFunc const &density_floor_func)
 {
 	auto state = state_mf.arrays();
 	auto const &state_fc_x0 = state_fc_mf[0].const_arrays();
@@ -1161,10 +1182,10 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 
 				if (nscalars_ > 0) {
 					for (int n = 0; n < nscalars_; ++n) {
-						if (rho_new == 0.0) {
+						if (rho <= 0.0) {
 							state[bx](i, j, k, scalar0_index + n) = 0.0;
 						} else {
-							state[bx](i, j, k, scalar0_index + n) *= rho / rho_new;
+							state[bx](i, j, k, scalar0_index + n) *= rho_new / rho;
 						}
 					}
 				}
@@ -1176,7 +1197,7 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 			amrex::Real sp_sum = 0.0;
 			for (int idx = 0; idx < nmscalars_; ++idx) {
 				if (state[bx](i, j, k, scalar0_index + idx) < 0.0) {
-					state[bx](i, j, k, scalar0_index + idx) = network_rp::small_x * rho_new;
+					state[bx](i, j, k, scalar0_index + idx) = massScalarFloor * rho_new;
 				}
 				// get sum to renormalize
 				sp_sum += state[bx](i, j, k, scalar0_index + idx);
