@@ -50,7 +50,7 @@ AMREX_GPU_HOST_DEVICE auto Near(Real a, Real b, Real tolerance = 2.e-10) -> bool
 struct SelectedPairCrossSection {
 	int i;
 	int j;
-	AMREX_GPU_HOST_DEVICE [[nodiscard]] auto Evaluate(gsd::CollisionPair const &pair, gsd::BinMoments const &a, gsd::BinMoments const &b, Real speed,
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto Evaluate(gsd::CollisionPair const &pair, gsd::BinMoments const &a, gsd::BinMoments const &b, Real speed,
 							  gsd::CollisionEnvironment const &environment) const -> Real
 	{
 		return pair.i_ == i && pair.j_ == j ? gsd::MomentAveragedCrossSection::Evaluate(pair, a, b, speed, environment) : 0;
