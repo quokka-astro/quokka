@@ -2519,7 +2519,7 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(in
 
 template <typename problem_t> auto QuokkaSimulation<problem_t>::borisInertiaIsValid(int lev) -> bool
 {
-	return (borisParams_.mode != quokka::boris::Mode::none) && (borisInertia_.size() > static_cast<std::size_t>(lev)) && borisInertia_[lev].ok() &&
+	return (borisParams_.mode != quokka::boris::Mode::none) && (borisInertia_.size() > lev) && borisInertia_[lev].ok() &&
 	       (borisInertia_[lev].boxArray() == grids[lev]) && (borisInertia_[lev].DistributionMap() == dmap[lev]);
 }
 
@@ -2664,7 +2664,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 		amrex::MultiFab const *rhoA = nullptr;
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			if (borisParams_.mode != quokka::boris::Mode::none) {
-				if (borisInertia_.size() <= static_cast<std::size_t>(lev)) {
+				if (borisInertia_.size() <= lev) {
 					borisInertia_.resize(lev + 1);
 				}
 				borisInertia_[lev].define(ba_cc, dm, 1, nghost_cc_);

@@ -113,7 +113,7 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 	const double ca_sq_R = b_sq_R / sR.rho;
 	const double cu_sq_L = 0.5 * ((ca_sq_L + v_sq_L) + std::sqrt(std::max(0.0, SQUARE(ca_sq_L + v_sq_L) - 4.0 * v_sq_L * bx_sq / sL.rho)));
 	const double cu_sq_R = 0.5 * ((ca_sq_R + v_sq_R) + std::sqrt(std::max(0.0, SQUARE(ca_sq_R + v_sq_R) - 4.0 * v_sq_R * bx_sq / sR.rho)));
-	const double cu_max = std::sqrt(std::max(0.0, std::max(cu_sq_L, cu_sq_R)));
+	const double cu_max = std::sqrt(std::max({0.0, cu_sq_L, cu_sq_R}));
 	const double chi = std::min(1.0, cu_max / std::max(1e-14, cf_max));
 	const double phi = chi * (2.0 - chi);
 	const double ptot_star = (C_R * ptot_L - C_L * ptot_R + phi * C_L * C_R * (sR.u - sL.u)) / (C_R - C_L);

@@ -424,7 +424,7 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterTimestep()
 {
 	const bool have_rhoA = borisInertiaIsValid(0);
 	// gamma_A = 1 + rho_A / rho, with the rho_A of the step just taken
-	const Integrals I = computeIntegrals(state_new_cc_[0], state_new_fc_[0], have_rhoA ? &borisInertia_[0] : nullptr, geom[0], prob);
+	const Integrals I = computeIntegrals(state_new_cc_[0], state_new_fc_[0], have_rhoA ? borisInertia_.data() : nullptr, geom[0], prob);
 	stats.Pmin_run = std::min(stats.Pmin_run, I.Pmin);
 	if (have_rhoA && tNew_[0] < stopTime_ * (1.0 - 1.0e-12)) {
 		if (gammaA_full == nullptr) {
@@ -457,7 +457,7 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	const double t = tNew_[0];
 
 	// drift of the total energy and of the mass (initSumCons: sums over level 0 at the start, times the cell volume)
-	const Integrals I_end = computeIntegrals(state_new_cc_[0], state_new_fc_[0], borisInertiaIsValid(0) ? &borisInertia_[0] : nullptr, geom[0], prob);
+	const Integrals I_end = computeIntegrals(state_new_cc_[0], state_new_fc_[0], borisInertiaIsValid(0) ? borisInertia_.data() : nullptr, geom[0], prob);
 	const double vol = dx[0] * dx[1] * dx[2];
 	const double energy_drift = I_end.E / initSumCons[HydroSystem<MHDBoris>::energy_index] - 1.0;
 	const double mass_drift = state_new_cc_[0].sum(HydroSystem<MHDBoris>::density_index) * vol / initSumCons[HydroSystem<MHDBoris>::density_index] - 1.0;
@@ -470,7 +470,7 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	amrex::MultiFab out(grids[0], dmap[0], ncomp, 0);
 	amrex::MultiFab bfield(grids[0], dmap[0], 3, 0);
 	amrex::average_face_to_cellcenter(bfield, 0,
-					  amrex::Array<const amrex::MultiFab *, 3>{&state_new_fc_[0][0], &state_new_fc_[0][1], &state_new_fc_[0][2]});
+					  amrex::Array<const amrex::MultiFab *, 3>{state_new_fc_[0].data(), &state_new_fc_[0][1], &state_new_fc_[0][2]});
 	const bool have_rhoA = borisInertiaIsValid(0);
 	auto const &cons = state_new_cc_[0].const_arrays();
 	auto const &bcc = bfield.const_arrays();
@@ -545,7 +545,10 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 			if (p.setup == Setup::wave || (p.setup == Setup::pulse && x < 0.5)) {
 				const State exact = stateAt(p, x, y, z, t, dx[0]);
 				const State background = stateAt(p, x, y, z, -1.0e300, dx[0]); // pert = 0 for the pulse
-				const double ref = (p.setup == Setup::wave) ? ((comp == 0) ? 1.0 : 0.0) : background[comp];
+				double ref = background[comp];
+				if (p.setup == Setup::wave) {
+					ref = (comp == 0) ? 1.0 : 0.0;
+				}
 				err += std::abs(q(i, j, k, comp) - exact[comp]);
 				norm += std::abs(exact[comp] - ref);
 				max_dev = std::max(max_dev, std::abs(q(i, j, k, comp) - ref));
