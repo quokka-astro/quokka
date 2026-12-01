@@ -1079,7 +1079,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::computeMaxSignal
 											stateNew_cc(i, j, k, RadSystem<problem_t>::x3GasMomentum_index),
 											stateNew_cc(i, j, k, RadSystem<problem_t>::gasEnergy_index), 0.0),
 					    RadSystem<problem_t>::ComputeMassScalars(stateNew_cc, i, j, k));
-					const amrex::Real tau_cell = rho * RadSystem<problem_t>::ComputeFluxMeanOpacity(rho, Tgas) * dx_min;
+					const amrex::Real tau_cell = rho * RadSystem<problem_t>::ComputeOpacityWeight(stateNew_cc, i, j, k) *
+								     RadSystem<problem_t>::ComputeFluxMeanOpacity(rho, Tgas) * dx_min;
 					const amrex::Real coupling = std::min(tau_cell, 1.0);
 					maxSignal(i, j, k) += coupling * std::sqrt(4.0 * std::max(Erad, 0.0) / (9.0 * rho));
 				});
@@ -1363,6 +1364,9 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceFLDAllLev
 	}
 	quokka::fld::RadiationMaterialOptions options = fldOptions_;
 	options.abort_on_failure = false; // a failed step is retried in substeps (below)
+	if (tempFloor_ > 0.0) {
+		options.temperature_floor = tempFloor_;
+	}
 	amrex::Real domain_length = std::numeric_limits<amrex::Real>::max();
 	for (int d = 0; d < AMREX_SPACEDIM; ++d) {
 		domain_length = std::min(domain_length, geom[0].ProbLength(d) / L0);
@@ -1556,8 +1560,13 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceFLDAllLev
 				}
 			});
 		}
+		FixupState(lev);
 	}
 	this->AverageDown();
+	for (int lev = 0; lev < nlevels; ++lev) {
+		CheckHydroStates(state_new_cc_[lev], state_new_fc_[lev]);
+		AMREX_ASSERT(!state_new_cc_[lev].contains_nan(0, state_new_cc_[lev].nComp()));
+	}
 }
 #endif // AMREX_SPACEDIM == 3
 
