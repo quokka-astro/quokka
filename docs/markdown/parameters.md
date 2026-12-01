@@ -93,6 +93,10 @@ These parameters are read in the `QuokkaSimulation<problem_t>::readParmParse()` 
 | mhd.plm_limiter              | String        | `"sweby"`                 | Selects the slope limiter for PLM reconstruction in EMF calculations. Options: `minmod`, `sweby`, or `mc`. Only used when `mhd.emf_reconstruction_order = 2`.                                                     |
 | mhd.project_initial_b_field  | Boolean (0/1) | `0` (Disabled)            | If set to 1, projects the initial magnetic field to be divergence-free.                                                                                                                                           |
 | mhd.update_initial_b_energy  | Boolean (0/1) | `1` (Enabled)             | If set to 1, updates the initial magnetic energy after projection.                                                                                                                                                |
+| mhd.boris_correction | String | `"none"` | Boris correction of MHD: `none`, `global`, `adaptive` or `rempel` (see [Magnetohydrodynamics Module](mhd_module.md)). |
+| mhd.boris_speed | Float | none (required with a correction) | The reduced speed of light \\(c_{B,0}\\) in code units. |
+| mhd.boris_flow_factor | Float | `0` | \\(k_u\\): the floor speed is \\(\max(c_{B,0}, k_u \lvert\mathbf{u}\rvert)\\). |
+| mhd.boris_safety | Float | `1` | \\(\beta\\) in (0, 1]: the fraction of the Courant budget an adaptive cell may use. |
 
 ## Optically-thin radiative cooling
 
