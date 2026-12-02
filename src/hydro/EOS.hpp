@@ -491,13 +491,11 @@ template <typename problem_t> struct EOSMultigamma : EOSBase {
 		return SoundSpeedOf(FromRhoP(rho, Pressure, NumberDensities(massScalars)));
 	}
 
+	/// the isothermal sound speed of the mixture, sqrt(P / rho) = sqrt(k_B T / mu), as EOSIdeal gives for gamma != 1
 	[[nodiscard]] AMREX_FORCE_INLINE AMREX_GPU_HOST_DEVICE static auto ComputeIsothermalSoundSpeed(amrex::Real rho, amrex::Real Pressure) -> amrex::Real
 	{
-		static_assert(gamma_ == 1.0, "ComputeIsothermalSoundSpeed does not support general EOS");
-		static_assert(EOS_Traits<problem_t>::cs_isothermal > 0.0, "EOS_Traits<problem_t>::cs_isothermal must be set when gamma=1.");
-		amrex::ignore_unused(rho);
-		amrex::ignore_unused(Pressure);
-		return EOS_Traits<problem_t>::cs_isothermal;
+		static_assert(gamma_ != 1.0, "EOSMultigamma does not support isothermal (gamma=1) problems.");
+		return std::sqrt(Pressure / rho);
 	}
 
 	[[nodiscard]] AMREX_FORCE_INLINE AMREX_GPU_HOST_DEVICE static auto
