@@ -158,8 +158,11 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE RMCellData rm_cell_data(Array4<Real con
 
 // g(T) = C (T - T^n)/dt - sigma_P (E - T^4) + 2 sigma_P work - S_T, and
 // dg/dT in `slope`.  sigma_P and T^4 are flat below the rm_positive floor.
+// `scale` is the sum of the magnitudes of g's terms: |g| below a few ulps of
+// it is roundoff, and no Newton step from there is meaningful.
 template <class P>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real rm_material_residual(P const &p, Real inverse_dt, RMCellData const &c, Real temperature, Real &slope) noexcept
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto rm_material_residual(P const &p, Real inverse_dt, RMCellData const &c, Real temperature, Real &slope,
+								   Real &scale) noexcept -> Real
 {
 	Real const tp = rm_positive(p, temperature);
 	Real dsigma;
@@ -168,7 +171,17 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE Real rm_material_residual(P const &p, R
 	Real const dt4 = temperature > p.temperature_floor ? Real(4) * tp * tp * tp : Real(0);
 	Real const heat = c.heat_capacity * inverse_dt;
 	slope = heat - dsigma * (c.energy - t4) + sigma * dt4 + Real(2) * dsigma * c.work;
+	scale = std::abs(heat * temperature) + std::abs(heat * c.old_temperature) + std::abs(sigma * c.energy) + std::abs(sigma * t4) +
+		std::abs(Real(2) * sigma * c.work) + std::abs(c.source);
 	return heat * (temperature - c.old_temperature) - sigma * (c.energy - t4) + Real(2) * sigma * c.work - c.source;
+}
+
+template <class P>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto rm_material_residual(P const &p, Real inverse_dt, RMCellData const &c, Real temperature, Real &slope) noexcept
+    -> Real
+{
+	Real unused;
+	return rm_material_residual(p, inverse_dt, c, temperature, slope, unused);
 }
 
 // dT/dE = -g_E/g_T at the root x, with g_E = -sigma_P(T).  C tau enters the
@@ -1012,13 +1025,23 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 						       if (x < lo || x > hi) {
 							       x = -g_lo < g_hi ? lo : hi;
 						       }
+						       // Safeguarded Newton: take the Newton step only if it lands inside the
+						       // bracket and is at most half the step before last; otherwise bisect, so
+						       // the bracket at least halves every other iteration.  (dsigma_P/dT is a
+						       // centred difference, which across a node of a tabulated opacity is not the
+						       // slope on either side; unguarded, Newton then oscillates inside the
+						       // bracket.)  Stop when g is at roundoff, or the bracket or the Newton step
+						       // is below the tolerance.
 						       int iterations = 0;
 						       bool converged = lo == hi;
+						       Real dx_old = hi - lo;
+						       Real dx = dx_old;
 						       while (!converged && iterations < maximum_iterations) {
 							       ++iterations;
 							       Real gp;
-							       Real const gx = evaluate(x, gp);
-							       if (gx == Real(0)) {
+							       Real scale;
+							       Real const gx = rm_material_residual(p, inverse_dt, cell, x, gp, scale);
+							       if (gx == Real(0) || std::abs(gx) <= Real(16) * std::numeric_limits<Real>::epsilon() * scale) {
 								       converged = true;
 								       break;
 							       }
@@ -1027,20 +1050,26 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 							       } else {
 								       hi = x;
 							       }
-							       if (gp > Real(0)) {
-								       Real const step = -gx / gp;
+							       if (hi - lo <= tolerance * hi) {
+								       x = Real(0.5) * (lo + hi);
+								       converged = true;
+								       break;
+							       }
+							       Real const step = gp > Real(0) ? -gx / gp : Real(0);
+							       bool const newton = gp > Real(0) && x + step > lo && x + step < hi &&
+										   std::abs(Real(2) * step) <= std::abs(dx_old);
+							       dx_old = dx;
+							       if (newton) {
+								       dx = step;
+								       x += step;
 								       if (std::abs(step) <= tolerance * x) {
-									       x += step;
 									       converged = true;
 									       break;
 								       }
-								       if (x + step > lo && x + step < hi) {
-									       x += step;
-									       continue;
-								       }
+							       } else {
+								       dx = Real(0.5) * (hi - lo);
+								       x = lo + dx;
 							       }
-							       x = Real(0.5) * (lo + hi);
-							       converged = hi - lo <= tolerance * hi;
 						       }
 						       out(c) = x;
 						       if (tau) {
