@@ -14,10 +14,10 @@ amr.v = 1  # verbosity in Amr
 # *****************************************************************
 # Resolution and refinement
 # *****************************************************************
-amr.n_cell = [32, 32, 128]
+amr.n_cell = [8, 8, 32]
 amr.max_level = 0  # number of levels = max_level + 1
 amr.max_grid_size = 128  # at least 128 for GPUs
-amr.blocking_factor = 32  # grid size must be divisible by this
+amr.blocking_factor = 8  # grid size must be divisible by this
 amr.n_error_buf = 0  # need 0 to enforce exact refinement boundaries
 amr.grid_eff = 0.0
 
@@ -26,8 +26,8 @@ do_reflux = 1
 do_subcycle = 0
 
 checkpointtime_interval = "4*Myr"
-stop_time = "64*Myr"
-max_timesteps = 100
+stop_time = "128*Myr"
+max_timesteps = 2
 init_shrink = 0.01
 suppress_output = 0
 regrid_interval = -1
@@ -102,9 +102,13 @@ derived_vars = [
 	"true_cold_scalar0_z_outflow_rate"
 ]
 
-plottime_interval = "10*Myr"
+# plotfiles: the hydro state variables and the (cooling-table) temperature only
+quokka.diagnostics = ["plt", "slice_x", "slice_z", "proj"]
 
-quokka.diagnostics = ["slice_x", "slice_z", "proj"]
+quokka.plt.type = "PlotFile"
+quokka.plt.file = "plt"
+quokka.plt.time_int = "10*Myr"
+quokka.plt.field_names = ["gasDensity", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "gasInternalEnergy", "gasEnergy", "temperature"]
 
 quokka.slice_x.type = "DiagFramePlane"
 quokka.slice_x.file = "slicex_plt"

@@ -25,4 +25,17 @@ if (AMReX_SPACEDIM EQUAL 3)
     endif()
 
     add_test(NAME MHDTallBoxSf COMMAND MHDTallBoxSf ../inputs/MHDTallBoxSf.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+
+    # TallBoxSf with FUV and LW radiation. It is meant to restart a hydro-only TallBoxSf checkpoint, so it has no test.
+    add_executable(TallBoxSfFuv TallBoxSfFuv.cpp ../../turbulence/TurbDataReader.cpp ${QuokkaObjSources})
+    if(AMReX_GPU_BACKEND MATCHES "CUDA")
+        setup_target_for_cuda_compilation(TallBoxSfFuv)
+    endif()
+
+    # The same, with the dust abundance (dust opacity and photoelectric heating) scaled to Z = 0.2 Z_sun.
+    add_executable(TallBoxSfFuvZ02 TallBoxSfFuv.cpp ../../turbulence/TurbDataReader.cpp ${QuokkaObjSources})
+    target_compile_definitions(TallBoxSfFuvZ02 PRIVATE TALLBOXSFFUV_ZDUST=0.2)
+    if(AMReX_GPU_BACKEND MATCHES "CUDA")
+        setup_target_for_cuda_compilation(TallBoxSfFuvZ02)
+    endif()
 endif()

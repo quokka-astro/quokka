@@ -375,6 +375,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	// fix-up states
 	void FixupState(int level) override;
+	void initRadiationOnRestart(amrex::MultiFab &state) override;
 	void ApplyHydroStateFixup(amrex::MultiFab &state_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc, int lev);
 
 	// implement FillPatch function
@@ -865,6 +866,23 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
 			    sfh_to_pe_heating_table_filename_.empty(),
 			    "use_sfh_based_pe_heating is set to false but sfh_to_pe_heating_table is specified. This indicates a misconfiguration.");
+		}
+
+		// When the dust-absorption bands deposit photoelectric heating themselves
+		// (RadSystem_Traits::pe_heating_efficiency), that heating must not also be supplied by another
+		// route. A Grackle table that already includes photoelectric heating would double-count it, and
+		// use_sfh_based_pe_heating answers the same question a different way -- it infers G_0 from a
+		// global star formation rate, whereas the bands use the attenuated field the solver transports.
+		if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
+			if constexpr (RadSystem<problem_t>::enable_dust_pe_heating_) {
+				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!cooling_table_include_pe,
+								 "RadSystem_Traits::pe_heating_efficiency is non-zero, so the dust-absorption bands "
+								 "deposit photoelectric heating. Please use a Grackle cooling table that does NOT "
+								 "include photoelectric heating.");
+				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!use_sfh_based_pe_heating_,
+								 "RadSystem_Traits::pe_heating_efficiency and use_sfh_based_pe_heating are two ways "
+								 "to compute the same photoelectric heating. Please enable only one of them.");
+			}
 		}
 	}
 
@@ -2200,6 +2218,23 @@ void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc
 	if (useDualEnergy_ == 1) {
 		// sync internal energy after floors have enforced positive density and temperature
 		HydroSystem<problem_t>::SyncDualEnergy(state_cc, state_fc);
+	}
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::initRadiationOnRestart(amrex::MultiFab &state)
+{
+	if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
+		// the radiation solver divides by the radiation energy, so it cannot be zero
+		constexpr double Erad_floor = RadSystem<problem_t>::Erad_floor_;
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Erad_floor > 0.0,
+						 "Restarting a hydro-only checkpoint with radiation requires RadSystem_Traits::Erad_floor > 0.");
+		constexpr int radFirstIndex = Physics_Indices<problem_t>::radFirstIndex;
+		state.setVal(0.0, radFirstIndex, Physics_NumVars::numRadVarsPerGroup * Physics_Traits<problem_t>::nGroups, 0);
+		for (int g = 0; g < Physics_Traits<problem_t>::nGroups; ++g) {
+			state.setVal(Erad_floor, RadSystem<problem_t>::radEnergy_index + Physics_NumVars::numRadVarsPerGroup * g, 1, 0);
+		}
+	} else {
+		amrex::ignore_unused(state);
 	}
 }
 
