@@ -40,7 +40,7 @@ conduction.enabled = 1
 # in testWindCloud.cpp; for anisotropic conduction along B, use WindCloudAniso.toml instead)
 conduction.conductivity_prefactor = 5.6e-8  # Spitzer prefactor, in erg/s/cm/K^3.5
 conduction.flux_limiter_phi = 1
-conduction.conduction_cfl = 0.3
+conduction.safety = 0.8  # dt = safety * dx^2 / (2 * 3 * D)
 
 # *****************************************************************
 # Problem parameters (read in problem_main())

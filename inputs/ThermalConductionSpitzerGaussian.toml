@@ -28,7 +28,7 @@ cfl = 0.3
 conduction.enabled = 1
 conduction.flux_limiter_phi = 1
 conduction.saturation_factor = 1.2e20
-conduction.conduction_cfl = 0.1
+conduction.safety = 0.2  # dt = safety * dx^2 / (2 * DIM * D)
 suppress_output = 0
 
 density_floor = 1e-31  # g cm^-3

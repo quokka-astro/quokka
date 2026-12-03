@@ -74,16 +74,6 @@ template <typename problem_t> class IsoConduction
 		}
 	}
 
-	/// \brief Defines \p heat_flux (1 component, no ghost faces) on the faces of \p state's BoxArray and zeroes it.
-	static void DefineHeatFlux(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux)
-	{
-		for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
-			amrex::BoxArray const ba_face = amrex::convert(state.boxArray(), amrex::IntVect::TheDimensionVector(idim));
-			heat_flux[idim].define(ba_face, state.DistributionMap(), 1, 0);
-			heat_flux[idim].setVal(0.0);
-		}
-	}
-
 	/// \brief Forward-Euler conduction update of \p state over \p dt. On return, \p heat_flux holds the face fluxes
 	///        used for the update (zero if conduction is inactive or \p dt <= 0).
 	static void ComputeExplicit(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc, amrex::Geometry const &geom,
@@ -97,12 +87,34 @@ template <typename problem_t> class IsoConduction
 		ApplyConductionUpdate<problem_t>(state, state_fc, heat_flux, geom.CellSizeArray(), dt);
 	}
 
+	/// \brief As ComputeHeatFlux, and also returns the explicit (forward-Euler) conduction timestep
+	///        safety * dx_min^2 / (2 * AMREX_SPACEDIM * D) of \p state, with D evaluated from the same flux-limited
+	///        conductivity kappa / (1 + |q_classical| / q_sat) that the flux applies on each face (see ComputeConductionTimestep).
+	static auto ComputeHeatFluxAndTimestep(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc,
+					       amrex::Geometry const &geom, IsoConductionParams const &params, amrex::Real safety,
+					       std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux) -> amrex::ValLocPair<amrex::Real, amrex::IntVect>
+	{
+		std::array<amrex::MultiFab, AMREX_SPACEDIM> kappa_face;
+		ComputeHeatFlux(state, state_fc, geom, params, heat_flux, &kappa_face);
+		if (!IsActive(params)) {
+			return {.value = std::numeric_limits<amrex::Real>::max(), .index = amrex::IntVect{AMREX_D_DECL(-1, -1, -1)}};
+		}
+		return ComputeConductionTimestep<problem_t>(state, state_fc, kappa_face, geom.CellSizeArray(), params.min_temperature, safety);
+	}
+
 	/// \brief Computes the flux-limited, saturated conductive heat flux q on every face of \p state's valid boxes.
 	///        Does not modify \p state; its ghost cells must already be filled. \p heat_flux is (re)defined here.
+	///        If \p kappa_eff_face is non-null, it is (re)defined and filled with the effective conductivity
+	///        kappa / (1 + |q_classical| / q_sat) that the flux applies on each face (for ComputeConductionTimestep).
 	static void ComputeHeatFlux(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc, amrex::Geometry const &geom,
-				    IsoConductionParams const &params, std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux)
+				    IsoConductionParams const &params, std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux,
+				    std::array<amrex::MultiFab, AMREX_SPACEDIM> *kappa_eff_face = nullptr)
 	{
+		const bool store_kappa = (kappa_eff_face != nullptr);
 		DefineHeatFlux(state, heat_flux);
+		if (store_kappa) {
+			DefineHeatFlux(state, *kappa_eff_face);
+		}
 		if (!IsActive(params)) {
 			amrex::ignore_unused(state_fc, geom);
 			return;
@@ -152,20 +164,18 @@ template <typename problem_t> class IsoConduction
 			for (int n = 0; n < nmscalars_; ++n) {
 				massArray_face[n] *= invSum * rho_face;
 			}
-			quokka::optional<amrex::GpuArray<amrex::Real, nmscalars_>> massScalars = massArray_face;
-			const amrex::Real Eint_face = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_face, T_face, massScalars);
-			const amrex::Real Pgas_face = ::quokka::EOS<problem_t>::ComputePressure(rho_face, Eint_face, massScalars);
-			const amrex::Real cs_face = ::quokka::EOS<problem_t>::ComputeSoundSpeed(rho_face, Pgas_face, massScalars);
+			quokka::optional<amrex::GpuArray<amrex::Real, nmscalars_>> const massScalars = massArray_face;
 
 			// kappa from the conductivity model; see conductivity.hpp
 			kappa_face = EvaluateConductivity<problem_t>(rho_face, T_face, conductivity_params)[0];
-			qsat_face = amrex::max(saturation_factor * flux_limiter_phi * rho_face * cs_face * cs_face * cs_face, small);
+			qsat_face = ComputeSaturationFlux<problem_t>(rho_face, T_face, massScalars, saturation_factor, flux_limiter_phi);
 		};
 
 		auto const &temp = primVar.const_arrays();
 		auto const &left_x = leftState[0].const_arrays();
 		auto const &right_x = rightState[0].const_arrays();
 		auto flux_x = heat_flux[0].arrays();
+		auto kappa_eff_x = store_kappa ? (*kappa_eff_face)[0].arrays() : amrex::MultiArray4<amrex::Real>{};
 		amrex::ParallelFor(heat_flux[0], [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 			const amrex::Real gradT = (temp[bx](i, j, k, 1) - temp[bx](i - 1, j, k, 1)) / dx[0];
 			amrex::Real kappa_face = 0.0;
@@ -179,14 +189,18 @@ template <typename problem_t> class IsoConduction
 			evaluateFace(left_x[bx](i, j, k, 0), left_x[bx](i, j, k, 1), right_x[bx](i, j, k, 0), right_x[bx](i, j, k, 1), massFrac_L, massFrac_R,
 				     kappa_face, q_sat_face);
 			const amrex::Real q_classical = -kappa_face * gradT;
-			const amrex::Real limiter = 1.0 + std::abs(q_classical) / amrex::max(q_sat_face, small);
+			const amrex::Real limiter = SaturationLimiter(q_classical, q_sat_face);
 			flux_x[bx](i, j, k) = q_classical / limiter;
+			if (store_kappa) {
+				kappa_eff_x[bx](i, j, k) = kappa_face / limiter;
+			}
 		});
 
 #if AMREX_SPACEDIM >= 2
 		auto const &left_y = leftState[1].const_arrays();
 		auto const &right_y = rightState[1].const_arrays();
 		auto flux_y = heat_flux[1].arrays();
+		auto kappa_eff_y = store_kappa ? (*kappa_eff_face)[1].arrays() : amrex::MultiArray4<amrex::Real>{};
 		amrex::ParallelFor(heat_flux[1], [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 			const amrex::Real gradT = (temp[bx](i, j, k, 1) - temp[bx](i, j - 1, k, 1)) / dx[1];
 			amrex::Real kappa_face = 0.0;
@@ -200,8 +214,11 @@ template <typename problem_t> class IsoConduction
 			evaluateFace(left_y[bx](i, j, k, 0), left_y[bx](i, j, k, 1), right_y[bx](i, j, k, 0), right_y[bx](i, j, k, 1), massFrac_L, massFrac_R,
 				     kappa_face, q_sat_face);
 			const amrex::Real q_classical = -kappa_face * gradT;
-			const amrex::Real limiter = 1.0 + std::abs(q_classical) / amrex::max(q_sat_face, small);
+			const amrex::Real limiter = SaturationLimiter(q_classical, q_sat_face);
 			flux_y[bx](i, j, k) = q_classical / limiter;
+			if (store_kappa) {
+				kappa_eff_y[bx](i, j, k) = kappa_face / limiter;
+			}
 		});
 #endif
 
@@ -209,6 +226,7 @@ template <typename problem_t> class IsoConduction
 		auto const &left_z = leftState[2].const_arrays();
 		auto const &right_z = rightState[2].const_arrays();
 		auto flux_z = heat_flux[2].arrays();
+		auto kappa_eff_z = store_kappa ? (*kappa_eff_face)[2].arrays() : amrex::MultiArray4<amrex::Real>{};
 		amrex::ParallelFor(heat_flux[2], [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 			const amrex::Real gradT = (temp[bx](i, j, k, 1) - temp[bx](i, j, k - 1, 1)) / dx[2];
 			amrex::Real kappa_face = 0.0;
@@ -222,8 +240,11 @@ template <typename problem_t> class IsoConduction
 			evaluateFace(left_z[bx](i, j, k, 0), left_z[bx](i, j, k, 1), right_z[bx](i, j, k, 0), right_z[bx](i, j, k, 1), massFrac_L, massFrac_R,
 				     kappa_face, q_sat_face);
 			const amrex::Real q_classical = -kappa_face * gradT;
-			const amrex::Real limiter = 1.0 + std::abs(q_classical) / amrex::max(q_sat_face, small);
+			const amrex::Real limiter = SaturationLimiter(q_classical, q_sat_face);
 			flux_z[bx](i, j, k) = q_classical / limiter;
+			if (store_kappa) {
+				kappa_eff_z[bx](i, j, k) = kappa_face / limiter;
+			}
 		});
 #endif
 	}

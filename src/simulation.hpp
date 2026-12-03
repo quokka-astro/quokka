@@ -229,7 +229,9 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// Conduction parameters
 	// conductivity prefactors for ConductionModel::constant/spitzer; model and geometry are set by Physics_Traits
 	quokka::conduction::ConductivityParams conductivityParams_{};
-	amrex::Real conductionCFL = 0.2; // default; unused when conductionUseSTS_ == 1
+	// explicit conduction limit dt_expl = conductionSafety_ * dx_min^2 / (2 * AMREX_SPACEDIM * D_max), used both as the
+	// explicit timestep and, with RKL2, to set the stage count and (times conductionSTSParams_.rmax) the timestep cap
+	amrex::Real conductionSafety_ = 0.8;
 	int enableConduction_ = 0;	 // default
 	int conductionUseSTS_ = 0;	 // 1 == RKL2 super time stepping (isotropic conduction only)
 	quokka::conduction::STSParams conductionSTSParams_{};
@@ -299,6 +301,13 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	virtual void setCustomGhostCells() {}
 
 	virtual void computeMaxSignalLocal(int level) = 0;
+	/// \brief Explicit conduction timestep dt_expl on level \p lev, from the flux-limited conductivity of the current state,
+	///        and the cell that sets it. The default (no conduction) does not constrain the timestep.
+	virtual auto computeConductionTimestepAtLevel(int lev) -> amrex::ValLocPair<amrex::Real, amrex::IntVect>
+	{
+		amrex::ignore_unused(lev);
+		return {.value = std::numeric_limits<amrex::Real>::max(), .index = amrex::IntVect{AMREX_D_DECL(-1, -1, -1)}};
+	}
 	virtual void printCellProperties(int lev, amrex::IntVect const &index) = 0;
 	virtual void advanceSingleTimestepAtLevel(int lev, amrex::Real time, amrex::Real dt_lev, int ncycle) = 0;
 	virtual void preCalculateInitialConditions() = 0;
@@ -1315,24 +1324,17 @@ template <typename problem_t> auto AMRSimulation<problem_t>::computeTimestepAtLe
 								     .index = amrex::IntVect{AMREX_D_DECL(-1, -1, -1)}};
 	if constexpr (Physics_Traits<problem_t>::conduction_model != ConductionModel::none) {
 		if (enableConduction_ == 1) {
-			if (conductionUseSTS_ == 1) {
-				// RKL2 takes each Strang half-step (dt / 2) in as many stages as it needs, so conduction only caps dt
-				// such that a half-step needs at most conduction.sts_max_stages stages
-				conduction_dt = quokka::conduction::ComputeConductionTimestep<problem_t>(state_new_cc_[lev], state_new_fc_[lev], dx_min,
-													 conductivityParams_, tempFloor_,
-													 conductionSTSParams_.safety / (2.0 * AMREX_SPACEDIM));
-				if (conduction_dt.value < std::numeric_limits<amrex::Real>::max()) {
-					conduction_dt.value *= 2.0 * conductionSTSParams_.dt_cap_fraction *
-							       quokka::conduction::RKL2MaxTimestepRatio(conductionSTSParams_.max_stages);
-				}
-			} else {
-				conduction_dt = quokka::conduction::ComputeConductionTimestep<problem_t>(state_new_cc_[lev], state_new_fc_[lev], dx_min,
-													 conductivityParams_, tempFloor_, conductionCFL);
+			// dt_expl from the flux-limited conductivity, i.e. the diffusivity the heat flux actually applies
+			conduction_dt = computeConductionTimestepAtLevel(lev);
+			if ((conductionUseSTS_ == 1) && (conduction_dt.value < std::numeric_limits<amrex::Real>::max())) {
+				// RKL2 is stable for any dt given enough stages; conduction only sets dt once a step would need more
+				// than rmax explicit conduction steps (as PLUTO's rmax_par)
+				conduction_dt.value *= conductionSTSParams_.rmax;
 			}
 
 			if (verbose) {
 				amrex::Print() << std::format("...[level {}] \testimated conduction timestep{}: {:e}\n", lev,
-							      (conductionUseSTS_ == 1) ? " (RKL2 stage cap)" : "", conduction_dt.value);
+							      (conductionUseSTS_ == 1) ? " (RKL2: rmax * dt_expl)" : "", conduction_dt.value);
 				amrex::Print() << std::format("...[level {}] \tconduction timestep limited at cell {}\n", lev,
 							      formatIntVect(conduction_dt.index));
 			}
@@ -1385,7 +1387,7 @@ template <typename problem_t> auto AMRSimulation<problem_t>::computeTimestepAtLe
 			amrex::Print() << std::format("...[level {}] timestep limited by PARTICLES\n", lev);
 		} else if (dt_min_ptr == &conduction_dt) {
 			amrex::Print() << std::format("...[level {}] timestep limited by CONDUCTION{}\n", lev,
-						      (conductionUseSTS_ == 1) ? " (RKL2 stage cap)" : "");
+						      (conductionUseSTS_ == 1) ? " (RKL2: rmax * dt_expl)" : "");
 		}
 	}
 

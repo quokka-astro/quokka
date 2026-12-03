@@ -42,7 +42,7 @@ conduction.enabled = 1
 conduction.kappaPar = 5.6e-8   # along the field
 conduction.kappaPerp = 0.0     # across the field (must be <= kappaPar)
 conduction.flux_limiter_phi = 1
-conduction.conduction_cfl = 0.3
+conduction.safety = 0.8  # dt = safety * dx^2 / (2 * 3 * D)
 
 # *****************************************************************
 # Problem parameters (read in problem_main())

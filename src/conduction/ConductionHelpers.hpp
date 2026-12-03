@@ -8,9 +8,12 @@
 ///        MHD, building the cell-centered (rho, T, mass scalars) primVar, and applying the heat flux
 ///        divergence to the internal and total energy.
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 
+#include "AMReX_Algorithm.H"
 #include "AMReX_Array4.H"
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_IntVect.H"
@@ -55,6 +58,44 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto GatherFaceFields(FaceStateArrays const 
 		amrex::ignore_unused(state_fc, bx);
 	}
 	return local_state_fc;
+}
+
+/// \brief Defines \p heat_flux (1 component, no ghost faces) on the faces of \p state's BoxArray and zeroes it.
+inline void DefineHeatFlux(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux)
+{
+	for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+		amrex::BoxArray const ba_face = amrex::convert(state.boxArray(), amrex::IntVect::TheDimensionVector(idim));
+		heat_flux[idim].define(ba_face, state.DistributionMap(), 1, 0);
+		heat_flux[idim].setVal(0.0);
+	}
+}
+
+/// \brief Saturation flux q_sat = saturation_factor * flux_limiter_phi * rho * cs^3 (Cowie & McKee 1977), with cs the
+///        sound speed from the EOS at (\p rho, \p T, \p massScalars). \p massScalars are partial densities. Bounded below
+///        by the smallest positive Real so that SaturationLimiter never divides by zero.
+template <typename problem_t>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto
+ComputeSaturationFlux(amrex::Real rho, amrex::Real T, quokka::optional<amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars>> const &massScalars,
+		      amrex::Real saturation_factor, amrex::Real flux_limiter_phi) -> amrex::Real
+{
+	const amrex::Real Eint = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho, T, massScalars);
+	const amrex::Real Pgas = ::quokka::EOS<problem_t>::ComputePressure(rho, Eint, massScalars);
+	const amrex::Real cs = ::quokka::EOS<problem_t>::ComputeSoundSpeed(rho, Pgas, massScalars);
+	return amrex::max(saturation_factor * flux_limiter_phi * rho * cs * cs * cs, std::numeric_limits<amrex::Real>::min());
+}
+
+/// \brief Saturation limiter 1 + |q_classical| / q_sat: the saturated flux is q_classical / limiter, and the effective
+///        conductivity it applies is kappa / limiter. The flux (SaturateFlux) and the timestep's effective conductivity
+///        both use this, so the timestep always matches the flux.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto SaturationLimiter(amrex::Real q_classical, amrex::Real q_sat) -> amrex::Real
+{
+	return 1.0 + std::abs(q_classical) / amrex::max(q_sat, std::numeric_limits<amrex::Real>::min());
+}
+
+/// \brief Saturated heat flux q_classical / (1 + |q_classical| / q_sat).
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto SaturateFlux(amrex::Real q_classical, amrex::Real q_sat) -> amrex::Real
+{
+	return q_classical / SaturationLimiter(q_classical, q_sat);
 }
 
 /// \brief How ComputeConductionPrimVar stores the mass scalars in primVar. IsoConduction reconstructs
@@ -185,16 +226,28 @@ void SetInternalEnergy(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX
 }
 
 /// \brief Returns the minimum over the valid cells of \p state (reduced across all MPI ranks) of the explicit
-///        conduction timestep cfl * dx_min^2 / D, with D = kappa_eff / (dEint/dT), and the cell where it occurs.
-///        With ConductionGeometry::anisotropic, kappa_eff = 2 (kappa_par + kappa_perp). Cells with D <= 0 do not
-///        limit the timestep.
+///        conduction timestep safety * dx_min^2 / (2 * AMREX_SPACEDIM * D), and the cell where it occurs.
+///        D = kappa_cell / (dEint/dT), where kappa_cell is the largest of \p kappa_face over the cell's 2 * AMREX_SPACEDIM
+///        faces. \p kappa_face must be the effective (flux-limited) conductivity the heat flux actually applies, as
+///        returned by IsoConduction/AnisoConduction::ComputeHeatFluxAndTimestep, so that the timestep matches the flux.
+///        Cells with D <= 0 do not limit the timestep.
 template <typename problem_t>
-auto ComputeConductionTimestep(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc, amrex::Real dx_min,
-			       ConductivityParams const &conductivity_params, amrex::Real t_min, amrex::Real cfl)
-    -> amrex::ValLocPair<amrex::Real, amrex::IntVect>
+auto ComputeConductionTimestep(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc,
+			       std::array<amrex::MultiFab, AMREX_SPACEDIM> const &kappa_face, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &dx,
+			       amrex::Real t_min, amrex::Real safety) -> amrex::ValLocPair<amrex::Real, amrex::IntVect>
 {
 	auto const &state_mf = state.const_arrays();
 	FaceStateArrays const state_fc_in = MakeFaceStateArrays(state_fc);
+	auto const &kappa_x = kappa_face[0].const_arrays();
+#if AMREX_SPACEDIM >= 2
+	auto const &kappa_y = kappa_face[1].const_arrays();
+#endif
+#if AMREX_SPACEDIM == 3
+	auto const &kappa_z = kappa_face[2].const_arrays();
+#endif
+	const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
+	// forward-Euler stability limit of the explicit diffusion update on a uniform grid with spacing dx_min
+	const amrex::Real dt_coeff = safety * dx_min * dx_min / (2.0 * AMREX_SPACEDIM);
 
 	// Use amrex::ParReduce to find the minimum dt and its location across all GPU threads
 	amrex::ValLocPair<amrex::Real, amrex::IntVect> conduction_dt =
@@ -208,21 +261,21 @@ auto ComputeConductionTimestep(amrex::MultiFab const &state, std::array<amrex::M
 				     auto const massScalars = RadSystem<problem_t>::ComputeMassScalars(cons, i, j, k);
 				     const amrex::Real T = amrex::max(t_min, quokka::EOS<problem_t>::ComputeTgasFromEint(rho, Eint, massScalars));
 
-				     // kappa from the conductivity model; see conductivity.hpp
-				     const auto kappa = EvaluateConductivity<problem_t>(rho, T, conductivity_params);
-				     amrex::Real kappa_eff = kappa[0];
-				     if constexpr (Physics_Traits<problem_t>::conduction_geometry == ConductionGeometry::anisotropic) {
-					     // bound the largest eigenvalue of the conductivity tensor by kappa_par + kappa_perp, keeping the
-					     // factor-of-2 safety margin previously used for the anisotropic scheme
-					     kappa_eff = 2.0 * (kappa[0] + kappa[1]);
-				     }
+				     // largest effective conductivity over this cell's faces
+				     amrex::Real kappa_cell = amrex::max(kappa_x[bx](i, j, k), kappa_x[bx](i + 1, j, k));
+#if AMREX_SPACEDIM >= 2
+				     kappa_cell = amrex::max(kappa_cell, kappa_y[bx](i, j, k), kappa_y[bx](i, j + 1, k));
+#endif
+#if AMREX_SPACEDIM == 3
+				     kappa_cell = amrex::max(kappa_cell, kappa_z[bx](i, j, k), kappa_z[bx](i, j, k + 1));
+#endif
 				     const amrex::Real heat_capacity = quokka::EOS<problem_t>::ComputeEintTempDerivative(rho, T, massScalars);
-				     const amrex::Real diffusion_coefficient = kappa_eff / heat_capacity;
+				     const amrex::Real diffusion_coefficient = kappa_cell / heat_capacity;
 
 				     // Avoid division by zero for unphysical states
 				     amrex::Real cell_dt = std::numeric_limits<amrex::Real>::max();
 				     if (diffusion_coefficient > 0.0) {
-					     cell_dt = cfl * (dx_min * dx_min) / diffusion_coefficient;
+					     cell_dt = dt_coeff / diffusion_coefficient;
 				     }
 
 				     return {.value = cell_dt, .index = amrex::IntVect{AMREX_D_DECL(i, j, k)}};

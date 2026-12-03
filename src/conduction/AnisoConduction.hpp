@@ -121,12 +121,6 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto NestedLimit(amrex::Real a, amrex::
 	return LimitUpperLowerFlux(LimitUpperLowerFlux(a, b, limiter_type), LimitUpperLowerFlux(c, d, limiter_type), limiter_type);
 }
 
-/// q/(1 + |q|/qsat) -- shared by ComputeAnisotropicFlux so the saturation formula lives in one place.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto SaturateFlux(amrex::Real q_classical, amrex::Real q_sat, amrex::Real small) -> amrex::Real
-{
-	return q_classical / (1.0 + std::abs(q_classical) / amrex::max(q_sat, small));
-}
-
 /// Unit IntVect shift along a single axis (0=x, 1=y, 2=z). Used to step from a face's own "lower"
 /// bounding corner to its immediate neighbor along exactly one transverse axis -- unlike
 /// UpperCorner<DIR>, which steps along every transverse axis of the face simultaneously.
@@ -198,13 +192,29 @@ void ComputeCornerCC(amrex::MultiFab &kappa_corner_mf, amrex::MultiFab &qsat_cor
 		     amrex::Real saturation_factor, amrex::Real flux_limiter_phi, int nghost);
 
 template <FluxDir DIR>
-void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab const &primVar, amrex::MultiFab const &bhat_corner,
+void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab *kappa_eff_fc, amrex::MultiFab const &primVar, amrex::MultiFab const &bhat_corner,
 			    amrex::MultiFab const &kappa_corner, amrex::MultiFab const &qsat_corner, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &dx,
 			    amrex::Real l2_alpha, AnisoFluxLimiterType limiter_type);
 
 template <typename problem_t> class AnisoConduction
 {
       public:
+	/// \brief Returns false when conduction has no effect for this problem: ConductionModel::none, an isothermal EOS,
+	///        or a built-in conductivity model with non-positive kappa_par and kappa_perp prefactors.
+	static auto IsActive(AnisoConductionParams const &params) -> bool
+	{
+		constexpr ConductionModel model = Physics_Traits<problem_t>::conduction_model;
+		if constexpr (model == ConductionModel::none || HydroSystem<problem_t>::is_eos_isothermal()) {
+			amrex::ignore_unused(params);
+			return false;
+		} else if constexpr (model == ConductionModel::constant || model == ConductionModel::spitzer) {
+			return (params.conductivity.kappa0_par > 0.0) || (params.conductivity.kappa0_perp > 0.0);
+		} else {
+			amrex::ignore_unused(params);
+			return true;
+		}
+	}
+
 	/// \brief Advance the gas energy by one explicit anisotropic conduction step of size dt.
 	/// \param state cell-centered conserved state (updated in place)
 	/// \param state_fc face-centered state (magnetic field), used for the field direction
@@ -215,28 +225,44 @@ template <typename problem_t> class AnisoConduction
 	static void ComputeExplicit(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc, amrex::Geometry const &geom,
 				    amrex::Real dt, AnisoConductionParams const &params, std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux)
 	{
-		for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
-			amrex::BoxArray const ba_face = amrex::convert(state.boxArray(), amrex::IntVect::TheDimensionVector(idim));
-			heat_flux[idim].define(ba_face, state.DistributionMap(), 1, 0);
-			heat_flux[idim].setVal(0.0);
-		}
-
-		constexpr ConductionModel model = Physics_Traits<problem_t>::conduction_model;
-		if constexpr (model == ConductionModel::none) {
-			amrex::ignore_unused(state, state_fc, geom, dt, params, heat_flux);
+		if ((dt <= 0.0) || !IsActive(params)) {
+			DefineHeatFlux(state, heat_flux);
 			return;
 		}
-		if (dt <= 0.0) {
-			return;
-		}
-		if constexpr (model == ConductionModel::constant || model == ConductionModel::spitzer) {
-			if ((params.conductivity.kappa0_par <= 0.0) && (params.conductivity.kappa0_perp <= 0.0)) {
-				return;
-			}
-		}
+		ComputeHeatFlux(state, state_fc, geom, params, heat_flux);
+		ApplyConductionUpdate<problem_t>(state, state_fc, heat_flux, geom.CellSizeArray(), dt);
+	}
 
-		if constexpr (HydroSystem<problem_t>::is_eos_isothermal()) {
-			amrex::ignore_unused(geom, params);
+	/// \brief Computes the anisotropic heat flux of \p state (as ComputeExplicit, without the update) and returns the explicit
+	///        conduction timestep safety * dx_min^2 / (2 * AMREX_SPACEDIM * D). D is evaluated on each face from
+	///        2 (kappa_par + kappa_perp) / (1 + |q_classical| / q_sat), i.e. the tensor's eigenvalue bound (with the factor-of-2
+	///        margin of the anisotropic scheme) reduced by the same saturation factor the flux applies.
+	static auto ComputeHeatFluxAndTimestep(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc,
+					       amrex::Geometry const &geom, AnisoConductionParams const &params, amrex::Real safety,
+					       std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux) -> amrex::ValLocPair<amrex::Real, amrex::IntVect>
+	{
+		std::array<amrex::MultiFab, AMREX_SPACEDIM> kappa_eff_face;
+		ComputeHeatFlux(state, state_fc, geom, params, heat_flux, &kappa_eff_face);
+		if (!IsActive(params)) {
+			return {.value = std::numeric_limits<amrex::Real>::max(), .index = amrex::IntVect{AMREX_D_DECL(-1, -1, -1)}};
+		}
+		return ComputeConductionTimestep<problem_t>(state, state_fc, kappa_eff_face, geom.CellSizeArray(), params.min_temperature, safety);
+	}
+
+	/// \brief Computes the anisotropic heat flux of \p state on every face of its valid boxes, without applying it.
+	///        Does not modify \p state; its ghost cells must already be filled. \p heat_flux is (re)defined here (zero if
+	///        conduction is inactive). If \p kappa_eff_face is non-null, it is (re)defined and filled with the effective
+	///        conductivity 2 (kappa_par + kappa_perp) / (1 + |q_classical| / q_sat) on each face (for ComputeConductionTimestep).
+	static void ComputeHeatFlux(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc, amrex::Geometry const &geom,
+				    AnisoConductionParams const &params, std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux,
+				    std::array<amrex::MultiFab, AMREX_SPACEDIM> *kappa_eff_face = nullptr)
+	{
+		DefineHeatFlux(state, heat_flux);
+		if (kappa_eff_face != nullptr) {
+			DefineHeatFlux(state, *kappa_eff_face);
+		}
+		if (!IsActive(params)) {
+			amrex::ignore_unused(state_fc, geom);
 			return;
 		}
 
@@ -268,14 +294,14 @@ template <typename problem_t> class AnisoConduction
 		// term limited via L2 and one transverse (q_xy/q_xz-type) term per transverse direction
 		// limited via NestedLimit, then saturates the sum (Sharma & Hammett 2007) -- see the file
 		// doc-comment and ComputeDiagTerm/ComputeCrossTerm for details.
-		AMREX_D_TERM(ComputeAnisotropicFlux<FluxDir::X1>(heat_flux[0], primVar, bhat_corner, kappa_corner, qsat_corner, dx, params.l2_alpha,
+		// per-direction effective-kappa output, or null when not requested
+		auto const kappa_out = [&](int idim) -> amrex::MultiFab * { return (kappa_eff_face != nullptr) ? &(*kappa_eff_face)[idim] : nullptr; };
+		AMREX_D_TERM(ComputeAnisotropicFlux<FluxDir::X1>(heat_flux[0], kappa_out(0), primVar, bhat_corner, kappa_corner, qsat_corner, dx, params.l2_alpha,
 								 params.flux_limiter_type);
-			     , ComputeAnisotropicFlux<FluxDir::X2>(heat_flux[1], primVar, bhat_corner, kappa_corner, qsat_corner, dx, params.l2_alpha,
+			     , ComputeAnisotropicFlux<FluxDir::X2>(heat_flux[1], kappa_out(1), primVar, bhat_corner, kappa_corner, qsat_corner, dx, params.l2_alpha,
 								   params.flux_limiter_type);
-			     , ComputeAnisotropicFlux<FluxDir::X3>(heat_flux[2], primVar, bhat_corner, kappa_corner, qsat_corner, dx, params.l2_alpha,
+			     , ComputeAnisotropicFlux<FluxDir::X3>(heat_flux[2], kappa_out(2), primVar, bhat_corner, kappa_corner, qsat_corner, dx, params.l2_alpha,
 								   params.flux_limiter_type);)
-
-		ApplyConductionUpdate<problem_t>(state, state_fc, heat_flux, dx, dt);
 	}
 };
 
@@ -331,7 +357,6 @@ void ComputeCornerCC(amrex::MultiFab &kappa_corner_mf, amrex::MultiFab &qsat_cor
 {
 	constexpr int nmscalars_ = Physics_Traits<problem_t>::numMassScalars;
 	constexpr int T_comp = 1;
-	const amrex::Real small = std::numeric_limits<amrex::Real>::min();
 
 	auto const &primVar_in = primVar.const_arrays();
 	const ConductivityParams conductivity_params = conductivity;
@@ -371,11 +396,7 @@ void ComputeCornerCC(amrex::MultiFab &kappa_corner_mf, amrex::MultiFab &qsat_cor
 		}
 		quokka::optional<amrex::GpuArray<amrex::Real, nmscalars_>> const massScalars = massArray_corner;
 
-		const amrex::Real Eint_corner = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_corner, T_corner, massScalars);
-		const amrex::Real Pgas_corner = ::quokka::EOS<problem_t>::ComputePressure(rho_corner, Eint_corner, massScalars);
-		const amrex::Real cs_corner = ::quokka::EOS<problem_t>::ComputeSoundSpeed(rho_corner, Pgas_corner, massScalars);
-
-		qsat_out[bx](i, j, k) = amrex::max(saturation_factor * flux_limiter_phi * rho_corner * cs_corner * cs_corner * cs_corner, small);
+		qsat_out[bx](i, j, k) = ComputeSaturationFlux<problem_t>(rho_corner, T_corner, massScalars, saturation_factor, flux_limiter_phi);
 	});
 }
 
@@ -388,14 +409,15 @@ void ComputeCornerCC(amrex::MultiFab &kappa_corner_mf, amrex::MultiFab &qsat_cor
 /// averaged, so every term ultimately draws from all 4 corners bounding the face. qsat is likewise the
 /// plain average of all corners bounding the face. See the file doc-comment for the overall scheme and
 /// ComputeDiagTerm/ComputeCrossTerm's doc-comments for the per-term derivations.
+/// If \p kappa_eff_fc is non-null, also stores the face's effective conductivity 2 (kappa_par + kappa_perp) / (1 + |q_classical| / qsat)
+/// in it (kappa_par + kappa_perp averaged over the same corners as kappa_perp), for the explicit timestep.
 template <FluxDir DIR>
-void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab const &primVar, amrex::MultiFab const &bhat_corner,
+void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab *kappa_eff_fc, amrex::MultiFab const &primVar, amrex::MultiFab const &bhat_corner,
 			    amrex::MultiFab const &kappa_corner, amrex::MultiFab const &qsat_corner, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &dx,
 			    amrex::Real l2_alpha, AnisoFluxLimiterType limiter_type)
 {
 	constexpr int normal_comp = static_cast<int>(DIR);
 	constexpr int T_comp = 1;
-	const amrex::Real small = std::numeric_limits<amrex::Real>::min();
 	const amrex::Real dx_n = dx[normal_comp];
 
 	auto const &T_in = primVar.const_arrays();
@@ -403,6 +425,8 @@ void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab const
 	auto const &kappa_in = kappa_corner.const_arrays();
 	auto const &qsat_in = qsat_corner.const_arrays();
 	auto flux_out = heat_flux_fc.arrays();
+	const bool store_kappa = (kappa_eff_fc != nullptr);
+	auto kappa_eff_out = store_kappa ? kappa_eff_fc->arrays() : amrex::MultiArray4<amrex::Real>{};
 
 	amrex::ParallelFor(heat_flux_fc, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 		amrex::IntVect const cm = FaceMinusOne<DIR>(i, j, k);
@@ -416,6 +440,7 @@ void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab const
 		const amrex::Real q_classical =
 		    -DiagCoeff(bhat_in[bx](i, j, k, normal_comp), kappa_in[bx](i, j, k, 0) - kappa_perp_face) * gradT_n - kappa_perp_face * gradT_n;
 		const amrex::Real qsat_face = qsat_in[bx](i, j, k, 0);
+	const amrex::Real kappa_sum_face = kappa_in[bx](i, j, k, 0) + kappa_in[bx](i, j, k, 1);
 #else
 #if AMREX_SPACEDIM == 2
 		// The only transverse axis of an x-face is y, and of a y-face is x.
@@ -430,6 +455,8 @@ void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab const
 		const amrex::Real q_classical = q_xx + q_cross + q_perp;
 
 		const amrex::Real qsat_face = 0.5 * (qsat_in[bx](corner_lo, 0) + qsat_in[bx](corner_hi, 0));
+		const amrex::Real kappa_sum_face =
+		    0.5 * (kappa_in[bx](corner_lo, 0) + kappa_in[bx](corner_lo, 1) + kappa_in[bx](corner_hi, 0) + kappa_in[bx](corner_hi, 1));
 #else // AMREX_SPACEDIM == 3
 
 		// Cyclic transverse-axis convention: X1 -> (y,z), X2 -> (z,x), X3 -> (x,y).
@@ -459,10 +486,18 @@ void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab const
 
 		const amrex::Real qsat_face =
 		    0.25 * (qsat_in[bx](corner_lo, 0) + qsat_in[bx](corner_0, 0) + qsat_in[bx](corner_1, 0) + qsat_in[bx](corner_01, 0));
+		const amrex::Real kappa_sum_face = 0.25 * (kappa_in[bx](corner_lo, 0) + kappa_in[bx](corner_lo, 1) + kappa_in[bx](corner_0, 0) +
+							   kappa_in[bx](corner_0, 1) + kappa_in[bx](corner_1, 0) + kappa_in[bx](corner_1, 1) +
+							   kappa_in[bx](corner_01, 0) + kappa_in[bx](corner_01, 1));
 #endif
 #endif
 
-		flux_out[bx](i, j, k) = SaturateFlux(q_classical, qsat_face, small);
+		flux_out[bx](i, j, k) = SaturateFlux(q_classical, qsat_face);
+		if (store_kappa) {
+			// bound the tensor's largest eigenvalue by kappa_par + kappa_perp, with the scheme's factor-of-2 margin,
+			// and reduce it by the same saturation factor SaturateFlux applies
+			kappa_eff_out[bx](i, j, k) = 2.0 * kappa_sum_face / SaturationLimiter(q_classical, qsat_face);
+		}
 	});
 }
 

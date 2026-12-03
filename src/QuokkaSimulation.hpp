@@ -148,7 +148,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	using AMRSimulation<problem_t>::enableConduction_;
 	using AMRSimulation<problem_t>::conductivityParams_;
-	using AMRSimulation<problem_t>::conductionCFL;
+	using AMRSimulation<problem_t>::conductionSafety_;
 	using AMRSimulation<problem_t>::conductionUseSTS_;
 	using AMRSimulation<problem_t>::conductionSTSParams_;
 
@@ -336,6 +336,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void CheckHydroStates(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> &mf_fc,
 			      std::source_location const &location = std::source_location::current());
 	void computeMaxSignalLocal(int level) override;
+	auto computeConductionTimestepAtLevel(int lev) -> amrex::ValLocPair<amrex::Real, amrex::IntVect> override;
+	[[nodiscard]] auto makeIsoConductionParams() const -> quokka::conduction::IsoConductionParams;
+	[[nodiscard]] auto makeAnisoConductionParams() const -> quokka::conduction::AnisoConductionParams;
 	void printCellProperties(int lev, amrex::IntVect const &index) override;
 	void preCalculateInitialConditions() override;
 	void setInitialConditionsOnGrid(quokka::grid const &grid_elem) override;
@@ -753,20 +756,30 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::ParmParse const hpp("conduction");
 		hpp.query("enabled", enableConduction_);
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0 || enableConduction_ == 1, "conduction.enabled must be 0 or 1.");
-		hpp.query("conduction_cfl", conductionCFL);
+		hpp.query("safety", conductionSafety_);
 		hpp.query("flux_limiter_phi", conductionFluxLimiterPhi_);
 		hpp.query("saturation_factor", conductionSaturationFactor_);
 		hpp.query("use_sts", conductionUseSTS_);
+		hpp.query("sts_rmax", conductionSTSParams_.rmax);
 		hpp.query("sts_max_stages", conductionSTSParams_.max_stages);
-		hpp.query("sts_safety", conductionSTSParams_.safety);
-		hpp.query("sts_dt_cap_fraction", conductionSTSParams_.dt_cap_fraction);
+		hpp.query("sts_max_substeps", conductionSTSParams_.max_substeps);
+
+		// retired keys: conduction.safety now sets the explicit limit for both the explicit and the RKL2 paths, and
+		// conduction.sts_rmax sets the RKL2 timestep cap
+		for (char const *const retired_key : {"conduction_cfl", "sts_safety", "sts_dt_cap_fraction"}) {
+			if (hpp.contains(retired_key)) {
+				amrex::Print() << std::format("WARNING: conduction.{} is no longer used (ignored); conduction.safety = {} sets the explicit "
+							      "conduction timestep dt = safety * dx^2 / (2 * {} * D), and conduction.sts_rmax = {} caps the RKL2 "
+							      "timestep at rmax * dt.\n",
+							      retired_key, conductionSafety_, AMREX_SPACEDIM, conductionSTSParams_.rmax);
+			}
+		}
 
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductionUseSTS_ == 0 || conductionUseSTS_ == 1, "conduction.use_sts must be 0 or 1.");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductionSafety_ > 0.0 && conductionSafety_ <= 1.0, "conduction.safety must be in (0, 1].");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductionSTSParams_.rmax >= 1.0, "conduction.sts_rmax must be >= 1.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductionSTSParams_.max_stages >= 3, "conduction.sts_max_stages must be >= 3.");
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductionSTSParams_.safety > 0.0 && conductionSTSParams_.safety <= 1.0,
-						 "conduction.sts_safety must be in (0, 1].");
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductionSTSParams_.dt_cap_fraction > 0.0 && conductionSTSParams_.dt_cap_fraction <= 1.0,
-						 "conduction.sts_dt_cap_fraction must be in (0, 1].");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductionSTSParams_.max_substeps >= 1, "conduction.sts_max_substeps must be >= 1.");
 
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!hpp.contains("conduction_type"),
 						 "conduction.conduction_type has been removed; set Physics_Traits::conduction_model and "
@@ -992,6 +1005,67 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::computeNumberOfR
 	amrex::Real dtrad_tmp = radiationCflNumber_ * (dx_min / c_hat);
 	int const nsubSteps = std::ceil(dt_lev_hydro / dtrad_tmp);
 	return nsubSteps;
+}
+
+template <typename problem_t> auto QuokkaSimulation<problem_t>::makeIsoConductionParams() const -> quokka::conduction::IsoConductionParams
+{
+	// Match the hydro solver's own reconstruction ghost width (QuokkaSimulation::computeHydroFluxes)
+	// so the (rho, T) reconstruction used for the conduction flux has the same stencil robustness
+	// as the hydro reconstruction it mirrors.
+	const int conduction_nghost_Riemann =
+	    MinimumHydroRiemannGhost(Physics_Traits<problem_t>::is_mhd_enabled, emfComputingScheme_, emfAveragingScheme_, do_tracers != 0);
+	return {.conductivity = conductivityParams_,
+		.flux_limiter_phi = conductionFluxLimiterPhi_,
+		.saturation_factor = conductionSaturationFactor_,
+		.min_temperature = tempFloor_,
+		.reconstruction_order = reconstructionOrder_,
+		.plm_limiter = plmLimiter_,
+		.ng_reconstruct = conduction_nghost_Riemann + 1};
+}
+
+template <typename problem_t> auto QuokkaSimulation<problem_t>::makeAnisoConductionParams() const -> quokka::conduction::AnisoConductionParams
+{
+	return {.conductivity = conductivityParams_,
+		.flux_limiter_phi = conductionFluxLimiterPhi_,
+		.saturation_factor = conductionSaturationFactor_,
+		.min_temperature = tempFloor_,
+		.flux_limiter_type = anisoFluxLimiterType_};
+}
+
+template <typename problem_t>
+auto QuokkaSimulation<problem_t>::computeConductionTimestepAtLevel(int lev) -> amrex::ValLocPair<amrex::Real, amrex::IntVect>
+{
+	const BL_PROFILE("QuokkaSimulation::computeConductionTimestepAtLevel()");
+
+	// The flux-limited conductivity depends on face gradients, so evaluate it on a copy of the current state
+	// with filled ghost cells (state_new's own ghost cells are not kept current between steps). Use
+	// fillpatch_function: a FillPatcher created here would cache coarse data that the next coarse advance changes.
+	amrex::MultiFab state(grids[lev], dmap[lev], Physics_Indices<problem_t>::nvarTotal_cc, nghost_cc_);
+	amrex::Copy(state, state_new_cc_[lev], 0, 0, Physics_Indices<problem_t>::nvarTotal_cc, 0);
+	fillBoundaryConditions(state, state, lev, tNew_[lev], quokka::centering::cc, quokka::direction::na, PreInterpState, PostInterpState,
+			       FillPatchType::fillpatch_function);
+
+	std::array<amrex::MultiFab, AMREX_SPACEDIM> state_fc;
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+			state_fc[idim].define(state_new_fc_[lev][idim].boxArray(), dmap[lev], Physics_Indices<problem_t>::nvarPerDim_fc, nghost_fc_);
+			amrex::Copy(state_fc[idim], state_new_fc_[lev][idim], 0, 0, Physics_Indices<problem_t>::nvarPerDim_fc, 0);
+			fillBoundaryConditions(state_fc[idim], state_fc[idim], lev, tNew_[lev], quokka::centering::fc, static_cast<quokka::direction>(idim),
+					       AMRSimulation<problem_t>::InterpHookNone, AMRSimulation<problem_t>::InterpHookNone,
+					       FillPatchType::fillpatch_function);
+		}
+		AMRSimulation<problem_t>::applyMHDDiodeBC(state, state_fc, lev);
+	}
+	std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_filled = Physics_Traits<problem_t>::is_mhd_enabled ? state_fc : state_new_fc_[lev];
+
+	std::array<amrex::MultiFab, AMREX_SPACEDIM> heat_flux; // not used; the timestep comes from the same kernel as the flux
+	if constexpr (Physics_Traits<problem_t>::conduction_geometry == ConductionGeometry::anisotropic) {
+		return quokka::conduction::AnisoConduction<problem_t>::ComputeHeatFluxAndTimestep(state, state_fc_filled, geom[lev], makeAnisoConductionParams(),
+												  conductionSafety_, heat_flux);
+	} else {
+		return quokka::conduction::IsoConduction<problem_t>::ComputeHeatFluxAndTimestep(state, state_fc_filled, geom[lev], makeIsoConductionParams(),
+												conductionSafety_, heat_flux);
+	}
 }
 
 template <typename problem_t> void QuokkaSimulation<problem_t>::computeMaxSignalLocal(int const level)
@@ -1353,48 +1427,31 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 				AMRSimulation<problem_t>::applyMHDDiodeBC(state, state_fc, lev);
 			}
 			if constexpr (Physics_Traits<problem_t>::conduction_geometry == ConductionGeometry::anisotropic) {
-				const quokka::conduction::AnisoConductionParams aniso_params{.conductivity = conductivityParams_,
-											     .flux_limiter_phi = conductionFluxLimiterPhi_,
-											     .saturation_factor = conductionSaturationFactor_,
-											     .min_temperature = tempFloor_,
-											     .flux_limiter_type = anisoFluxLimiterType_};
-				quokka::conduction::AnisoConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, aniso_params, heat_flux);
+				quokka::conduction::AnisoConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, makeAnisoConductionParams(),
+												heat_flux);
 			} else {
-				// Match the hydro solver's own reconstruction ghost width (QuokkaSimulation::computeHydroFluxes)
-				// so the (rho, T) reconstruction used for the conduction flux has the same stencil robustness
-				// as the hydro reconstruction it mirrors.
-				const int conduction_nghost_Riemann = MinimumHydroRiemannGhost(Physics_Traits<problem_t>::is_mhd_enabled, emfComputingScheme_,
-											       emfAveragingScheme_, do_tracers != 0);
-				const int conduction_reconstructGhost = conduction_nghost_Riemann + 1;
-				const quokka::conduction::IsoConductionParams conduction_params{.conductivity = conductivityParams_,
-												.flux_limiter_phi = conductionFluxLimiterPhi_,
-												.saturation_factor = conductionSaturationFactor_,
-												.min_temperature = tempFloor_,
-												.reconstruction_order = reconstructionOrder_,
-												.plm_limiter = plmLimiter_,
-												.ng_reconstruct = conduction_reconstructGhost};
+				const quokka::conduction::IsoConductionParams conduction_params = makeIsoConductionParams();
 				if ((conductionUseSTS_ == 1) && (dt > 0.0) && quokka::conduction::IsoConduction<problem_t>::IsActive(conduction_params)) {
-					// forward-Euler stability limit dt <= dx^2 / (2 * AMREX_SPACEDIM * D), from the current state
-					auto const &dx = geom[lev].CellSizeArray();
-					const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
-					const amrex::Real dt_expl =
-					    quokka::conduction::ComputeConductionTimestep<problem_t>(state, state_fc, dx_min, conductivityParams_, tempFloor_,
-												     conductionSTSParams_.safety / (2.0 * AMREX_SPACEDIM))
-						.value;
-
 					auto const computeFlux = [&](amrex::MultiFab const &stage_state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &q) {
 						quokka::conduction::IsoConduction<problem_t>::ComputeHeatFlux(stage_state, state_fc, geom[lev],
 													      conduction_params, q);
+					};
+					// dt_expl from the current state, with the same flux-limited conductivity as the flux
+					auto const computeFluxAndTimestep = [&](amrex::MultiFab const &stage_state,
+										std::array<amrex::MultiFab, AMREX_SPACEDIM> &q) -> amrex::Real {
+						return quokka::conduction::IsoConduction<problem_t>::ComputeHeatFluxAndTimestep(
+							   stage_state, state_fc, geom[lev], conduction_params, conductionSafety_, q)
+						    .value;
 					};
 					auto const fillGhost = [&](amrex::MultiFab &stage_state) {
 						fillBoundaryConditions(stage_state, stage_state, lev, time, quokka::centering::cc, quokka::direction::na,
 								       PreInterpState, PostInterpState);
 					};
-					const int nstages = quokka::conduction::AdvanceRKL2<problem_t>(
-					    state, state_fc, geom[lev], dt, dt_expl, conductionSTSParams_.max_stages, computeFlux, fillGhost, heat_flux);
+					const quokka::conduction::RKL2Result rkl2 = quokka::conduction::AdvanceRKL2<problem_t>(
+					    state, state_fc, geom[lev], dt, conductionSTSParams_, computeFlux, computeFluxAndTimestep, fillGhost, heat_flux);
 					if (this->verbose) {
-						amrex::Print() << std::format("...[level {}] RKL2 conduction: {} stages, dt / dt_expl = {:e}\n", lev, nstages,
-									      dt / dt_expl);
+						amrex::Print() << std::format("...[level {}] RKL2 conduction: {} stages in {} sub-step(s), dt / dt_expl = {:e}\n",
+									      lev, rkl2.stages, rkl2.substeps, rkl2.dt_over_dt_expl);
 					}
 				} else {
 					quokka::conduction::IsoConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, conduction_params,

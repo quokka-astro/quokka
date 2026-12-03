@@ -84,18 +84,20 @@ See [Runtime parameters](parameters.md#thermal-conduction) for the full list of 
 
 ## Timestep
 
-The explicit conduction timestep is the minimum over all cells of
+The explicit conduction limit is the minimum over all cells of
 
 <script type="math/tex; mode=display">
-\Delta t = C\, \frac{\Delta x_{\min}^2}{D}, \qquad D = \frac{\kappa_{\rm eff}}{\partial e / \partial T}, \qquad
+\Delta t_{\rm expl} = C\, \frac{\Delta x_{\min}^2}{2 d\, D}, \qquad D = \frac{\max_{\rm faces} \kappa_{\rm eff}}{\partial e / \partial T}, \qquad
 \kappa_{\rm eff} =
 \begin{cases}
-\kappa, & \text{isotropic,} \\
-2 \left( \kappa_\parallel + \kappa_\perp \right), & \text{anisotropic,}
+\kappa \,/\, \left(1 + |q_{\rm classical}| / q_{\rm sat}\right), & \text{isotropic,} \\
+2 \left( \kappa_\parallel + \kappa_\perp \right) / \left(1 + |q_{\rm classical}| / q_{\rm sat}\right), & \text{anisotropic,}
 \end{cases}
 </script>
 
-where \\(C\\) is `conduction.conduction_cfl`, \\(e\\) is the internal energy per unit volume, and \\(D\\) is evaluated with each cell's own \\(\rho\\) and \\(T\\).
+where \\(C\\) is `conduction.safety`, \\(d\\) is the number of dimensions, \\(e\\) is the internal energy per unit volume, and the maximum is over the \\(2d\\) faces of each cell. \\(\kappa\_{\rm eff}\\) is the conductivity the saturated flux actually applies on that face, computed in the same kernel as the flux, so the timestep and the flux always agree.
+
+Without super time stepping, \\(\Delta t\_{\rm expl}\\) limits the level timestep directly. With `conduction.use_sts = 1`, RKL2 (Meyer et al. 2012) advances each Strang half-step in as many stages as \\(\Delta t / \Delta t\_{\rm expl}\\) requires, recomputing \\(\Delta t\_{\rm expl}\\) from the current state just before it starts. The level timestep is then capped at `conduction.sts_rmax` \\(\times\, \Delta t\_{\rm expl}\\) (as PLUTO's `rmax_par`). A half-step that would need more than `conduction.sts_max_stages` stages is split into equal sub-steps, each re-estimating \\(\Delta t\_{\rm expl}\\), up to `conduction.sts_max_substeps`.
 
 ## Test problems
 
