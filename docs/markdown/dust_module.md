@@ -269,7 +269,7 @@ When MHD is enabled, the sound speed is replaced by the maximum fast-magnetosoni
 
 ### Grain-size representation
 
-Each material has a fixed grain-radius grid and solid density \\(\rho_{\rm gr}\\). Bin \\(i\\) stores grain number density \\(N_i\\), mass density \\(\rho_i\\), and momentum density \\(\mathbf{p}_i=\rho_i\mathbf{u}_i\\), with an independent bulk velocity \\(\mathbf{u}_i\\).
+Each material has a fixed grain-radius grid and solid density \\(\rho\_{\rm gr}\\). Bin \\(i\\) stores grain number density \\(N\_i\\), mass density \\(\rho\_i\\), and momentum density \\(\mathbf{p}\_i=\rho\_i\mathbf{u}\_i\\), with an independent bulk velocity \\(\mathbf{u}\_i\\).
 
 In the absence of grain-size collisions, the grain number density obeys
 
@@ -291,7 +291,7 @@ I_q(\beta_i)=\int_{a_i}^{a_{i+1}}a^{q-\beta_i}\,da,
 \qquad N_i=C_i I_0(\beta_i),\qquad \rho_i=A C_i I_3(\beta_i),
 </script>
 
-Following the power-law approach of [Sumpter & Van Loo (2020)](https://arxiv.org/abs/2003.10792), Quokka solves \\(\rho_i/N_i=A I_3(\beta_i)/I_0(\beta_i)\\) for \\(\beta_i\\) using a bounded scalar solve, then sets \\(C_i=N_i/I_0(\beta_i)\\). Empty bins are allowed. A single-radius spectrum is used when the mean grain mass reaches or approaches either bin mass bound:
+Following the power-law approach of [Sumpter & Van Loo (2020)](https://arxiv.org/abs/2003.10792), Quokka solves \\(\rho\_i/N\_i=A I\_3(\beta\_i)/I\_0(\beta\_i)\\) for \\(\beta\_i\\) using a bounded scalar solve, then sets \\(C\_i=N\_i/I\_0(\beta\_i)\\). Empty bins are allowed. A single-radius spectrum is used when the mean grain mass reaches or approaches either bin mass bound:
 
 <script type="math/tex; mode=display">
 f_i(a)=N_i\delta(a-a_{\rm eff,i}),\qquad
@@ -302,7 +302,7 @@ Here \\(\delta\\) is the Dirac delta, with endpoint spectra assigned to their or
 
 ### Coagulation and shattering
 
-Collisions are evaluated between occupied bins of the same material, using representative grain masses \\(m_i=\rho_i/N_i\\) and bulk velocities \\(\mathbf{u}_i=\mathbf{p}_i/\rho_i\\).
+Collisions are evaluated between occupied bins of the same material, using representative grain masses \\(m\_i=\rho\_i/N\_i\\) and bulk velocities \\(\mathbf{u}\_i=\mathbf{p}\_i/\rho\_i\\).
 
 #### Relative collision speeds
 
@@ -324,8 +324,8 @@ This quadrature form is motivated by [Bate, Hutchison & Elsender (2026), Eq. (50
 
 Each material specifies constant thresholds `v_coag` and `v_shat`:
 
-- \\(v_{ij}<\min(v_{\rm coag},v_{\rm shat})\\): coagulation.
-- \\(v_{ij}>v_{\rm shat}\\): shattering.
+- \\(v\_{ij}<\min(v\_{\rm coag},v\_{\rm shat})\\): coagulation.
+- \\(v\_{ij}>v\_{\rm shat}\\): shattering.
 - Otherwise: no size-changing collision.
 
 #### Collision events and bin updates
@@ -342,9 +342,9 @@ The number-weighted geometric cross section and event rate are
 \end{aligned}
 </script>
 
-Here \\(\mathcal{R}_{ij}\\) is the collision event rate per unit volume per unit time and \\(\delta_{ij}\\) is the Kronecker delta. The factor of \\(1/2\\) avoids double counting grain pairs in same-bin collisions, with two parent grains consumed per event. The rate is zero if neither collision threshold is satisfied.
+Here \\(\mathcal{R}\_{ij}\\) is the collision event rate per unit volume per unit time and \\(\delta\_{ij}\\) is the Kronecker delta. The factor of \\(1/2\\) avoids double counting grain pairs in same-bin collisions, with two parent grains consumed per event. The rate is zero if neither collision threshold is satisfied.
 
-Let \\(B^N_{k,ij}\\), \\(B^M_{k,ij}\\), and \\(\mathbf{B}^P_{k,ij}\\) denote the number, mass, and momentum deposited in bin \\(k\\) per collision event. The collision source terms are
+Let \\(B^N\_{k,ij}\\), \\(B^M\_{k,ij}\\), and \\(\mathbf{B}^P\_{k,ij}\\) denote the number, mass, and momentum deposited in bin \\(k\\) per collision event. The collision source terms are
 
 <script type="math/tex; mode=display">
 \begin{aligned}
@@ -367,7 +367,7 @@ m_c=m_i+m_j,\qquad
 a_c=(m_c/A)^{1/3}.
 </script>
 
-If \\(\chi_k(a)\\) is one when radius \\(a\\) belongs to bin \\(k\\), and zero otherwise, the product contributions are
+If \\(\chi\_k(a)\\) is one when radius \\(a\\) belongs to bin \\(k\\), and zero otherwise, the product contributions are
 
 <script type="math/tex; mode=display">
 B^N_{k,ij}=\chi_k(a_c),\qquad
@@ -388,9 +388,9 @@ m_{{\rm ej},p}=\frac{\phi_p}{1+\phi_p}m_p,\qquad
 m_{{\rm rem},p}=m_p-m_{{\rm ej},p}.
 </script>
 
-Here \\(Q_D^*\\) is the specific disruption energy. Following [Choban et al. (2026), §3.6.1](https://arxiv.org/html/2603.08504v1#S3.SS6.SSS1), the fragment number spectrum per parent per event is \\(F_p(a)=C_p a^{-3.3}\\), normalized by \\(\int m(a)F_p(a)\,da=m_{{\rm ej},p}\\). The maximum fragment mass is \\(0.02m_{{\rm ej},p}\\), and the minimum fragment radius is 0.01 times the maximum radius.
+Here \\(Q\_D^*\\) is the specific disruption energy. Following [Choban et al. (2026), §3.6.1](https://arxiv.org/html/2603.08504v1#S3.SS6.SSS1), the fragment number spectrum per parent per event is \\(F\_p(a)=C\_p a^{-3.3}\\), normalized by \\(\int m(a)F\_p(a)\,da=m\_{{\rm ej},p}\\). The maximum fragment mass is \\(0.02m\_{{\rm ej},p}\\), and the minimum fragment radius is 0.01 times the maximum radius.
 
-For each parent, fragments and the remnant inherit \\(\mathbf u_p\\). With \\(a_{{\rm rem},p}=(m_{{\rm rem},p}/A)^{1/3}\\), their contributions are
+For each parent, fragments and the remnant inherit \\(\mathbf u\_p\\). With \\(a\_{{\rm rem},p}=(m\_{{\rm rem},p}/A)^{1/3}\\), their contributions are
 
 <script type="math/tex; mode=display">
 \begin{aligned}
