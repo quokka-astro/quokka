@@ -305,6 +305,7 @@ auto TimeConvergence() -> int
 			previous = error;
 		}
 	}
+	out.close();
 	return failures + (!out.good() ? 1 : 0);
 }
 
