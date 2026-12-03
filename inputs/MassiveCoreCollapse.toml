@@ -1,0 +1,77 @@
+# Collapse of a rotating, laminar massive pre-stellar core: the setup of run LamFLD of
+# Rosen et al. (2016, MNRAS 463, 2553). See src/problems/MassiveCoreCollapse.
+
+# *****************************************************************
+# Problem size and geometry
+# *****************************************************************
+# a (0.4 pc)^3 box centred on the core
+geometry.prob_lo = [-6.171355163e17, -6.171355163e17, -6.171355163e17]
+geometry.prob_hi = [6.171355163e17, 6.171355163e17, 6.171355163e17]
+geometry.is_periodic = [0, 0, 0]
+
+# *****************************************************************
+# VERBOSITY
+# *****************************************************************
+amr.v = 1  # verbosity in Amr
+print_cycle_timing = 1
+
+# *****************************************************************
+# Resolution and refinement
+# *****************************************************************
+amr.n_cell = [128, 128, 128]
+amr.max_level = 5  # number of levels = max_level + 1; the finest cells are 20 au
+amr.blocking_factor = 32  # grid size must be divisible by this; at least 32 for GPUs
+amr.max_grid_size = [32, 64, 64, 64, 32, 32]  # gives >= 2-8 boxes per GCD on 1 Frontier node (8 GCDs)
+# Buffer of cells around tagged cells on each level. Star particles tag their own cell, so 4 cells on
+# level 4 refine the 8 finest cells around each star particle.
+amr.n_error_buf = [2, 2, 2, 2, 4]
+amr.grid_eff = 0.7  # default
+regrid_interval = 10
+
+do_reflux = 1
+do_subcycle = 0  # required with self-gravity
+
+# *****************************************************************
+# Problem parameters (the values of run LamFLD)
+# *****************************************************************
+core.mass_Msun = 150.0
+core.radius_pc = 0.1
+core.temperature = 20.0  # K
+core.density_exponent = 1.5  # rho ~ r^-1.5
+core.rotational_energy_ratio = 0.04  # E_rot / |E_grav|
+core.ambient_density_contrast = 0.01  # ambient density / density at the core edge
+core.radiation_temperature = 20.0  # K; initial and boundary radiation field
+core.jeans_number = 0.125  # refine where a cell is larger than this many Jeans lengths
+core.radiation_gradient_threshold = 0.15  # refine where E_rad changes by more than this fraction across a cell
+core.stop_time_tff = 0.87  # in units of the free-fall time (42.6 kyr)
+core.opacity_table = "../extern/data/opacity/semenov2003_nrm_h_s.csv"
+# the opacity is carried by a passive-scalar tracer of the core gas (the ambient medium is transparent)
+
+# *****************************************************************
+# Solvers
+# *****************************************************************
+cfl = 0.3
+# implicit flux-limited diffusion radiation (see src/radiation/fld_coupling.hpp)
+fld.nonlinear_tolerance = 1.0e-6  # 1e-8 gives the same solution to 4e-6 relative and costs 8% more FLD time
+fld.min_optical_depth = 1.0  # the Rosseland mean free path is at most the box size (the ambient gas is transparent)
+fld.verbose = 1
+# Precondition GMRES with a geometric MLMG V-cycle of the diffusion operator: its setup is much cheaper than AMG's
+# (mlabeclap_amg.preconditioner = "amg"), which is rebuilt every Newton iteration. The O(v/c) advection and work terms
+# stay in the Newton system but are left out of the preconditioner (they are small here).
+mlabeclap_amg.preconditioner = "mlmg"
+density_floor = 1.0e-24  # g cm^-3
+temperature_floor = 5.0  # K; the lowest temperature of the opacity table
+
+particles.verbose = 1
+particles.use_luminosity_table = 0  # the luminosity of Star particles comes from the protostellar model
+
+# *****************************************************************
+# Output
+# *****************************************************************
+max_timesteps = 100000000
+max_walltime = "01:50:00"
+plotfile_interval = 1000
+checkpoint_interval = 1000
+derived_vars = ["gas_temperature", "radiation_temperature"]  # in K
+statistics_interval = 10  # stellar masses and luminosities, maximum density and radiation temperature
+statistics_file = "history.txt"
