@@ -1,7 +1,8 @@
 # *****************************************************************
 # Problem size and geometry
 # *****************************************************************
-# The cloud (radius R0 = 545 pc, set in testWindCloud.cpp) is centred at (0, 0, R0).
+# The cloud (radius R0 = 545 pc, set in testWindCloud.cpp) is centred at the origin, as in FLASH's KHblob:
+# 4 R0 from the inflow boundary (z = -4 R0) and 8 R0 from the outflow boundary (z = 8 R0).
 # Boundary conditions are set in problem_main() (inflow at z-lo, outflow elsewhere), not via quokka.bc.
 geometry.prob_lo = [-1.345355425e+22, -1.345355425e+22, -6.726777127e+21]
 geometry.prob_hi = [1.345355425e+22, 1.345355425e+22, 1.345355425e+22]
@@ -17,7 +18,9 @@ amr.v = 1  # verbosity in Amr
 # *****************************************************************
 amr.n_cell = [64, 64, 48]  # 136.25 pc base cells
 amr.max_level = 4          # 136.25/2^4 = 8.52 pc finest
-amr.blocking_factor = 16   # grid size must be divisible by this
+amr.blocking_factor = 16   # grid size must be divisible by this; 16 = 2 x FLASH's 8-cell blocks (required by refineGrid)
+amr.n_error_buf = 0        # FLASH's 2-cell error halo is applied in refineGrid() (required: a buffer would leak tags past FLASH's derefine rules)
+amr.grid_eff = 1.0         # refine exactly the tagged FLASH blocks, as PARAMESH does (lower = fewer, larger boxes, some extra refinement)
 amr.max_grid_size = 64
 
 max_walltime = "17:45:00"

@@ -9,11 +9,17 @@
 #include "AMReX.H"
 #include "AMReX_BLassert.H"
 #include "AMReX_MultiFab.H"
+#include "AMReX_MultiFabUtil.H"
+#include "AMReX_ParReduce.H"
+#include "AMReX_ParallelDescriptor.H"
 #include "AMReX_ParmParse.H"
 #include "AMReX_Print.H"
 #include "AMReX_SPACE.H"
+#include "AMReX_TagBox.H"
 #include "hydro/hydro_system.hpp"
 #include "math/interpolate.hpp"
+#include <array>
+#include <cmath>
 #include <fstream>
 #include <string>
 
@@ -37,6 +43,9 @@ const double Tcloud  = 1.e4;
 const double rho_cloud = 0.006 * C::m_p; // g/cm^3
 AMREX_GPU_MANAGED double Mach = 4.0; // Mach number of the wind; overridden via ParmParse in problem_main()
 const double R0 = 545 * C::parsec; // radius of the cloud
+// initial cloud centre (0, 0, z_cloud): at the origin, 4 R0 from the inflow boundary and 8 R0 from the outflow
+// boundary, as in FLASH's KHblob (where the cloud starts at y = 0 in a domain y = -4R .. 8R)
+const double z_cloud = 0.0;
 const double Tracer = 1.; // tracer content per volume
 
 // frame-tracking globals (set inside problem_main() / computeAfterTimestep())
@@ -45,6 +54,12 @@ AMREX_GPU_MANAGED Real v_wind = NAN;		      // wind speed (z direction)
 AMREX_GPU_MANAGED Real rho_wind = NAN;		      // wind density, set in problem_main() for pressure balance with the cloud
 AMREX_GPU_MANAGED Real cloud_crushing_time = NAN;    // t_cc, estimated from R0 and v_wind
 AMREX_GPU_MANAGED Real delta_vz = 0;		      // cumulative center-of-mass frame velocity offset
+
+// cloud centroid used by refineGrid() (set in problem_main(), updated in computeAfterTimestep()). As FLASH's KHblob
+// sim_blobx / sim_bloby: averages over dense cloud gas (rho >= rho_cloud / 3, |x| <= 3 R0), weighted by tracer mass.
+// N.B. never leave blob_x at 0 or NaN: refineGrid() clears all tags with r > 9 blob_x.
+AMREX_GPU_MANAGED Real blob_x = NAN; // mass-weighted mean |x| (FLASH sim_blobx; |x| only, as FLASH, even in 3D)
+AMREX_GPU_MANAGED Real blob_z = NAN; // mass-weighted mean z, absolute (FLASH sim_bloby)
 
 // Anisotropic conduction runs along the magnetic field, so MHD (and the magnetic field inputs
 // windcloud.plasmaBeta and windcloud.field_orientation) is enabled only when conduction is anisotropic.
@@ -104,7 +119,7 @@ template <> void QuokkaSimulation<WindCloudProblem>::setInitialConditionsOnGrid(
 		amrex::Real cloudTracer;
 		amrex::Real windTracer;
 		const amrex::Real cellVolume = dx[0] * dx[1] * dx[2];
-		double R = std::sqrt((x)*(x) + (y)*(y) + (z-R0)*(z-R0));
+		double R = std::sqrt((x)*(x) + (y)*(y) + (z-z_cloud)*(z-z_cloud));
 		if(R < R0){
 			T = Tcloud;
 			rho = rho_cloud; // g/cm^3
@@ -166,24 +181,295 @@ template <> void QuokkaSimulation<WindCloudProblem>::setInitialConditionsOnGridF
 }
 
 
-template <> void QuokkaSimulation<WindCloudProblem>::refineGrid(int lev, amrex::TagBoxArray &tags, amrex::Real /*time*/, int /*ngrow*/)
-{
-	auto const tag = tags.arrays();
+// Refinement criterion of FLASH 4.3's KHblob (Simulation/SimulationMain/KHblob/gr_markRefineDerefine.F90, called once per
+// refinement variable by Grid/GridMain/paramesh/Grid_markRefineDerefine.F90), with FLASH's default thresholds
+// (refine_cutoff_1/2, derefine_cutoff_1/2, refine_filter_1/2 in Grid/GridMain/paramesh/Config; flash.par does not set them).
+constexpr Real lohner_refine_cutoff = 0.8;   // FLASH refine_cutoff: refine a leaf block where E > this
+constexpr Real lohner_derefine_cutoff = 0.2; // FLASH derefine_cutoff: a block may coarsen only if its E and its parent's E are <= this
+constexpr Real lohner_filter = 0.01;	     // FLASH refine_filter: ignores small ripples on a large background value
+constexpr int lohner_nghost = 2;	     // the estimator reads cells up to 2 away along each axis
+// FLASH's KHblob build (object_simp/Flash.h) has NXB = NYB = NZB = 8 cells per block and NGUARD = 4 guard cells. A block's
+// error is the maximum over its own cells and the NGUARD - 2 = 2 guard-cell layers around it (inside the domain).
+constexpr int flash_block_size = 8;
+constexpr int flash_error_halo = 2;
 
-	// Cloud-based refinement (disabled in favour of static refinement below)
-	auto const &state = state_new_cc_[lev].const_arrays();
-	
-	const amrex::Real C_lo = 0.1;   // lowest cloud fraction counted as tail
-	const amrex::Real C_hi = 0.9;      // above this = core, don't tag
-	
+/// \brief Löhner (1987) error estimator E in [0, 1] of component \p n of \p q at cell (i, j, k), as FLASH's
+///        gr_markRefineDerefine with uniform cell sizes (where the dx factors cancel):
+///          D_d u(c) = u(c + e_d) - u(c - e_d),  E = sqrt( sum_{p,d} [D_d u(c + e_p) - D_d u(c - e_p)]^2 /
+///              sum_{p,d} [|D_d u(c + e_p)| + |D_d u(c - e_p)| + filter * (|u| at the 4 points used)]^2 ).
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto LohnerError(amrex::Array4<const Real> const &q, int i, int j, int k, int n) -> Real
+{
+	Real num = 0.0;
+	Real den = 0.0;
+	for (int p = 0; p < AMREX_SPACEDIM; ++p) {
+		const int pi = (p == 0) ? 1 : 0;
+		const int pj = (p == 1) ? 1 : 0;
+		const int pk = (p == 2) ? 1 : 0;
+		for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+			const int di = (d == 0) ? 1 : 0;
+			const int dj = (d == 1) ? 1 : 0;
+			const int dk = (d == 2) ? 1 : 0;
+			// u at c + e_p +- e_d and at c - e_p +- e_d
+			const Real u_pp = q(i + pi + di, j + pj + dj, k + pk + dk, n);
+			const Real u_pm = q(i + pi - di, j + pj - dj, k + pk - dk, n);
+			const Real u_mp = q(i - pi + di, j - pj + dj, k - pk + dk, n);
+			const Real u_mm = q(i - pi - di, j - pj - dj, k - pk - dk, n);
+			const Real D_plus = u_pp - u_pm;  // D_d u(c + e_p)
+			const Real D_minus = u_mp - u_mm; // D_d u(c - e_p)
+			num += (D_plus - D_minus) * (D_plus - D_minus);
+			const Real den_pd =
+			    std::abs(D_plus) + std::abs(D_minus) + lohner_filter * (std::abs(u_pp) + std::abs(u_pm) + std::abs(u_mp) + std::abs(u_mm));
+			den += den_pd * den_pd;
+		}
+	}
+	// num > 0 implies den > 0, so den == 0 only for a constant u, where FLASH also returns 0
+	return (den > 0.0) ? std::sqrt(num / den) : 0.0;
+}
+
+/// \brief Error of each FLASH block of a level, from its cell-centred \p state (with flash_error_halo + lohner_nghost filled
+///        ghost cells): max over refinement variables (FLASH refine_var_1 = dens, refine_var_2 = temp) and over the block's
+///        cells and the flash_error_halo cells around it that lie inside the domain, as FLASH's error(lb).
+///        Returns one cell per block, on the level's BoxArray coarsened by flash_block_size.
+auto ComputeBlockError(amrex::MultiFab const &state, amrex::Geometry const &geom) -> amrex::MultiFab
+{
+	constexpr int ng_err = flash_error_halo;
+	constexpr int ng_vars = flash_error_halo + lohner_nghost;
+	AMREX_ALWAYS_ASSERT(state.nGrow() >= ng_vars);
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(state.boxArray().coarsenable(flash_block_size),
+					 "WindCloud refinement: every grid must be a whole number of 8^3-cell FLASH blocks (amr.blocking_factor = 16).");
+
+	// refinement variables
+	constexpr int irho = 0;
+	constexpr int itemp = 1;
+	amrex::MultiFab vars(state.boxArray(), state.DistributionMap(), 2, ng_vars);
+	{
+		auto const &cons = state.const_arrays();
+		auto const &v = vars.arrays();
+		amrex::ParallelFor(vars, amrex::IntVect(ng_vars), [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+			const Real rho = cons[bx](i, j, k, HydroSystem<WindCloudProblem>::density_index);
+			// auxiliary internal energy, so the MHD (anisotropic) build needs no face-centred B field here
+			const Real Eint = cons[bx](i, j, k, HydroSystem<WindCloudProblem>::internalEnergy_index);
+			v[bx](i, j, k, irho) = rho;
+			v[bx](i, j, k, itemp) = quokka::EOS<WindCloudProblem>::ComputeTgasFromEint(rho, Eint);
+		});
+	}
+
+	// cell error, including the halo cells
+	amrex::MultiFab err(state.boxArray(), state.DistributionMap(), 1, ng_err);
+	{
+		auto const &v = vars.const_arrays();
+		auto const &e = err.arrays();
+		amrex::ParallelFor(err, amrex::IntVect(ng_err), [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+			e[bx](i, j, k) = amrex::max(LohnerError(v[bx], i, j, k, irho), LohnerError(v[bx], i, j, k, itemp));
+		});
+	}
+
+	// block maximum
+	amrex::BoxArray block_ba = state.boxArray();
+	block_ba.coarsen(flash_block_size);
+	amrex::MultiFab block_err(block_ba, state.DistributionMap(), 1, 0);
+	{
+		const auto dlo = amrex::lbound(geom.Domain());
+		const auto dhi = amrex::ubound(geom.Domain());
+		auto const &e = err.const_arrays();
+		auto const &b = block_err.arrays();
+		amrex::ParallelFor(block_err, [=] AMREX_GPU_DEVICE(int bx, int bi, int bj, int bk) noexcept {
+			constexpr int nb = flash_block_size;
+			constexpr int nh = flash_error_halo;
+			// FLASH leaves out the halo on sides that are physical boundaries
+			const int ilo = amrex::max(bi * nb - nh, dlo.x);
+			const int ihi = amrex::min(bi * nb + nb - 1 + nh, dhi.x);
+			const int jlo = amrex::max(bj * nb - nh, dlo.y);
+			const int jhi = amrex::min(bj * nb + nb - 1 + nh, dhi.y);
+			const int klo = amrex::max(bk * nb - nh, dlo.z);
+			const int khi = amrex::min(bk * nb + nb - 1 + nh, dhi.z);
+			Real emax = 0.0;
+			for (int k = klo; k <= khi; ++k) {
+				for (int j = jlo; j <= jhi; ++j) {
+					for (int i = ilo; i <= ihi; ++i) {
+						emax = amrex::max(emax, e[bx](i, j, k));
+					}
+				}
+			}
+			b[bx](bi, bj, bk) = emax;
+		});
+	}
+	amrex::Gpu::streamSynchronize(); // vars and err are freed on return
+	return block_err;
+}
+
+/// \brief Inputs of FLASH KHblob's position rules (gr_markRefineDerefine.F90). Flow along z here (FLASH: y).
+struct BlobRegionParams {
+	Real R;	      // initial cloud radius (FLASH sim_blobradius)
+	Real z_cloud; // initial cloud centre along the flow (FLASH: y = 0)
+	Real blob_x;  // mass-weighted mean |x| of dense cloud gas (FLASH sim_blobx)
+	Real blob_z;  // mass-weighted mean z of dense cloud gas (FLASH sim_bloby)
+	Real time;
+	Real t_cc; // FLASH sim_tcc
+};
+
+/// \brief FLASH's two position rules that force derefinement of the block centred at (x, y, z) (r = FLASH xdist,
+///        z - z_cloud = FLASH ydist): far from the flow axis, or off axis and far up/downstream of both the initial
+///        cloud centre and the current centroid.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto ForcedDerefine(Real x, Real y, Real z, BlobRegionParams const &p) -> bool
+{
+	const Real r = std::sqrt(x * x + y * y);
+	const Real dz = z - p.z_cloud;
+	const Real dz_blob = z - p.blob_z;
+	const bool far_from_axis = (r > 3.0 * p.R) || (r > 9.0 * p.blob_x);
+	const bool off_axis_far_along_flow = ((r > p.R) || (r > 3.0 * p.blob_x)) &&
+					     (((dz < -3.0 * p.R) && (dz_blob < -3.0 * p.R)) || ((dz > 3.0 * p.R) && (dz_blob > 3.0 * p.R)));
+	return far_from_axis || off_axis_far_along_flow;
+}
+
+/// \brief FLASH's two position rules that force refinement of the block centred at (x, y, z); they are applied after,
+///        and override, ForcedDerefine: around the initial cloud until t_cc, and around the current centroid.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto ForcedRefine(Real x, Real y, Real z, BlobRegionParams const &p) -> bool
+{
+	const Real r = std::sqrt(x * x + y * y);
+	const Real dz = z - p.z_cloud;
+	const Real dz_blob = z - p.blob_z;
+	const bool initial_cloud = (r < 1.5 * p.R) && (std::abs(dz) < 1.5 * p.R) && (p.time <= p.t_cc);
+	const bool current_cloud = (r < p.R) && (std::abs(dz_blob) < p.R);
+	return initial_cloud || current_cloud;
+}
+
+template <> void QuokkaSimulation<WindCloudProblem>::refineGrid(int lev, amrex::TagBoxArray &tags, amrex::Real time, int /*ngrow*/)
+{
+	// FLASH KHblob refinement, with the flow along z instead of FLASH's y, and Quokka level lev = FLASH lrefine lev + 1.
+	// FLASH decides per 8^3-cell block. With amr.blocking_factor = 16 and refinement ratio 2, AMReX also refines in whole
+	// 8^3 blocks of level lev, aligned with the domain as FLASH's are, so each block B of level lev is tagged or cleared
+	// as a whole: tagged <=> level lev+1 exists over B after the regrid, i.e. B is a FLASH parent block. Following
+	// Grid_markRefineDerefine (refine/derefine/stay start false, then gr_markRefineDerefine for dens, then temp):
+	//  - B a leaf (not covered by level lev+1): FLASH refines B if E_B > refine_cutoff for either variable. The position
+	//    rules at B's centre then override that: ForcedDerefine clears it, then ForcedRefine sets it.
+	//  - B a parent (covered by level lev+1): FLASH removes B's 8 children only if every child C is marked for
+	//    derefinement. C is marked if E_C <= derefine_cutoff and E_B <= derefine_cutoff (FLASH's error_par) for both
+	//    variables; then ForcedDerefine at C's centre marks it and ForcedRefine at C's centre unmarks it. B's own
+	//    position rules do not apply (FLASH clears the flags of non-leaf blocks).
+	// Combining the variables this way equals using E = max(E_dens, E_temp), as the cutoffs are the same for both.
+	// Differences that remain: a child that has children of its own cannot be derefined in FLASH, which AMReX
+	// enforces only for the children it keeps (proper nesting), so AMReX can remove two levels in one regrid where FLASH
+	// removes one; and AMReX's proper-nesting buffer (amr.n_proper) differs from PARAMESH's 2:1 level balance.
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(nErrorBufVect(lev) == amrex::IntVect(0),
+					 "WindCloud: set amr.n_error_buf = 0; the FLASH error halo is applied in refineGrid(), and a tag buffer "
+					 "would leak tags into blocks that FLASH's position rules derefine.");
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE((refRatio(lev) == amrex::IntVect(2)) && (blockingFactor(lev + 1) == amrex::IntVect(2 * flash_block_size)),
+					 "WindCloud: FLASH-block refinement needs amr.ref_ratio = 2 and amr.blocking_factor = 16.");
+
+	constexpr int ncomp_cc = Physics_Indices<WindCloudProblem>::nvarTotal_cc;
+	constexpr int ng_state = flash_error_halo + lohner_nghost;
+	constexpr int nb = flash_block_size;
+
+	// copies, so the lambdas capture values rather than managed-memory globals
+	const BlobRegionParams region{.R = R0, .z_cloud = z_cloud, .blob_x = ::blob_x, .blob_z = ::blob_z, .time = time, .t_cc = ::cloud_crushing_time};
+
+	// error of each block B of this level (state_new_cc_'s own ghost cells are not kept current between steps, so fill a copy)
+	amrex::MultiFab block_err;
+	{
+		amrex::MultiFab state(grids[lev], dmap[lev], ncomp_cc, ng_state);
+		FillPatch(lev, time, state, 0, ncomp_cc, quokka::centering::cc, quokka::direction::na, FillPatchType::fillpatch_function);
+		block_err = ComputeBlockError(state, geom[lev]);
+	}
+
+	// For each block B of this level that level lev+1 covers, from its 8 children C (blocks of level lev+1):
+	//   comp 0: 1 (B is covered)
+	//   comp 1: some child is kept whatever E_B is: ForcedRefine(C), or E_C > derefine_cutoff and not ForcedDerefine(C)
+	//   comp 2: some child is kept if E_B > derefine_cutoff: not ForcedDerefine(C)
+	amrex::iMultiFab children(block_err.boxArray(), block_err.DistributionMap(), 3, 0);
+	children.setVal(0);
+	if (lev < finest_level) {
+		amrex::MultiFab fine_state(grids[lev + 1], dmap[lev + 1], ncomp_cc, ng_state);
+		FillPatch(lev + 1, time, fine_state, 0, ncomp_cc, quokka::centering::cc, quokka::direction::na, FillPatchType::fillpatch_function);
+		amrex::MultiFab const child_err = ComputeBlockError(fine_state, geom[lev + 1]);
+
+		// one cell per parent block, on level lev+1's distribution (fine grids are whole parent blocks, by the blocking factor)
+		amrex::BoxArray parent_ba = child_err.boxArray();
+		parent_ba.coarsen(2);
+		amrex::iMultiFab children_fine(parent_ba, child_err.DistributionMap(), 3, 0);
+		auto const &ce = child_err.const_arrays();
+		auto const &out = children_fine.arrays();
+		auto const prob_lo = geom[lev + 1].ProbLoArray();
+		auto const dx = geom[lev + 1].CellSizeArray();
+		amrex::ParallelFor(children_fine, [=] AMREX_GPU_DEVICE(int bx, int bi, int bj, int bk) noexcept {
+			bool kept_always = false;
+			bool kept_if_parent_err = false;
+			for (int ck = 2 * bk; ck <= 2 * bk + 1; ++ck) {
+				for (int cj = 2 * bj; cj <= 2 * bj + 1; ++cj) {
+					for (int ci = 2 * bi; ci <= 2 * bi + 1; ++ci) {
+						// child block centre
+						const Real x = prob_lo[0] + (ci * nb + 0.5 * nb) * dx[0];
+						const Real y = prob_lo[1] + (cj * nb + 0.5 * nb) * dx[1];
+						const Real z = prob_lo[2] + (ck * nb + 0.5 * nb) * dx[2];
+						const bool forced_refine = ForcedRefine(x, y, z, region);
+						const bool forced_derefine = ForcedDerefine(x, y, z, region);
+						kept_always = kept_always || forced_refine || (!forced_derefine && (ce[bx](ci, cj, ck) > lohner_derefine_cutoff));
+						kept_if_parent_err = kept_if_parent_err || !forced_derefine;
+					}
+				}
+			}
+			out[bx](bi, bj, bk, 0) = 1;
+			out[bx](bi, bj, bk, 1) = kept_always ? 1 : 0;
+			out[bx](bi, bj, bk, 2) = kept_if_parent_err ? 1 : 0;
+		});
+		children.ParallelCopy(children_fine);
+	}
+
+	// decision for each block B of this level
+	amrex::iMultiFab refine_block(block_err.boxArray(), block_err.DistributionMap(), 1, 0);
+	{
+		auto const &be = block_err.const_arrays();
+		auto const &ch = children.const_arrays();
+		auto const &out = refine_block.arrays();
+		auto const prob_lo = geom[lev].ProbLoArray();
+		auto const dx = geom[lev].CellSizeArray();
+		amrex::ParallelFor(refine_block, [=] AMREX_GPU_DEVICE(int bx, int bi, int bj, int bk) noexcept {
+			const Real E_B = be[bx](bi, bj, bk);
+			bool refine = false;
+			if (ch[bx](bi, bj, bk, 0) == 1) {
+				// parent: keep the children unless all of them are derefined
+				refine = (ch[bx](bi, bj, bk, 1) == 1) || ((E_B > lohner_derefine_cutoff) && (ch[bx](bi, bj, bk, 2) == 1));
+			} else {
+				// leaf: Löhner test, then the position rules at the block centre
+				const Real x = prob_lo[0] + (bi * nb + 0.5 * nb) * dx[0];
+				const Real y = prob_lo[1] + (bj * nb + 0.5 * nb) * dx[1];
+				const Real z = prob_lo[2] + (bk * nb + 0.5 * nb) * dx[2];
+				refine = E_B > lohner_refine_cutoff;
+				if (ForcedDerefine(x, y, z, region)) {
+					refine = false;
+				}
+				if (ForcedRefine(x, y, z, region)) {
+					refine = true;
+				}
+			}
+			out[bx](bi, bj, bk) = refine ? 1 : 0;
+		});
+	}
+
+	// tag every cell of each block (the domain starts at index 0, so i / nb is the block index)
+	auto const tag = tags.arrays();
+	auto const &rb = refine_block.const_arrays();
 	amrex::ParallelFor(tags, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
-	    amrex::Real const rho = state[bx](i, j, k, HydroSystem<WindCloudProblem>::density_index);
-	    amrex::Real const C = state[bx](i, j, k, HydroSystem<WindCloudProblem>::scalar0_index) / rho;
-	
-	    if (C > C_lo && C < C_hi) {
-	        tag[bx](i, j, k) = amrex::TagBox::SET;
-	    }
+		tag[bx](i, j, k) = (rb[bx](i / nb, j / nb, k / nb) == 1) ? amrex::TagBox::SET : amrex::TagBox::CLEAR;
 	});
+
+	// Previous criterion: tag the cloud/wind mixing layer, 0.1 < C < 0.9 with C = scalar0 / rho the cloud fraction.
+	// It tags nothing at t = 0 (C is exactly 0 or 1), never tags the cloud core or shocks in pure wind, and never
+	// forces coarsening. Kept for comparison; to use it, comment out everything above in this function.
+	// auto const tag = tags.arrays();
+	// auto const &state = state_new_cc_[lev].const_arrays();
+	//
+	// const amrex::Real C_lo = 0.1;   // lowest cloud fraction counted as tail
+	// const amrex::Real C_hi = 0.9;      // above this = core, don't tag
+	//
+	// amrex::ParallelFor(tags, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+	//     amrex::Real const rho = state[bx](i, j, k, HydroSystem<WindCloudProblem>::density_index);
+	//     amrex::Real const C = state[bx](i, j, k, HydroSystem<WindCloudProblem>::scalar0_index) / rho;
+	//
+	//     if (C > C_lo && C < C_hi) {
+	//         tag[bx](i, j, k) = amrex::TagBox::SET;
+	//     }
+	// });
 
 	// Static refinement: tag all cells with |x| < 2 kpc
 	// const amrex::Real x_refine = 2.0e3 * C::parsec;
@@ -294,6 +580,61 @@ template <> void QuokkaSimulation<WindCloudProblem>::computeAfterTimestep()
 			});
 		}
 		amrex::Gpu::streamSynchronizeAll();
+	}
+
+	// Update the cloud centroid used by refineGrid(), as FLASH KHblob's IO_writeIntegralQuantities.F90 (sim_blobx,
+	// sim_bloby), which FLASH calls every step (wr_integrals_freq = 1) before regridding. In the simulation frame, i.e.
+	// after this step's frame shift (FLASH's frame shift changes velocities only, as here, so positions are unaffected).
+	// Over leaf cells (cells not covered by a finer level) of dense cloud gas, rho >= rho_cloud / 3 and |x| <= 3 R0,
+	// weighted by tracer mass scalar0 * dV (FLASH: BLOB mass scalar * dens * dvol). As in FLASH, the cut and the mean
+	// use |x| only, even in 3D.
+	{
+		const Real rho_min = rho_cloud / 3.0;
+		const Real x_max = 3.0 * R0;
+		std::array<Real, 3> sums = {0.0, 0.0, 0.0};
+		for (int lev = 0; lev <= finest_level; ++lev) {
+			// 1 where this level holds the finest data, 0 under the next finer level
+			amrex::iMultiFab leaf;
+			if (lev < finest_level) {
+				leaf = amrex::makeFineMask(grids[lev], dmap[lev], grids[lev + 1], refRatio(lev), 1, 0);
+			} else {
+				leaf.define(grids[lev], dmap[lev], 1, 0);
+				leaf.setVal(1);
+			}
+			auto const &state = state_new_cc_[lev].const_arrays();
+			auto const &is_leaf = leaf.const_arrays();
+			auto const prob_lo = geom[lev].ProbLoArray();
+			auto const dx = geom[lev].CellSizeArray();
+			const Real dV = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
+			const amrex::GpuTuple<Real, Real, Real> local_sums = amrex::ParReduce(
+			    amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum>{}, amrex::TypeList<Real, Real, Real>{},
+			    state_new_cc_[lev], amrex::IntVect(0),
+			    [=] AMREX_GPU_DEVICE(int box, int i, int j, int k) noexcept -> amrex::GpuTuple<Real, Real, Real> {
+				    const Real rho = state[box](i, j, k, HydroSystem<WindCloudProblem>::density_index);
+				    const Real x = prob_lo[0] + (i + 0.5) * dx[0];
+				    if ((is_leaf[box](i, j, k) == 0) || (rho < rho_min) || (std::abs(x) > x_max)) {
+					    return {0.0, 0.0, 0.0};
+				    }
+				    const Real z = prob_lo[2] + (k + 0.5) * dx[2];
+				    const Real w = state[box](i, j, k, HydroSystem<WindCloudProblem>::scalar0_index) * dV;
+				    return {w, w * std::abs(x), w * z};
+			    });
+			sums[0] += amrex::get<0>(local_sums);
+			sums[1] += amrex::get<1>(local_sums);
+			sums[2] += amrex::get<2>(local_sums);
+		}
+		amrex::ParallelDescriptor::ReduceRealSum(sums.data(), static_cast<int>(sums.size()));
+
+		// no dense cloud gas left: keep the previous centroid
+		if (sums[0] > 0.0) {
+			::blob_x = sums[1] / sums[0];
+			::blob_z = sums[2] / sums[0];
+		}
+		simulationMetadata_["blob_x"] = ::blob_x;
+		simulationMetadata_["blob_z"] = ::blob_z;
+
+		amrex::Print() << "[Cloud Tracking] blob_x / R0 = " << (::blob_x / R0) << ", (blob_z - z_cloud) / R0 = " << ((::blob_z - z_cloud) / R0)
+			       << (sums[0] > 0.0 ? "" : " (no gas above rho_cloud / 3; kept previous values)") << "\n";
 	}
 }
 
@@ -466,8 +807,24 @@ auto problem_main() -> int
 	sim.simulationMetadata_["delta_vz"] = static_cast<Real>(0.0);
 	sim.simulationMetadata_["t_cc"] = ::cloud_crushing_time;
 
+	// cloud centroid for refineGrid(); must be set before the initial grid is built (by setInitialConditions()).
+	// Uniform sphere: mean |x| = 3 R0 / 8, mean z = z_cloud. These are the values FLASH computes from the initial
+	// state (IO_outputInitial) and uses from its first regrid on; FLASH's initial refinement itself runs with
+	// sim_blobx, sim_bloby never set (in practice 0), which clears all Löhner refinement outside the forced-refine
+	// regions, so FLASH's initial grid can be slightly smaller than this one around the cloud edge.
+	::blob_x = 3.0 * R0 / 8.0;
+	::blob_z = z_cloud;
+	sim.simulationMetadata_["blob_x"] = ::blob_x;
+	sim.simulationMetadata_["blob_z"] = ::blob_z;
+
 	// initialize
 	sim.setInitialConditions();
+
+	// On restart, setInitialConditions() has read the checkpoint's metadata: restore the globals that the boundary
+	// conditions and refineGrid() use from it (on a fresh start this leaves them unchanged).
+	::delta_vz = sim.simulationMetadata_["delta_vz"].as<Real>();
+	::blob_x = sim.simulationMetadata_["blob_x"].as<Real>();
+	::blob_z = sim.simulationMetadata_["blob_z"].as<Real>();
 
 	// evolve
 	sim.evolve();
