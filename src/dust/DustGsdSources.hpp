@@ -369,11 +369,12 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 		}
 
 		// Integrate collision diagnostics over cell volumes.
-		Budget totals{};
+		Budget candidatePending{};
 		for (int s = 0; s < nMaterials; ++s) {
 			for (int n = 0; n < nDiagnostics; ++n) {
-				totals[s][n] = diagnostics.sum(s * nDiagnostics + n) * cellVolume;
-				if (!std::isfinite(totals[s][n])) {
+				Real const increment = diagnostics.sum(s * nDiagnostics + n) * cellVolume;
+				candidatePending[s][n] = pendingBudget_[s][n] + increment;
+				if (!std::isfinite(candidatePending[s][n]) || !std::isfinite(acceptedBudget_[s][n] + candidatePending[s][n])) {
 					amrex::Print()
 					    << "GSD collision advance rejected: nonfinite budget for material " << s << ", " << diagnosticNames[n] << '\n';
 					return false;
@@ -381,11 +382,7 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 			}
 		}
 		amrex::MultiFab::Copy(state, candidate, 0, 0, state.nComp(), 0);
-		for (int s = 0; s < nMaterials; ++s) {
-			for (int n = 0; n < nDiagnostics; ++n) {
-				pendingBudget_[s][n] += totals[s][n];
-			}
-		}
+		pendingBudget_ = candidatePending;
 		if (printCounters_) {
 			constexpr int base = nMaterials * nDiagnostics;
 			auto const substeps = diagnostics.max(base);
