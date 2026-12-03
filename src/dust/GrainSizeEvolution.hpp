@@ -10,6 +10,7 @@
 #include "dust/GrainSizeDistribution.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <numbers>
 
 template <typename problem_t> struct Physics_Traits;
@@ -328,7 +329,20 @@ AMREX_GPU_HOST_DEVICE auto AccumulatePairSource(amrex::GpuArray<BinState, N> con
 	if (!std::isfinite(sigma) || sigma < 0) {
 		return Status::invalidInput;
 	}
-	Real const rate = a.number_ * b.number_ * sigma * speed / ((i == j) ? 2 : 1);
+	if (sigma == 0) {
+		return Status::success;
+	}
+	Real rate = a.number_ * b.number_ * sigma * speed / ((i == j) ? 2 : 1);
+	if (!std::isfinite(rate)) {
+		// Use scaled multiplication to avoid intermediate overflow.
+		int exponentA = 0;
+		int exponentB = 0;
+		int exponentArea = 0;
+		int exponentSpeed = 0;
+		Real const mantissa = std::frexp(a.number_, &exponentA) * std::frexp(b.number_, &exponentB) * std::frexp(sigma, &exponentArea) *
+				      std::frexp(speed, &exponentSpeed);
+		rate = std::ldexp(mantissa, exponentA + exponentB + exponentArea + exponentSpeed - ((i == j) ? 1 : 0));
+	}
 	if (!std::isfinite(rate)) {
 		return Status::nonFinite;
 	}
