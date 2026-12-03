@@ -291,8 +291,18 @@ AMREX_GPU_HOST_DEVICE inline auto ComputeMoments(Reconstruction const &spectrum,
 	moments = candidate;
 	return Status::success;
 }
-// Effective grain radius for mass-weighted drag when the stopping rate is proportional to 1/a.
-// Requires a nonempty bin with M_2 > 0.
-AMREX_GPU_HOST_DEVICE inline auto ComputeDragRadius(BinMoments const &moments) -> Real { return moments.third_ / moments.second_; }
+// Effective grain radius M_3/M_2 for mass-weighted drag when the stopping rate is proportional to 1/a.
+// Requires a successful reconstruction; returns zero for empty bins.
+AMREX_GPU_HOST_DEVICE inline auto ComputeDragRadius(Reconstruction const &spectrum) -> Real
+{
+	if (spectrum.kind_ == SpectrumKind::empty) {
+		return 0;
+	}
+	if (spectrum.kind_ == SpectrumKind::point) {
+		return spectrum.pointRadius_;
+	}
+	Real const width = std::log1p((spectrum.upper_ - spectrum.lower_) / spectrum.lower_);
+	return spectrum.lower_ * std::exp(detail::LogMoment(spectrum.slope_ + 2 * width, width));
+}
 } // namespace quokka::dust::gsd
 #endif

@@ -118,25 +118,24 @@ auto problem_main() -> int
 	namespace gsd = quokka::dust::gsd;
 	auto const spectrum =
 	    gsd::ReconstructBin({.number_ = 1, .density_ = 3.75, .momentum_ = {}}, {.lower_ = 1, .upper_ = 2, .grainDensity_ = 3 / (4 * gsd::pi)});
-	gsd::BinMoments moments{};
-	if (spectrum.status_ != gsd::Status::success || gsd::ComputeMoments(spectrum.spectrum_, moments) != gsd::Status::success) {
+	if (spectrum.status_ != gsd::Status::success) {
 		return 1;
 	}
-	failures += static_cast<int>(!(std::abs(gsd::ComputeDragRadius(moments) - 45. / 28.) <= 1.e-10));
+	failures += static_cast<int>(!(std::abs(gsd::ComputeDragRadius(spectrum.spectrum_) - 45. / 28.) <= 1.e-10));
 	DustSources<DustGsdEvolution>::DustCoefficientState coefficient{};
 	coefficient.rhoGas = 1;
 	coefficient.soundSpeed = 1;
 	coefficient.rhoDust[0] = 1;
-	coefficient.dragRadius[0] = gsd::ComputeDragRadius(moments);
+	coefficient.dragRadius[0] = gsd::ComputeDragRadius(spectrum.spectrum_);
 	coefficient.grainDensity[0] = 3 / (4 * gsd::pi);
 	auto const alpha = DustSources<DustGsdEvolution>::ComputeReciprocalStoppingTimeKwokGsd(coefficient, false);
 	Real const expected = 2 * std::numbers::sqrt2_v<Real> / (std::sqrt(gsd::pi * (5. / 3.)) * (3 / (4 * gsd::pi)) * (45. / 28.));
 	failures += static_cast<int>(!(std::abs(alpha[0] / expected - 1) <= 1.e-10) || alpha[1] != 0);
 	auto const point = gsd::ReconstructBin({.number_ = 1, .density_ = 8, .momentum_ = {}}, {.lower_ = 1, .upper_ = 2, .grainDensity_ = 3 / (4 * gsd::pi)});
-	if (point.status_ != gsd::Status::success || gsd::ComputeMoments(point.spectrum_, moments) != gsd::Status::success) {
+	if (point.status_ != gsd::Status::success) {
 		return 1;
 	}
-	failures += static_cast<int>(!(std::abs(gsd::ComputeDragRadius(moments) - 2) <= 1.e-12));
+	failures += static_cast<int>(!(std::abs(gsd::ComputeDragRadius(point.spectrum_) - 2) <= 1.e-12));
 
 	sim.evolve();
 	Real stopTime = 0;

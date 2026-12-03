@@ -170,10 +170,8 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 	// and the grain material density [M/L^3] in component 2*group+1.
 	auto PrepareDragProperties(amrex::MultiFab const &state, amrex::MultiFab &properties) const -> bool
 	{
-		using quokka::dust::gsd::BinMoments;
 		using quokka::dust::gsd::BinState;
 		using quokka::dust::gsd::ComputeDragRadius;
-		using quokka::dust::gsd::ComputeMoments;
 		using quokka::dust::gsd::ReconstructBin;
 		using quokka::dust::gsd::Status;
 		auto const input = state.const_arrays();
@@ -200,22 +198,14 @@ template <typename problem_t> struct DustGsdSources<problem_t, true> {
 					// Each material has one more edge than bins.
 					int const edge = group + s;
 					auto const rebuilt = ReconstructBin(bin, {config.edges_[edge], config.edges_[edge + 1], density}, reconstruction);
-					BinMoments moments{};
-					if (rebuilt.status_ != Status::success || ComputeMoments(rebuilt.spectrum_, moments) != Status::success) {
+					if (rebuilt.status_ != Status::success) {
 						flags[b](i, j, k) = 1;
 						return;
 					}
-					Real radius = 0;
-					if (bin.number_ > 0) {
-						if (moments.second_ <= 0) {
-							flags[b](i, j, k) = 1;
-							return;
-						}
-						radius = ComputeDragRadius(moments);
-						if (!std::isfinite(radius) || radius <= 0) {
-							flags[b](i, j, k) = 1;
-							return;
-						}
+					Real const radius = ComputeDragRadius(rebuilt.spectrum_);
+					if (bin.number_ > 0 && (!std::isfinite(radius) || radius <= 0)) {
+						flags[b](i, j, k) = 1;
+						return;
 					}
 					output[b](i, j, k, 2 * group) = radius;
 					output[b](i, j, k, 2 * group + 1) = density;
