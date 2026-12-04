@@ -11,7 +11,7 @@
 
 #include "QuokkaSimulation.hpp"
 #include "SimulationData.hpp"
-#include "fundamental_constants.H"
+#include "util/fundamental_constants.hpp"
 #include "hydro/hydro_system.hpp"
 #include "particles/deuterium_stellar_model.hpp"
 #include "particles/particle_types.hpp"
