@@ -160,3 +160,4 @@ auto problem_main() -> int
 	}
 	return status;
 }
+// symphony-lite cancellation test: do not merge
