@@ -49,5 +49,5 @@ checkpoint_interval = -1
 # Checks performed by the OrionRestart problem
 # *****************************************************************
 orion.rtol = 1.0e-10  # composite mean density and vdisp vs the converter's targets
-orion.divb_tol = 1.0e-10  # dx |div B| / max|B| on every level
+orion.divb_tol = 1.0e-6  # dx |div B| / max|B| on every level; the ORION2 snapshot itself carries 2.7e-7 on level 0
 orion.mass_rtol = 1.0e-10  # composite mass conservation over the run

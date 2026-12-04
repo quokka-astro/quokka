@@ -136,6 +136,14 @@ def read_hierarchy(f: h5py.File, max_level: int) -> tuple[list[Level], dict[str,
     for lv in levels[:-1]:
         if lv.ref_ratio != 2:
             sys.exit(f"error: level {lv.lev} has refinement ratio {lv.ref_ratio}; only 2 is supported")
+    # Quokka derives the cell size from the base grid, so use dx_l = dx_0 / 2^l. ORION2 may store a
+    # slightly different dx on fine levels (e.g. 8e-7 relative on levels >= 3), which would bias the
+    # composite (volume-weighted) statistics.
+    for lv in levels[1:]:
+        dx_exact = levels[0].dx / 2**lv.lev
+        if abs(lv.dx / dx_exact - 1.0) > 1e-14:
+            print(f"note: level {lv.lev} stores dx = {lv.dx:.17g}; using dx_0 / 2^{lv.lev} = {dx_exact:.17g}", file=sys.stderr)
+        lv.dx = dx_exact
     return levels, comp
 
 
