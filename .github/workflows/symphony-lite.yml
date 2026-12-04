@@ -46,6 +46,8 @@ jobs:
         with:
           submodules: recursive
 
+      # Skipped as in the other CI: HydroWaveConvergence (slow; it has its own
+      # workflow) and RadMatterCoupling* (excluded by the Azure GPU pipelines).
       - name: Build and test (${{ matrix.backend }})
         run: >-
           ~/symphony-lite/bin/spur-ci --backend ${{ matrix.backend }}
