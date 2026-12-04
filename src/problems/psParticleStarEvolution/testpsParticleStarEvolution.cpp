@@ -16,6 +16,7 @@
 #include "particles/deuterium_stellar_model.hpp"
 #include "particles/particle_types.hpp"
 #include "util/BC.hpp"
+#include "gcem.hpp"
 
 #include <cmath>
 #include <numeric>
@@ -31,10 +32,11 @@ constexpr double T0 = 10.0;	      // K
 constexpr double mu = 2.33 * C::m_p;  // mean molecular weight
 constexpr double gamma_ = 5. / 3.;
 constexpr double CV = 1. / (gamma_ - 1.) / mu * C::k_B;
-const double cs = std::sqrt(gamma_ * C::k_B * T0 / mu); // NOLINT
+constexpr double cs = gcem::sqrt(gamma_ * C::k_B * T0 / mu);
 constexpr double B0 = 9.14e-6;	      // negligible field so that cf ~ cs (beta >> 1)
-constexpr double rho0 = 1.0e-8 * C::m_p;			  
-constexpr double initial_Erad = 1.0e-30 * CV * rho0 * T0;
+double rho0 = 1.0e-8 * C::m_p; // NOLINT ambient density [g cm^-3], overridden by problem.rho0
+// Radiation energy floor must be a compile-time constant, so it uses the default rho0.
+constexpr double Erad_floor_ = 1.0e-30 * CV * (1.0e-8 * C::m_p) * T0;
 constexpr double dt_ = 0.1 * quokka::seconds_per_year;
 constexpr double chat_over_c = 1.0;
 //AMREX_GPU_MANAGED double M0_in_Msun = 0.1; // NOLINT initial particle mass
@@ -70,7 +72,7 @@ template <> struct Physics_Traits<ParticleStar> : DefaultPhysicsTraits {
 
 template <> struct RadSystem_Traits<ParticleStar> {
 	static constexpr double c_hat_over_c = chat_over_c;
-	static constexpr double Erad_floor = initial_Erad;
+	static constexpr double Erad_floor = Erad_floor_;
 	static constexpr int beta_order = 0;
 	static constexpr double energy_unit = C::ev2erg; // set boundary unit to eV
 	// Single group: FUV, 6 eV to 13.6 eV
@@ -119,7 +121,7 @@ template <> void QuokkaSimulation<ParticleStar>::setInitialConditionsOnGrid(quok
 	const double yp = 0.0;
 	const double zp = 0.0;
 
-	const auto Erad0 = initial_Erad;
+	const double Erad0 = 1.0e-30 * CV * rho0 * T0;
 
 	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
 		const double x = prob_lo[0] + (i * dx[0]);   // LOCAL dx
@@ -206,6 +208,9 @@ auto problem_main() -> int
 {
         int status = 0;
 	
+	const amrex::ParmParse pp("problem");
+	pp.query("rho0", rho0);
+
 	QuokkaSimulation<ParticleStar> sim;
 	sim.reconstructionOrder_ = 3;
 	sim.cflNumber_ = 0.3;
