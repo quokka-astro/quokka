@@ -114,8 +114,11 @@ jobs:
           ARTIFACTS: ${{ runner.temp }}/artifacts
         run: |
           # PROBLEMS is a space-separated list of directory names (split here on
-          # purpose); build_and_test.sh checks each.
-          ~/symphony-lite/bin/spur-ci --backend "$BACKEND" --artifacts "$ARTIFACTS" \
+          # purpose); build_and_test.sh checks each. exec, so that spur-ci itself
+          # gets the signal when Actions cancels the step, and cancels its Spur
+          # job: the shell would hold the signal until spur-ci exits, and the
+          # runner kills the process tree 10 s later.
+          exec ~/symphony-lite/bin/spur-ci --backend "$BACKEND" --artifacts "$ARTIFACTS" \
             -- .github/workflows/symphony-lite/build_and_test.sh "$BACKEND" "$SUITE" $PROBLEMS
 
       - name: Upload test output
