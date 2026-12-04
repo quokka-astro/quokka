@@ -31,8 +31,11 @@ The radiation flux is set to zero (ORION2 uses flux-limited diffusion and stores
 The target values are recorded in <outdir>/metadata.yaml so that a Quokka run can verify them.
 
 Example:
-    uv run --python .venv python scripts/python/orion2_to_quokka_checkpoint.py \\
-        chk.0000.3d.hdf5 chk_orion --length 3.0857e18 --mean-density 1e-20 --vdisp 1e5
+    uv venv && uv pip install h5py numpy
+    .venv/bin/python scripts/python/orion2_to_quokka_checkpoint.py \\
+        chk.0000.3d.hdf5 chk_orion --length 1.3886e19 --mean-density 4e-21 --vdisp 2e5
+
+See docs/markdown/orion2_conversion.md for the full workflow.
 """
 
 from __future__ import annotations

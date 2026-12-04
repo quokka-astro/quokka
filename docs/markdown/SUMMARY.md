@@ -40,6 +40,7 @@
 - [Runtime parameters](parameters.md)
 - [In-situ analysis](insitu_analysis.md)
 - [Postprocessing](postprocessing.md)
+- [Restarting from an ORION2 checkpoint](orion2_conversion.md)
 - [Debugging simulation instability](instability.md)
 - [Runtime calculator](runtime_calculator.md)
 
