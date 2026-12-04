@@ -7,10 +7,13 @@ name: 🎻 symphony-lite GPU
 # Two suites, as Azure's quick and full pipelines:
 # - quick, on every push to a pull request: builds and tests only the problems
 #   the PR changes under src/problems/, and nothing if it changes none.
-# - full, on request: the whole 3D suite. Comment `/symphony-lite run` on a
-#   pull request (symphony-lite-command.yml), or run this workflow by hand.
+# - full: the whole 3D suite, in the merge queue, and on request: comment
+#   `/symphony-lite run` on a pull request (symphony-lite-command.yml), or run
+#   this workflow by hand.
 "on":
   pull_request:
+    branches: [ development ]
+  merge_group:
     branches: [ development ]
   workflow_dispatch:
     inputs:
@@ -24,8 +27,11 @@ name: 🎻 symphony-lite GPU
         type: string
         default: ""
 
+# One run per pull request and suite. The merge queue shares one group: each
+# queue group contains the ones ahead of it, so the newest supersedes the rest
+# (this check is advisory, not required, so the queue doesn't wait for it).
 concurrency:
-  group: symphony-lite-${{ github.event.pull_request.number || github.ref }}-${{ inputs.suite || 'quick' }}
+  group: symphony-lite-${{ github.event.pull_request.number || (github.event_name == 'merge_group' && 'merge-queue') || github.ref }}-${{ inputs.suite || (github.event_name == 'merge_group' && 'full') || 'quick' }}
   cancel-in-progress: true
 
 permissions:
@@ -33,7 +39,7 @@ permissions:
 
 jobs:
   check_changes:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'workflow_dispatch'
     uses: ./.github/workflows/check_changes.yml
     with:
       workflow_file: '.github/workflows/symphony-lite.yml'
@@ -43,14 +49,16 @@ jobs:
     needs: check_changes
     # The self-hosted runners execute workflow steps as a shared account, so
     # code from forks must never reach them: only manual runs (which need write
-    # access) and pull requests from branches of this repository. The runners
+    # access), the merge queue (which holds only approved pull requests) and
+    # pull requests from branches of this repository. The runners
     # also refuse anything else in a job-started hook, which a fork's copy of
     # this file can't remove.
     if: >-
       !cancelled() &&
       (github.event_name == 'workflow_dispatch' ||
        (needs.check_changes.outputs.has_non_docs_changes == 'true' &&
-        github.event.pull_request.head.repo.full_name == github.repository))
+        (github.event_name == 'merge_group' ||
+         github.event.pull_request.head.repo.full_name == github.repository)))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -64,7 +72,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
-          SUITE: ${{ inputs.suite || 'quick' }}
+          SUITE: ${{ inputs.suite || (github.event_name == 'merge_group' && 'full') || 'quick' }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.sha }}
         run: |
