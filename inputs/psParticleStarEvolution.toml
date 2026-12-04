@@ -1,0 +1,32 @@
+# Uniform-grid Bondi accretion onto a single Star particle (toy stellar evolution validation)
+# Domain sized so that r_B ~ 0.1 * dx, putting the accretion in the sub-grid Bondi regime.
+
+geometry.prob_lo = [-1.2e19, -1.2e19, -1.2e19]
+geometry.prob_hi = [ 1.2e19,  1.2e19,  1.2e19]
+quokka.bc = ["foextrap", "foextrap", "foextrap"]
+
+amr.n_cell = [64, 64, 64]
+amr.max_level = 1
+amr.blocking_factor = 16
+amr.max_grid_size = 32
+amr.n_error_buf = 3  # minimum 3 cell buffer around tagged cells
+amr.grid_eff = 0.7  # default
+
+do_reflux = 1
+do_subcycle = 0
+do_tracers = 0
+
+max_timesteps = 1000
+
+particles.verbose = 1
+particles.use_luminosity_table = false
+#particles.rad_table = "./bol_nozero.csv"
+
+initial_dt = 3.15576e6
+
+problem.rho0 = 1.6726e-24  # ~ m_p (n_H ~ 1)
+plotfile_interval = 100
+checkpoint_interval = 1000
+tiny_profiler.enabled = 0
+
+density_floor = 1e-30  # g cm^-3
