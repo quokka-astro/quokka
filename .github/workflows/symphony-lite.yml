@@ -3,17 +3,29 @@ name: 🎻 symphony-lite GPU
 # Build and test Quokka on real GPUs: the AMD MI210 on moth (rocm) and the
 # NVIDIA RTX PRO 6000 on magpie (cuda), through the symphony-lite Spur cluster.
 # Each job runs in a rootless container with no network except an HTTPS proxy.
+#
+# Two suites, as Azure's quick and full pipelines:
+# - quick, on every push to a pull request: builds and tests only the problems
+#   the PR changes under src/problems/, and nothing if it changes none.
+# - full, on request: the whole 3D suite. Comment `/symphony-lite run` on a
+#   pull request (symphony-lite-command.yml), or run this workflow by hand.
 "on":
-  push:
-    branches: [ development ]
   pull_request:
     branches: [ development ]
-  merge_group:
-    branches: [ development ]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "full: the whole 3D suite; quick: only the problems changed against development"
+        type: choice
+        options: [ full, quick ]
+        default: full
+      pr:
+        description: "Pull request this run is for (set by /symphony-lite run; for the record only)"
+        type: string
+        default: ""
 
 concurrency:
-  group: ${{ github.ref }}-${{ github.head_ref }}-symphony-lite
+  group: symphony-lite-${{ github.event.pull_request.number || github.ref }}-${{ inputs.suite || 'quick' }}
   cancel-in-progress: true
 
 permissions:
@@ -21,20 +33,67 @@ permissions:
 
 jobs:
   check_changes:
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/check_changes.yml
     with:
       workflow_file: '.github/workflows/symphony-lite.yml'
 
-  gpu:
-    name: ${{ matrix.backend }}
+  plan:
+    name: plan
     needs: check_changes
-    # The self-hosted runner executes workflow steps as a shared account, so
-    # code from forks must never reach it: only pushes, the merge queue,
-    # manual runs and pull requests from branches of this repository.
+    # The self-hosted runners execute workflow steps as a shared account, so
+    # code from forks must never reach them: only manual runs (which need write
+    # access) and pull requests from branches of this repository. The runners
+    # also refuse anything else in a job-started hook, which a fork's copy of
+    # this file can't remove.
     if: >-
-      needs.check_changes.outputs.has_non_docs_changes == 'true' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+      !cancelled() &&
+      (github.event_name == 'workflow_dispatch' ||
+       (needs.check_changes.outputs.has_non_docs_changes == 'true' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      suite: ${{ steps.plan.outputs.suite }}
+      problems: ${{ steps.plan.outputs.problems }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SUITE: ${{ inputs.suite || 'quick' }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$SUITE" = full ]; then
+            echo "suite=full" >> "$GITHUB_OUTPUT"
+            echo "Full suite on \`${GITHUB_REF_NAME}\` @ ${SHA:0:12}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Files changed against development, as Azure's quick pipelines see them.
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          else
+            files=$(gh api "repos/$REPO/compare/development...$SHA" --jq '.files[].filename')
+          fi
+          # Directory names only; anything else in a name is dropped here.
+          problems=$(printf '%s\n' "$files" | sed -n 's|^src/problems/\([A-Za-z0-9_-]*\)/.*|\1|p' | sort -u | paste -sd' ' -)
+          echo "suite=quick" >> "$GITHUB_OUTPUT"
+          echo "problems=$problems" >> "$GITHUB_OUTPUT"
+          if [ -z "$problems" ]; then
+            echo "No problems changed under \`src/problems/\`, so the quick suite has nothing to run. Comment \`/symphony-lite run\` for the full suite." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Quick suite: building and testing \`${problems// /\`, \`}\`. Comment \`/symphony-lite run\` for the full suite." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  gpu:
+    name: ${{ matrix.backend }} (${{ needs.plan.outputs.suite }})
+    needs: plan
+    if: needs.plan.outputs.suite == 'full' || needs.plan.outputs.problems != ''
     runs-on: [self-hosted, symphony-lite]
     timeout-minutes: 360
     strategy:
@@ -46,19 +105,23 @@ jobs:
         with:
           submodules: recursive
 
-      # Skipped as in the other CI: HydroWaveConvergence (slow; it has its own
-      # workflow) and RadMatterCoupling* (excluded by the Azure GPU pipelines).
-      - name: Build and test (${{ matrix.backend }})
-        run: >-
-          ~/symphony-lite/bin/spur-ci --backend ${{ matrix.backend }}
-          --artifacts "${{ runner.temp }}/artifacts"
-          -- .github/workflows/symphony-lite/build_and_test.sh ${{ matrix.backend }}
-          -k 'not HydroWaveConvergence and not RadMatterCoupling and not RadMatterCouplingRSLA'
+      # The tests left out of both suites are listed in build_and_test.sh (SKIP).
+      - name: Build and test (${{ matrix.backend }}, ${{ needs.plan.outputs.suite }})
+        env:
+          BACKEND: ${{ matrix.backend }}
+          SUITE: ${{ needs.plan.outputs.suite }}
+          PROBLEMS: ${{ needs.plan.outputs.problems }}
+          ARTIFACTS: ${{ runner.temp }}/artifacts
+        run: |
+          # PROBLEMS is a space-separated list of directory names (split here on
+          # purpose); build_and_test.sh checks each.
+          ~/symphony-lite/bin/spur-ci --backend "$BACKEND" --artifacts "$ARTIFACTS" \
+            -- .github/workflows/symphony-lite/build_and_test.sh "$BACKEND" "$SUITE" $PROBLEMS
 
       - name: Upload test output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: symphony-lite-${{ matrix.backend }}
+          name: symphony-lite-${{ matrix.backend }}-${{ needs.plan.outputs.suite }}
           path: ${{ runner.temp }}/artifacts
           if-no-files-found: ignore
