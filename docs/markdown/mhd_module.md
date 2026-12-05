@@ -116,6 +116,25 @@ separate, fully operator-split solve after the hydrodynamic update.
   synchronised with the magnetized total energy to avoid large truncation errors
   in the internal energy in high Mach number regions.
 
+## Boris correction
+
+In strongly magnetised, low-density gas the Alfvén speed can exceed the flow speeds by orders of magnitude and then sets the time step. The Boris correction adds an extra inertia \\(\rho\_A = B^2/c\_B^2\\) to the gas, which caps the Alfvén and fast speeds near a reduced speed of light \\(c\_B\\) and so allows a longer step. Quokka uses the time-weighted form of He (2026, "An adaptive Boris correction for magnetohydrodynamics", submitted to the Open Journal of Astrophysics): during a step, \\(\rho\_A\\) is a frozen cell-centred coefficient, the conserved variables are \\(\rho\\), \\((\rho+\rho\_A)\mathbf{u}\\), \\(E+\tfrac{1}{2}\rho\_A u^2\\) and \\(\mathbf{B}\\), and the fluxes are those of ideal MHD. This system is hyperbolic for every state, also when the gas moves.
+
+Set `mhd.boris_correction` to choose how \\(\rho\_A\\) is set. With \\(\mu\_A = 1+\rho\_A/\rho\\) and the floor speed \\(c\_{\rm floor} = \max(c\_{B,0}, k\_u |\mathbf{u}|)\\):
+
+- `none` (default): ideal MHD.
+- `global`: the classical correction, \\(\mu\_A = 1 + v\_A^2/c\_{\rm floor}^2\\) in every cell.
+- `adaptive`: each cell gets the least inertia with which it is stable at the current time step, and never more than the global correction. A cell whose ideal signal speed fits the budget \\(S\_\ast = \beta C \Delta x\_{\min}/\Delta t\\) of the step stays in ideal MHD. Only the cells that limit the step are corrected, so the global time step comes with much smaller errors.
+- `rempel`: \\(\mu\_A = \sqrt{1+(v\_A/c\_{\rm floor})^4}\\) in every cell, an isotropic form of the sharpened global correction of Rempel (2017, ApJ, 834, 10), for comparison.
+
+At a face between two cells, each side of the Riemann problem uses the \\(\rho\_A\\) of its own cell: the local Lax–Friedrichs solver becomes a two-inertia HLL solver, and the HLLD solver a two-inertia HLLD solver. Faces where both cells have \\(\rho\_A = 0\\) use the unchanged HLLD solver. On AMR hierarchies, the coarse state is converted to the Boris variables around the reflux.
+
+Momentum sources act on \\((\rho+\rho\_A)\mathbf{u}\\), the momentum that the fluxes update. The extra inertia of a step is chosen from the state at its start, before the first Strang half-step, and is used by both half-steps, the hydrodynamic update and the gravity kick. A kick by the acceleration \\(\mathbf{g}\\) over \\(\Delta t\\) then gives \\(\mathbf{u}' = \mathbf{u} + \rho\mathbf{g}\Delta t/(\rho+\rho\_A) = \mathbf{u} + \mathbf{g}\Delta t/\mu\_A\\), the same factor \\(1/\mu\_A\\) by which the pressure gradient and the Lorentz force accelerate the cell, so a corrected cell keeps its hydrostatic balance. The total energy changes by the change of the kinetic energy \\(\tfrac{1}{2}\rho u^2\\), and the internal energy is unchanged. This holds for self-gravity and for every Strang-split source (user sources, turbulence driving, dust drag): each acts on the physical state as without the correction, and its momentum change \\(\delta\mathbf{m}\\) is then taken as an impulse on \\((\rho+\rho\_A)\mathbf{u}\\), \\(\mathbf{u}' = [(\rho\_0+\rho\_A)\mathbf{u}\_0 + \delta\mathbf{m}]/(\rho+\rho\_A)\\), with \\(\rho\_0\\) and \\(\mathbf{u}\_0\\) the state before the source and \\(\rho\\) the density after it. In a Jeans wave along the field this gives \\(\omega^2 = (c\_s^2k^2 - 4\pi G\rho\_0)/\mu\_A\\), with the Jeans length of ideal MHD. Cells with \\(\rho\_A = 0\\) are updated exactly as without the correction. The tests `MHDBorisAtmosphere` (a stratified atmosphere under gravity) and `MHDBorisJeans`, `MHDBorisJeansGrowing` (self-gravity) check this.
+
+Choose \\(c\_{B,0}\\) above the flow and sound speeds that drive the dynamics. The time step then follows from \\(c\_{B,0}\\) instead of from the largest Alfvén speed. The test problem `MHDBoris` (`inputs/MHDBoris*.toml`) runs linear waves and an Alfvén pulse with each mode.
+
+Limitations: the adaptive mode has been tested on a single level only; the global mode also on two levels with a static refined region. With dust enabled, the time step still includes the ideal fast speed, so the correction gives no longer step. The correction cannot be used with radiation: the radiation force on a gas with extra inertia is not part of the method. Momentum changes made outside the Strang-split sources and the gravity kick (in `computeAfterLevelAdvance`, or by particle feedback) act on \\(\rho\mathbf{u}\\) without the extra inertia.
+
 ## Runtime controls
 
 The following input parameters tune the MHD discretization and are documented in

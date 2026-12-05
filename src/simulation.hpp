@@ -317,6 +317,9 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 #endif // AMREX_SPACEDIM == 3
 	virtual void computeBeforeTimestep() = 0;
 	virtual void computeAfterTimestep() = 0;
+	// called right before / after the flux-register correction of the cell-centered state on level lev
+	virtual void preRefluxHook(int /*lev*/) {}
+	virtual void postRefluxHook(int /*lev*/) {}
 	virtual void computeAfterEvolve(amrex::Vector<amrex::Real> &initSumCons) = 0;
 	virtual void fillPoissonRhsAtLevel(amrex::MultiFab &rhs, int lev) = 0;
 	virtual void applyPoissonGravityAtLevel(amrex::MultiFab const &phi, int lev, amrex::Real dt) = 0;
@@ -2433,7 +2436,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::timeStepWithSubcycl
 
 		if (do_reflux != 0) {
 			if (flux_reg_[lev + 1] != nullptr) {
+				preRefluxHook(lev);
 				flux_reg_[lev + 1]->Reflux(state_new_cc_[lev], 1.0, 0, 0, state_new_cc_[lev].nComp(), geom[lev]);
+				postRefluxHook(lev);
 			}
 			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 				if (emf_reg_[lev + 1] != nullptr) {
