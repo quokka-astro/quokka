@@ -56,6 +56,7 @@ struct DefaultPhysicsTraits {
 	static constexpr int numPassiveScalars = numMassScalars + 0;
 	static constexpr bool is_radiation_enabled = false;
 	static constexpr bool is_dust_enabled = false;
+	static constexpr bool is_dust_gsd_enabled = false;
 	static constexpr bool is_self_gravity_enabled = false;
 	static constexpr bool is_mhd_enabled = false;
 	static constexpr ResistivityModel resistivity_model = ResistivityModel::none;
@@ -80,20 +81,23 @@ template <typename problem_t> struct Physics_Traits : DefaultPhysicsTraits {};
 
 // this struct stores the indices at which quantities start
 template <typename problem_t> struct Physics_Indices {
+	static_assert(!Physics_Traits<problem_t>::is_dust_gsd_enabled || Physics_Traits<problem_t>::is_dust_enabled, "Dust GSD requires dust to be enabled.");
+	static constexpr int numDustVarsPerGroup = Physics_Traits<problem_t>::is_dust_gsd_enabled ? 5 : 4;
+
 	// number of cc quantities
 	// the hydro variables are always allocated: is_hydro_enabled only controls whether they are advected,
 	// so the gas state (and any Strang-split sources acting on it) exists even when hydro is disabled
 	static constexpr int nvarTotal_cc =
 	    Physics_Traits<problem_t>::numPassiveScalars + Physics_NumVars::numHydroVars +
-	    Physics_NumVars::numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups * static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled) +
+	    numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups * static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled) +
 	    Physics_NumVars::numRadVarsPerGroup * Physics_Traits<problem_t>::nGroups * static_cast<int>(Physics_Traits<problem_t>::is_radiation_enabled);
 
 	// cell-centered
 	static constexpr int hydroFirstIndex = 0;
 	static constexpr int pscalarFirstIndex = Physics_NumVars::numHydroVars;
 	static constexpr int dustFirstIndex = pscalarFirstIndex + Physics_Traits<problem_t>::numPassiveScalars;
-	static constexpr int radFirstIndex = dustFirstIndex + Physics_NumVars::numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups *
-								  static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled);
+	static constexpr int radFirstIndex =
+	    dustFirstIndex + numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups * static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled);
 	// face-centered
 	static constexpr int nvarPerDim_fc = Physics_NumVars::numMHDVars_per_dim * static_cast<int>(Physics_Traits<problem_t>::is_mhd_enabled);
 	static constexpr int nvarTotal_fc = AMREX_SPACEDIM * nvarPerDim_fc;
