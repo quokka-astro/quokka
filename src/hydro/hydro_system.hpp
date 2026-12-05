@@ -116,10 +116,16 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 						       std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc)
 	    -> amrex::GpuArray<amrex::Real, 3>;
 
-	// extra inertia rho_A of the Boris correction (see hydro/boris.hpp), including ghost cells.
+	// extra inertia rho_A of the Boris correction (see hydro/boris.hpp), in the valid cells and nghost ghost cells.
 	// s_target is the largest signal speed an adaptive cell may have: beta * CFL * dx / dt.
 	static void ComputeBorisInertia(amrex::MultiFab &rhoA_mf, amrex::MultiFab const &cons_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
-					quokka::boris::Params const &boris, amrex::Real s_target);
+					quokka::boris::Params const &boris, amrex::Real s_target, amrex::IntVect const &nghost);
+
+	// Boris correction: take the momentum change of an operator-split source as an impulse on (rho + rho_A) u
+	// (see quokka::boris::SourceVelocity). consOld_mf is the state before the source, consVar_mf the state after it.
+	// The kinetic energy follows the new momentum; the source's changes to the density and to the rest of the energy
+	// are kept. Cells with rho_A = 0, or whose density and momentum the source did not change, are left as they are.
+	static void ApplyBorisToSource(amrex::MultiFab &consVar_mf, amrex::MultiFab const &consOld_mf, amrex::MultiFab const &rhoA_mf);
 
 	static auto CheckStatesValid(amrex::MultiFab const &cons_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf) -> bool;
 
@@ -511,7 +517,7 @@ void HydroSystem<problem_t>::ComputeMaxSignalSpeed(amrex::Array4<const amrex::Re
 template <typename problem_t>
 void HydroSystem<problem_t>::ComputeBorisInertia(amrex::MultiFab &rhoA_mf, amrex::MultiFab const &cons_mf,
 						 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf, quokka::boris::Params const &boris,
-						 const amrex::Real s_target)
+						 const amrex::Real s_target, amrex::IntVect const &nghost)
 {
 	const BL_PROFILE("HydroSystem::ComputeBorisInertia()");
 
@@ -525,7 +531,7 @@ void HydroSystem<problem_t>::ComputeBorisInertia(amrex::MultiFab &rhoA_mf, amrex
 #endif
 	auto rhoA = rhoA_mf.arrays();
 
-	amrex::ParallelFor(rhoA_mf, rhoA_mf.nGrowVect(), [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+	amrex::ParallelFor(rhoA_mf, nghost, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
 		cons_fc[0] = cons_fc_x0[bx];
 #if AMREX_SPACEDIM >= 2
@@ -1353,6 +1359,41 @@ void HydroSystem<problem_t>::ConvertBorisVariables(amrex::MultiFab &consVar_mf, 
 			v_sq += v * v;
 		}
 		consVar[bx](i, j, k, energy_index) += (to_boris ? 0.5 : -0.5) * rhoA * v_sq;
+	});
+}
+
+template <typename problem_t>
+void HydroSystem<problem_t>::ApplyBorisToSource(amrex::MultiFab &consVar_mf, amrex::MultiFab const &consOld_mf, amrex::MultiFab const &rhoA_mf)
+{
+	auto consVar = consVar_mf.arrays();
+	auto const &consOld = consOld_mf.const_arrays();
+	auto const &rhoA_arrs = rhoA_mf.const_arrays();
+
+	amrex::ParallelFor(consVar_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+		const double rhoA = rhoA_arrs[bx](i, j, k);
+		if (rhoA == 0.0) {
+			return;
+		}
+		const double rho0 = consOld[bx](i, j, k, density_index);
+		const double rho = consVar[bx](i, j, k, density_index);
+		bool changed = (rho != rho0);
+		for (int n = x1Momentum_index; n <= x3Momentum_index; ++n) {
+			changed = changed || (consVar[bx](i, j, k, n) != consOld[bx](i, j, k, n));
+		}
+		if (!changed) {
+			return;
+		}
+		double ke_src = 0.0; // kinetic energy of the momentum the source gave
+		double ke_new = 0.0; // kinetic energy of the momentum with the extra inertia
+		for (int n = x1Momentum_index; n <= x3Momentum_index; ++n) {
+			const double m_src = consVar[bx](i, j, k, n);
+			const double m0 = consOld[bx](i, j, k, n);
+			const double m_new = rho * quokka::boris::SourceVelocity(m0 / rho0, rho0, rho, m_src - m0, rhoA);
+			ke_src += 0.5 * m_src * m_src / rho;
+			ke_new += 0.5 * m_new * m_new / rho;
+			consVar[bx](i, j, k, n) = m_new;
+		}
+		consVar[bx](i, j, k, energy_index) += ke_new - ke_src;
 	});
 }
 

@@ -19,4 +19,10 @@ if(AMReX_SPACEDIM EQUAL 3)
     COMMAND MHDBoris ../inputs/MHDBorisRempel.toml
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
   set_tests_properties(MHDBorisRempel PROPERTIES LABELS "MHD")
+
+  add_test(
+    NAME MHDBorisAtmosphere
+    COMMAND MHDBoris ../inputs/MHDBorisAtmosphere.toml
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+  set_tests_properties(MHDBorisAtmosphere PROPERTIES LABELS "MHD")
 endif()

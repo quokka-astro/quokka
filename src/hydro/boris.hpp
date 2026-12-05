@@ -89,6 +89,17 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto NeededGamma(const double uabs, con
 	}
 	return std::max(1.0, (cf * cf / (s_target - uabs) + uabs) / s_target);
 }
+
+/// One velocity component after a momentum source (gravity, driving, a user source) with the Boris correction.
+/// The source acts on the momentum the fluxes update, m_B = (rho + rhoA) u, so its impulse dm accelerates the gas
+/// by dm / (rho + rhoA): a force per mass g gives g / gamma_A, the factor of the pressure gradient and the Lorentz
+/// force, and a corrected cell keeps its hydrostatic balance. u0 and rho0 are the velocity and density before the
+/// source, rho the density after it. Written as a correction to u0, so that m_B is not formed where rhoA >> rho.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto SourceVelocity(const double u0, const double rho0, const double rho, const double dm, const double rhoA)
+    -> double
+{
+	return u0 + (dm + (rho0 - rho) * u0) / (rho + rhoA);
+}
 /// HLL flux for two cells with different extra inertia (rhoA_L for x < 0, rhoA_R for x > 0), from the integral
 /// conservation law over the fan [S_L, S_R] (S_L <= 0 <= S_R, S_L < S_R). One star state (rho*, u*, E*) fills the
 /// fan; its momentum is (rho* + rhoA_L) u* on the left of the face and (rho* + rhoA_R) u* on the right.

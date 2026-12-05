@@ -29,6 +29,7 @@ namespace filesystem = experimental::filesystem;
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <tuple>
@@ -421,7 +422,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void addStrangSplitSources(amrex::MultiFab &state, int lev, amrex::Real time, amrex::Real dt_lev);
 	template <SourceOrder Order>
 	auto addStrangSplitSourcesWithBuiltin(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc,
-					      std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time, amrex::Real dt_lev) -> bool;
+					      std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time, amrex::Real dt_lev,
+					      amrex::MultiFab const *rhoA = nullptr) -> bool;
 	template <SourceOrder Order, typename... Fs> static auto callInOrder(Fs &&...fs) -> void
 	{
 		auto funcs = std::forward_as_tuple(std::forward<Fs>(fs)...);
@@ -703,6 +705,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		hpp.query("boris_safety", borisParams_.safety);		  // fraction of the CFL budget an adaptive cell may use
 		if (borisParams_.mode != quokka::boris::Mode::none) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Physics_Traits<problem_t>::is_mhd_enabled, "The Boris correction requires MHD.");
+			// the radiation force on a gas with extra inertia is not part of the method
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!Physics_Traits<problem_t>::is_radiation_enabled, "The Boris correction cannot be used with radiation.");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.speed > 0.0 && std::isfinite(borisParams_.speed),
 							 "mhd.boris_speed must be set to a positive value when the Boris correction is on.");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.safety > 0.0 && borisParams_.safety <= 1.0, "mhd.boris_safety must be in (0, 1].");
@@ -1307,8 +1311,17 @@ template <typename problem_t>
 template <typename QuokkaSimulation<problem_t>::SourceOrder Order>
 auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc,
 								   std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time,
-								   amrex::Real dt) -> bool
+								   amrex::Real dt, amrex::MultiFab const *rhoA) -> bool
 {
+	// Boris correction: keep the hydro state before the sources, so that their momentum change can be taken as an
+	// impulse on (rho + rho_A) u afterwards (HydroSystem::ApplyBorisToSource)
+	std::optional<amrex::MultiFab> state_before_sources;
+	if (rhoA != nullptr) {
+		constexpr int nhydro = HydroSystem<problem_t>::energy_index - HydroSystem<problem_t>::density_index + 1;
+		state_before_sources.emplace(state.boxArray(), state.DistributionMap(), HydroSystem<problem_t>::energy_index + 1, 0);
+		amrex::Copy(*state_before_sources, state, HydroSystem<problem_t>::density_index, HydroSystem<problem_t>::density_index, nhydro, 0);
+	}
+
 	auto const applyDust = [&]() {
 		if constexpr (Physics_Traits<problem_t>::is_dust_enabled && Physics_Traits<problem_t>::is_mhd_enabled) {
 			DustSources<problem_t>::computeDustDragAndLorentz(state, state_fc, dt, dust_omega_drag_, dust_omega_gyro_res_, dustResolvedRkScheme_,
@@ -1411,6 +1424,10 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	};
 
 	callInOrder<Order>(applyDust, applyCooling, applyChemistry, applyTurbulence, applyConduction, applyUserSources);
+
+	if (rhoA != nullptr) {
+		HydroSystem<problem_t>::ApplyBorisToSource(state, *state_before_sources, *rhoA);
+	}
 
 	return (burn_success && cool_success);
 }
@@ -1887,6 +1904,18 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::applyPoissonGrav
 	auto const &phi = phi_mf.const_arrays();
 	auto state = state_new_cc_[lev].arrays();
 
+	// Boris correction: the impulse rho g dt goes to (rho + rho_A) u, with the rho_A of the step just taken, so a
+	// corrected cell is accelerated by g / gamma_A, as by the pressure gradient (see quokka::boris::SourceVelocity)
+	const bool use_boris = borisInertiaIsValid(lev);
+	if (borisParams_.mode != quokka::boris::Mode::none) {
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(use_boris && phi_mf.boxArray() == grids[lev] && phi_mf.DistributionMap() == dmap[lev],
+						 "Boris correction: no extra inertia of the step for the gravity kick on this level.");
+	}
+	amrex::MultiArray4<const amrex::Real> rhoA;
+	if (use_boris) {
+		rhoA = borisInertia_[lev].const_arrays();
+	}
+
 	amrex::ParallelFor(phi_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 		// add operator-split gravitational acceleration
 		const amrex::Real rho = state[bx](i, j, k, HydroSystem<problem_t>::density_index);
@@ -1899,6 +1928,13 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::applyPoissonGrav
 		amrex::Real gx = -0.5 * (phi[bx](i + 1, j, k) - phi[bx](i - 1, j, k)) / dx[0];
 		amrex::Real gy = -0.5 * (phi[bx](i, j + 1, k) - phi[bx](i, j - 1, k)) / dx[1];
 		amrex::Real gz = -0.5 * (phi[bx](i, j, k + 1) - phi[bx](i, j, k - 1)) / dx[2];
+
+		if (use_boris && rhoA[bx](i, j, k) > 0.0) {
+			const amrex::Real inv_gamma_A = rho / (rho + rhoA[bx](i, j, k));
+			gx *= inv_gamma_A;
+			gy *= inv_gamma_A;
+			gz *= inv_gamma_A;
+		}
 
 		px += dt * rho * gx;
 		py += dt * rho * gy;
@@ -2587,9 +2623,29 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 	auto dm = dmap[lev];
 	auto dx = geom[lev].CellSizeArray();
 
+	// Boris correction: choose the extra inertia rho_A of every valid cell for this step, from the state at its start,
+	// before the first Strang half-step. It is frozen for the whole step: both Strang half-steps, both RK stages, the
+	// first-order fallback, the reflux and the gravity kick use it, so every momentum source acts on (rho + rho_A) u as
+	// the fluxes do. The state variables rho, rho u, E are kept when rho_A changes between steps.
+	amrex::MultiFab const *rhoA = nullptr;
+	amrex::Real boris_s_target = 0.0;
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		if (borisParams_.mode != quokka::boris::Mode::none) {
+			if (borisInertia_.size() <= lev) {
+				borisInertia_.resize(lev + 1);
+			}
+			borisInertia_[lev].define(ba_cc, dm, 1, nghost_cc_);
+			const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
+			boris_s_target = borisParams_.safety * cflNumber_ * dx_min / dt_lev;
+			HydroSystem<problem_t>::ComputeBorisInertia(borisInertia_[lev], state_old_cc_tmp, state_old_fc_tmp, borisParams_, boris_s_target,
+								    amrex::IntVect(0));
+			rhoA = &borisInertia_[lev];
+		}
+	}
+
 	// do Strang split source terms (first half-step)
 	auto burn_success_first =
-	    addStrangSplitSourcesWithBuiltin<SourceOrder::forward>(state_old_cc_tmp, state_old_fc_tmp, recal_fluxes_ptr, lev, time, 0.5 * dt_lev);
+	    addStrangSplitSourcesWithBuiltin<SourceOrder::forward>(state_old_cc_tmp, state_old_fc_tmp, recal_fluxes_ptr, lev, time, 0.5 * dt_lev, rhoA);
 
 	// check if reactions failed for source terms. If it failed, return false.
 	if (!burn_success_first) {
@@ -2659,20 +2715,16 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 		AMREX_ASSERT(!state_old_cc_tmp.contains_nan(0, state_old_cc_tmp.nComp()));
 		AMREX_ASSERT(!state_old_cc_tmp.contains_nan()); // check ghost cells
 
-		// Boris correction: choose the extra inertia rho_A of every cell (and ghost cell) for this step.
-		// It is frozen during the step; the state variables rho, rho u, E are kept when it changes between steps.
-		amrex::MultiFab const *rhoA = nullptr;
-		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
-			if (borisParams_.mode != quokka::boris::Mode::none) {
-				if (borisInertia_.size() <= lev) {
-					borisInertia_.resize(lev + 1);
-				}
-				borisInertia_[lev].define(ba_cc, dm, 1, nghost_cc_);
-				const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
-				const amrex::Real s_target = borisParams_.safety * cflNumber_ * dx_min / dt_lev;
-				HydroSystem<problem_t>::ComputeBorisInertia(borisInertia_[lev], state_old_cc_tmp, state_old_fc_tmp, borisParams_, s_target);
-				rhoA = &borisInertia_[lev];
-			}
+		// Boris correction: rho_A of the ghost cells. A ghost cell that is a valid cell of another box (or its periodic
+		// image) takes the rho_A of that cell, so that both boxes compute the same flux at their common face; the other
+		// ghost cells (at a coarse-fine or a physical boundary) get rho_A from their filled state.
+		if (rhoA != nullptr) {
+			amrex::MultiFab rhoA_filled(ba_cc, dm, 1, nghost_cc_);
+			HydroSystem<problem_t>::ComputeBorisInertia(rhoA_filled, state_old_cc_tmp, state_old_fc_tmp, borisParams_, boris_s_target,
+								    rhoA_filled.nGrowVect());
+			amrex::Copy(rhoA_filled, borisInertia_[lev], 0, 0, 1, 0);
+			rhoA_filled.FillBoundary(geom[lev].periodicity());
+			std::swap(borisInertia_[lev], rhoA_filled);
 		}
 
 		auto [FOfluxArrays, FOfaceVel, FOfast_mhd_wavespeeds] =
@@ -2938,7 +2990,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 	// do Strang split source terms (second half-step)
 	auto burn_success_second =
-	    addStrangSplitSourcesWithBuiltin<SourceOrder::reverse>(state_new_cc_[lev], state_new_fc_[lev], recal_fluxes_ptr, lev, time + dt_lev, 0.5 * dt_lev);
+	    addStrangSplitSourcesWithBuiltin<SourceOrder::reverse>(state_new_cc_[lev], state_new_fc_[lev], recal_fluxes_ptr, lev, time + dt_lev, 0.5 * dt_lev, rhoA);
 	if (burn_success_second) {
 		ApplyHydroStateFixup(state_new_cc_[lev], state_new_fc_[lev], lev);
 	}
