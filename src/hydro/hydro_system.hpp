@@ -1094,6 +1094,10 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 
 		// Enforce density floor (do not adjust energies here!!)
 		amrex::Real rho_new = NAN;
+		// A cell whose density is zero or negative (e.g. after a reflux correction removed more mass than it held) is
+		// refilled at rest, at the temperature floor (if one is set): its momentum and internal energy have no meaning
+		// without mass, and keeping its momentum at the floor density gave it speeds near 1e9 cm/s.
+		bool emptied = false;
 		{
 			amrex::Real const rho = state[bx](i, j, k, density_index);
 			rho_new = rho;
@@ -1101,6 +1105,12 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 			if (rho < localDensityFloor) {
 				rho_new = localDensityFloor;
 				state[bx](i, j, k, density_index) = rho_new;
+				if (rho <= 0.0) {
+					emptied = true;
+					state[bx](i, j, k, x1Momentum_index) = 0.0;
+					state[bx](i, j, k, x2Momentum_index) = 0.0;
+					state[bx](i, j, k, x3Momentum_index) = 0.0;
+				}
 
 				if (nscalars_ > 0) {
 					for (int n = 0; n < nscalars_; ++n) {
@@ -1184,7 +1194,7 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 			amrex::GpuArray<Real, nmscalars_> const massScalars = RadSystem<problem_t>::ComputeMassScalars(state[bx], i, j, k);
 			amrex::Real const primTemp = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho_new, Eint, massScalars);
 
-			if (primTemp < tempFloor) {
+			if ((emptied && tempFloor > 0.0) || primTemp < tempFloor) {
 				amrex::Real const prim_eint = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_new, tempFloor, massScalars);
 				state[bx](i, j, k, energy_index) = Ekin + Emag + prim_eint;
 			}
@@ -1193,7 +1203,7 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 			amrex::Real const auxEint = state[bx](i, j, k, internalEnergy_index);
 			amrex::Real const auxTemp = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho_new, auxEint, massScalars);
 
-			if (auxTemp < tempFloor) {
+			if ((emptied && tempFloor > 0.0) || auxTemp < tempFloor) {
 				amrex::Real const new_Eint = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_new, tempFloor, massScalars);
 				state[bx](i, j, k, internalEnergy_index) = new_Eint;
 				// total energy should NOT be updated here
