@@ -130,10 +130,13 @@ template <> struct SimulationData<CoreCollapse> {
 };
 
 /// Mean opacity of Semenov et al. (2003) in cm^2 per gram of dusty gas. Densities and temperatures outside the table
-/// are clamped to its edges. In the FLD solver it is weighted by the core-gas fraction (ComputeOpacityWeight).
+/// are clamped to its edges. The table is interpolated linearly in log(rho) and with a monotone cubic (C1) in log(T):
+/// across dust sublimation the FLD Newton iteration stalls at the kinks a linear interpolant has at the table's
+/// temperatures. In the FLD solver it is weighted by the core-gas fraction (ComputeOpacityWeight).
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto tableOpacity(const double rho, const double Tgas, const int output_idx) -> amrex::Real
 {
-	return g_opacity_table.interpolate_single({rho, Tgas}, output_idx);
+	amrex::Real unused = 0.0;
+	return g_opacity_table.interpolate_single_smooth({rho, Tgas}, 1, output_idx, unused);
 }
 
 /// The fraction of the gas that carries the opacity: the mass fraction of the core-gas tracer, clamped to [0, 1]. The
