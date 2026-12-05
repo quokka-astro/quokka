@@ -1,0 +1,85 @@
+name: 🎻 symphony-lite images
+
+# Build the CI images that the symphony-lite GPU jobs run in
+# (dockerfiles/symphony-lite-ci) and push them to GHCR:
+#   ghcr.io/quokka-astro/quokka:ci-cpu-<sha>   Ubuntu 24.04 + build/test deps
+#   ghcr.io/quokka-astro/quokka:ci-cuda-<sha>  the same on CUDA 13.5 devel
+# development also moves ci-cpu and ci-cuda; pull requests get ci-<variant>-pr-<n>.
+"on":
+  # Any branch of this repository: only people with write access can push.
+  # Branches other than development publish commit-pinned tags only.
+  push:
+    paths:
+      - '.github/workflows/dockerfiles/symphony-lite-ci/**'
+      - '.github/workflows/symphony-lite-images.yml'
+  pull_request:
+    branches: [ development ]
+    paths:
+      - '.github/workflows/dockerfiles/symphony-lite-ci/**'
+      - '.github/workflows/symphony-lite-images.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: symphony-lite-images-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+  PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: cpu
+            base: ubuntu:24.04
+          - variant: cuda
+            base: nvidia/cuda:13.5.0-devel-ubuntu24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        if: ${{ env.PUBLISH == 'true' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ci-${{ matrix.variant }}
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .github/workflows/dockerfiles/symphony-lite-ci
+          build-args: BASE=${{ matrix.base }}
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: |
+            ${{ env.IMAGE }}:ci-${{ matrix.variant }}-${{ env.SHA }}
+            ${{ github.event_name == 'pull_request' && format('{0}:ci-{1}-pr-{2}', env.IMAGE, matrix.variant, github.event.pull_request.number) || '' }}
+            ${{ github.ref == 'refs/heads/development' && format('{0}:ci-{1}', env.IMAGE, matrix.variant) || '' }}
+          cache-from: type=gha,scope=symphony-lite-ci-${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=symphony-lite-ci-${{ matrix.variant }}
+
+      # symphony-lite runs only the images pinned by digest in its deploy/site.conf;
+      # a maintainer copies this line there to adopt the image.
+      - name: Image
+        if: ${{ env.PUBLISH == 'true' }}
+        env:
+          VARIANT: ${{ matrix.variant }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          pin="CI_IMAGE_${VARIANT^^}=$IMAGE@$DIGEST"
+          echo "pushed $IMAGE:ci-$VARIANT-$SHA"
+          echo "$pin"
+          printf '### ci-%s\n\n`%s:ci-%s-%s`\n\nPin in symphony-lite `deploy/site.conf`:\n\n```\n%s\n```\n' \
+            "$VARIANT" "$IMAGE" "$VARIANT" "$SHA" "$pin" >> "$GITHUB_STEP_SUMMARY"

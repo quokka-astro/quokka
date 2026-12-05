@@ -156,16 +156,18 @@ template <> void QuokkaSimulation<AdvPulseProblem>::setInitialConditionsOnGrid(q
 		const double Egas = quokka::EOS<PulseProblem>::ComputeEintFromTgas(rho, Trad);
 		const double v0 = v0_adv;
 
-		if constexpr (beta_order_ <= 1) {
-			state_cc(i, j, k, RadSystem<PulseProblem>::radEnergy_index) = Erad;
-		} else { // beta_order_ == 2 or 3
-			state_cc(i, j, k, RadSystem<PulseProblem>::radEnergy_index) = (1. + 4. / 3. * (v0 * v0) / (c * c)) * Erad;
+		// state_cc is assigned outside the if-constexpr branches: CUDA 13 rejects an
+		// extended __device__ lambda whose first capture of a variable is inside one.
+		double Erad_lab = Erad;
+		if constexpr (beta_order_ > 1) { // beta_order_ == 2 or 3
+			Erad_lab = (1. + 4. / 3. * (v0 * v0) / (c * c)) * Erad;
 		}
-		if constexpr (beta_order_ <= 2) {
-			state_cc(i, j, k, RadSystem<PulseProblem>::x1RadFlux_index) = 4. / 3. * v0 * Erad;
-		} else { // beta_order_ == 3
-			state_cc(i, j, k, RadSystem<PulseProblem>::x1RadFlux_index) = 4. / 3. * v0 * Erad * (1. + (v0 * v0) / (c * c));
+		double Frad_x = 4. / 3. * v0 * Erad;
+		if constexpr (beta_order_ > 2) { // beta_order_ == 3
+			Frad_x *= 1. + (v0 * v0) / (c * c);
 		}
+		state_cc(i, j, k, RadSystem<PulseProblem>::radEnergy_index) = Erad_lab;
+		state_cc(i, j, k, RadSystem<PulseProblem>::x1RadFlux_index) = Frad_x;
 		state_cc(i, j, k, RadSystem<PulseProblem>::x2RadFlux_index) = 0;
 		state_cc(i, j, k, RadSystem<PulseProblem>::x3RadFlux_index) = 0;
 		state_cc(i, j, k, RadSystem<PulseProblem>::gasEnergy_index) = Egas + 0.5 * rho * v0 * v0;
