@@ -336,19 +336,19 @@ auto maxMach(amrex::MultiFab const &cons_mf, amrex::Array<amrex::MultiFab, AMREX
 	auto const &bz_fc = fc_mf[2].const_arrays();
 	constexpr double gamma = quokka::EOS_Traits<MHDBoris>::gamma;
 	amrex::Real mach = amrex::ParReduce(amrex::TypeList<amrex::ReduceOpMax>{}, amrex::TypeList<amrex::Real>{}, cons_mf, amrex::IntVect(0),
-				       [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept -> amrex::GpuTuple<amrex::Real> {
-					       const double rho = cons[b](i, j, k, HydroSystem<MHDBoris>::density_index);
-					       const double px = cons[b](i, j, k, HydroSystem<MHDBoris>::x1Momentum_index);
-					       const double py = cons[b](i, j, k, HydroSystem<MHDBoris>::x2Momentum_index);
-					       const double pz = cons[b](i, j, k, HydroSystem<MHDBoris>::x3Momentum_index);
-					       const double Bx = 0.5 * (bx_fc[b](i, j, k) + bx_fc[b](i + 1, j, k));
-					       const double By = 0.5 * (by_fc[b](i, j, k) + by_fc[b](i, j + 1, k));
-					       const double Bz = 0.5 * (bz_fc[b](i, j, k) + bz_fc[b](i, j, k + 1));
-					       const double ekin = 0.5 * (px * px + py * py + pz * pz) / rho;
-					       const double P = (gamma - 1.0) * (cons[b](i, j, k, HydroSystem<MHDBoris>::energy_index) - ekin -
-										 0.5 * (Bx * Bx + By * By + Bz * Bz));
-					       return {std::sqrt(2.0 * ekin / rho) / std::sqrt(gamma * std::max(P, 1.0e-300) / rho)};
-				       });
+					    [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept -> amrex::GpuTuple<amrex::Real> {
+						    const double rho = cons[b](i, j, k, HydroSystem<MHDBoris>::density_index);
+						    const double px = cons[b](i, j, k, HydroSystem<MHDBoris>::x1Momentum_index);
+						    const double py = cons[b](i, j, k, HydroSystem<MHDBoris>::x2Momentum_index);
+						    const double pz = cons[b](i, j, k, HydroSystem<MHDBoris>::x3Momentum_index);
+						    const double Bx = 0.5 * (bx_fc[b](i, j, k) + bx_fc[b](i + 1, j, k));
+						    const double By = 0.5 * (by_fc[b](i, j, k) + by_fc[b](i, j + 1, k));
+						    const double Bz = 0.5 * (bz_fc[b](i, j, k) + bz_fc[b](i, j, k + 1));
+						    const double ekin = 0.5 * (px * px + py * py + pz * pz) / rho;
+						    const double P = (gamma - 1.0) * (cons[b](i, j, k, HydroSystem<MHDBoris>::energy_index) - ekin -
+										      0.5 * (Bx * Bx + By * By + Bz * Bz));
+						    return {std::sqrt(2.0 * ekin / rho) / std::sqrt(gamma * std::max(P, 1.0e-300) / rho)};
+					    });
 	amrex::ParallelDescriptor::ReduceRealMax(mach);
 	return mach;
 }
@@ -596,7 +596,7 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	double err = 0.0;
 	double norm = 0.0;
 	double max_dev = 0.0;
-	double max_rel_drho = 0.0;					       // pulse: largest relative change of the density (the contact must stay at rest)
+	double max_rel_drho = 0.0; // pulse: largest relative change of the density (the contact must stay at rest)
 	const bool compare_rho = (p.setup == Setup::atmosphere) || (p.setup == Setup::wave && p.fast_wave != 0);
 	const int comp = compare_rho ? 0 : 6; // compare rho (fast wave, atmosphere) or By
 	const int j_plane = domain.smallEnd(1) + (domain.length(1) / 2);

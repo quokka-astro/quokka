@@ -95,8 +95,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto NeededGamma(const double uabs, con
 /// by dm / (rho + rhoA): a force per mass g gives g / gamma_A, the factor of the pressure gradient and the Lorentz
 /// force, and a corrected cell keeps its hydrostatic balance. u0 and rho0 are the velocity and density before the
 /// source, rho the density after it. Written as a correction to u0, so that m_B is not formed where rhoA >> rho.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto SourceVelocity(const double u0, const double rho0, const double rho, const double dm, const double rhoA)
-    -> double
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto SourceVelocity(const double u0, const double rho0, const double rho, const double dm, const double rhoA) -> double
 {
 	return u0 + (dm + (rho0 - rho) * u0) / (rho + rhoA);
 }

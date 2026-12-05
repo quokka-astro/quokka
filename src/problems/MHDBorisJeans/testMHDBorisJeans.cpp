@@ -119,8 +119,8 @@ template <> void QuokkaSimulation<MHDBorisJeans>::computeAfterEvolve(amrex::Vect
 	const double w2 = omegaSquared(prob);
 	const double linear = (w2 > 0.0) ? std::cos(std::sqrt(w2) * t) : std::cosh(std::sqrt(-w2) * t);
 	const double rel_err = std::abs(amplitude / linear - 1.0);
-	amrex::Print() << "BORIS_JEANS_SUMMARY label=" << prob.label << " steps=" << istep[0] << " t=" << t << " gamma_A=" << prob.gamma_A
-		       << " omega2=" << w2 << " amplitude=" << amplitude << " linear=" << linear << " rel_error=" << rel_err << "\n";
+	amrex::Print() << "BORIS_JEANS_SUMMARY label=" << prob.label << " steps=" << istep[0] << " t=" << t << " gamma_A=" << prob.gamma_A << " omega2=" << w2
+		       << " amplitude=" << amplitude << " linear=" << linear << " rel_error=" << rel_err << "\n";
 	if (prob.error_tol >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rel_err < prob.error_tol, "MHDBorisJeans: the mode amplitude differs from the linear solution.");
 	}

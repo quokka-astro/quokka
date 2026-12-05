@@ -706,7 +706,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		if (borisParams_.mode != quokka::boris::Mode::none) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Physics_Traits<problem_t>::is_mhd_enabled, "The Boris correction requires MHD.");
 			// the radiation force on a gas with extra inertia is not part of the method
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!Physics_Traits<problem_t>::is_radiation_enabled, "The Boris correction cannot be used with radiation.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!Physics_Traits<problem_t>::is_radiation_enabled,
+							 "The Boris correction cannot be used with radiation.");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.speed > 0.0 && std::isfinite(borisParams_.speed),
 							 "mhd.boris_speed must be set to a positive value when the Boris correction is on.");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.safety > 0.0 && borisParams_.safety <= 1.0, "mhd.boris_safety must be in (0, 1].");
@@ -2989,8 +2990,8 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 	amrex::Gpu::streamSynchronizeAll();
 
 	// do Strang split source terms (second half-step)
-	auto burn_success_second =
-	    addStrangSplitSourcesWithBuiltin<SourceOrder::reverse>(state_new_cc_[lev], state_new_fc_[lev], recal_fluxes_ptr, lev, time + dt_lev, 0.5 * dt_lev, rhoA);
+	auto burn_success_second = addStrangSplitSourcesWithBuiltin<SourceOrder::reverse>(state_new_cc_[lev], state_new_fc_[lev], recal_fluxes_ptr, lev,
+											  time + dt_lev, 0.5 * dt_lev, rhoA);
 	if (burn_success_second) {
 		ApplyHydroStateFixup(state_new_cc_[lev], state_new_fc_[lev], lev);
 	}
