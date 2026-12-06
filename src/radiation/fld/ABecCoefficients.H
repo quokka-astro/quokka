@@ -40,6 +40,11 @@ struct ABecCoefficients {
 	amrex::Array<amrex::LinOpBCType, AMREX_SPACEDIM> hibc{};
 	amrex::Vector<amrex::MultiFab const *> level_bc;
 	RobinBCData robin;
+	/** Identifies the values of `bcoef`: a caller that passes the same
+	 *  fields with the same nonnegative generation promises they have not
+	 *  changed, so that their coarse/fine exchange can be reused; -1 never
+	 *  matches. */
+	long bcoef_generation = -1;
 };
 
 } // namespace quokka::fld

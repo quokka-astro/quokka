@@ -284,7 +284,8 @@ class CompositeGridTopology
 
 	// The workspace, built on first use (the topology is immutable).
 	ResidualWorkspace &workspace() const;
-	// Fill the fine face coefficients on the refined coarse layout.
+	// Fill the fine face coefficients on the refined coarse layout, unless
+	// they are the ones (fields and generation) of the last call.
 	void exchangeFineCoefficients(ABecCoefficients const &coefficients) const;
 	// The table of every local box's fields; the stencil may be empty.
 	void fillFieldTable(ABecCoefficients const &coefficients, amrex::Vector<amrex::MultiFab const *> const &state,
@@ -324,6 +325,9 @@ class CompositeGridTopology
 	// The mask bit of an irregular row.
 	static constexpr int kIrregularRow = 1 << (2 * AMREX_SPACEDIM);
 	mutable std::unique_ptr<ResidualWorkspace> m_residual_workspace;
+	// The face coefficients last exchanged by exchangeFineCoefficients.
+	mutable amrex::Vector<amrex::Array<amrex::MultiFab const *, AMREX_SPACEDIM>> m_fine_b_source;
+	mutable long m_fine_b_generation = -1;
 };
 
 } // namespace quokka::fld

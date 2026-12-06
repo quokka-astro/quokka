@@ -165,28 +165,52 @@ void CompositeABecOperator::assemble(ABecCoefficients const &coefficients, Vecto
 
 auto CompositeABecOperator::assembled() const noexcept -> bool { return m_matrix != nullptr; }
 
-template <class MF> auto CompositeABecOperator::fieldTable(Vector<MF *> const &fields) const -> Gpu::DeviceVector<Array4<typename MF::value_type const>>
+template <class MF> auto CompositeABecOperator::fieldTable(Vector<MF *> const &fields) const -> Array4<Real> const *
 {
-	using T = typename MF::value_type const;
-	Gpu::PinnedVector<Array4<T>> host(m_topology.localBoxes());
+	// Read-only tables are stored writable too; toAlgebra only reads them.
+	auto const local_boxes = static_cast<std::size_t>(m_topology.localBoxes());
+	std::vector<Array4<Real>> host(local_boxes);
 	for (int level = 0; level < m_topology.numLevels(); ++level) {
 		for (MFIter mfi(*fields[level]); mfi.isValid(); ++mfi) {
-			host[m_topology.boxOffset(level) + mfi.LocalIndex()] = fields[level]->const_array(mfi);
+			host[m_topology.boxOffset(level) + mfi.LocalIndex()] =
+			    const_cast<MultiFab &>(*fields[level]).array(mfi); // NOLINT(cppcoreguidelines-pro-type-const-cast)
 		}
 	}
-	Gpu::DeviceVector<Array4<T>> table(host.size());
-	if (!host.empty()) {
-		Gpu::copyAsync(Gpu::hostToDevice, host.begin(), host.end(), table.begin());
+	auto const same = [](Array4<Real> const &x, Array4<Real> const &y) {
+		return x.p == y.p && x.begin == y.begin && x.end == y.end; // the strides follow from the bounds
+	};
+	++m_field_table_uses;
+	for (auto &t : m_field_tables) {
+		if (t->host.size() == local_boxes && std::equal(host.begin(), host.end(), t->host.begin(), same)) {
+			t->last_use = m_field_table_uses;
+			return t->device.data();
+		}
 	}
-	return table;
+	constexpr std::size_t max_tables = 128; // more than the Krylov vectors of a restart cycle
+	if (m_field_tables.size() >= max_tables) {
+		// The least recently used table's host-to-device copy may still be pending.
+		Gpu::streamSynchronize();
+		auto oldest =
+		    std::min_element(m_field_tables.begin(), m_field_tables.end(), [](auto const &x, auto const &y) { return x->last_use < y->last_use; });
+		m_field_tables.erase(oldest);
+	}
+	auto t = std::make_unique<FieldTable>();
+	t->host.resize(local_boxes);
+	std::copy(host.begin(), host.end(), t->host.begin());
+	t->device.resize(local_boxes);
+	t->last_use = m_field_table_uses;
+	if (local_boxes > 0) {
+		Gpu::copyAsync(Gpu::hostToDevice, t->host.begin(), t->host.end(), t->device.begin());
+	}
+	m_field_tables.push_back(std::move(t));
+	return m_field_tables.back()->device.data();
 }
 
 void CompositeABecOperator::toAlgebra(AlgVector<Real> &rows, Vector<MultiFab const *> const &fields, RowScale scale, bool add_boundary_rhs) const
 {
 	AMREX_ALWAYS_ASSERT(scale != RowScale::InverseVolume);
 	AMREX_ALWAYS_ASSERT(!add_boundary_rhs || scale == RowScale::Volume);
-	auto const table = fieldTable(fields);
-	auto const *values = table.data();
+	auto const *values = fieldTable(fields);
 	auto const *cells = m_topology.deviceCells();
 	auto const *boundary_rhs = m_boundary_rhs.data();
 	auto *out = rows.data();
@@ -196,26 +220,15 @@ void CompositeABecOperator::toAlgebra(AlgVector<Real> &rows, Vector<MultiFab con
 		Real const value = values[cell.box](cell.index);
 		out[row] = (volume ? cell.volume * value : value) + (add_boundary_rhs ? boundary_rhs[row] : static_cast<Real>(0));
 	});
-	Gpu::streamSynchronize();
 }
 
-void CompositeABecOperator::toFields(Vector<MultiFab *> const &fields, AlgVector<Real> const &rows, RowScale scale) const
+void CompositeABecOperator::toFields(Vector<MultiFab *> const &fields, AlgVector<Real> const &rows, RowScale scale, bool fill_covered) const
 {
 	AMREX_ALWAYS_ASSERT(scale != RowScale::Volume);
 	int const nlevels = m_topology.numLevels();
 	auto const &geom = m_topology.geometry();
 	// Covered cells keep their values until the average down.
-	Gpu::PinnedVector<Array4<Real>> host(m_topology.localBoxes());
-	for (int level = 0; level < nlevels; ++level) {
-		for (MFIter mfi(*fields[level]); mfi.isValid(); ++mfi) {
-			host[m_topology.boxOffset(level) + mfi.LocalIndex()] = fields[level]->array(mfi);
-		}
-	}
-	Gpu::DeviceVector<Array4<Real>> table(host.size());
-	if (!host.empty()) {
-		Gpu::copyAsync(Gpu::hostToDevice, host.begin(), host.end(), table.begin());
-	}
-	auto const *values = table.data();
+	auto const *values = fieldTable(fields);
 	auto const *cells = m_topology.deviceCells();
 	auto const *in = rows.data();
 	bool const inverse_volume = scale == RowScale::InverseVolume;
@@ -223,7 +236,9 @@ void CompositeABecOperator::toFields(Vector<MultiFab *> const &fields, AlgVector
 		auto const &cell = cells[row];
 		values[cell.box](cell.index) = inverse_volume ? in[row] / cell.volume : in[row];
 	});
-	Gpu::streamSynchronize();
+	if (!fill_covered) {
+		return;
+	}
 	for (int level = nlevels - 2; level >= 0; --level) {
 		amrex::average_down(*fields[level + 1], *fields[level], geom[level + 1], geom[level], 0, 1, m_topology.refRatio()[level]);
 	}
@@ -232,7 +247,7 @@ void CompositeABecOperator::toFields(Vector<MultiFab *> const &fields, AlgVector
 	}
 }
 
-void CompositeABecOperator::apply(Vector<MultiFab *> const &output, Vector<MultiFab const *> const &input) const
+void CompositeABecOperator::apply(Vector<MultiFab *> const &output, Vector<MultiFab const *> const &input, bool fill_covered) const
 {
 	BL_PROFILE("FLD::MLABecLapAMG::apply"); // NOLINT(misc-const-correctness)
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(assembled(), "CompositeABecOperator::assemble must be called before apply");
@@ -242,7 +257,7 @@ void CompositeABecOperator::apply(Vector<MultiFab *> const &output, Vector<Multi
 	AlgVector<Real> algebra_output(partition);
 	toAlgebra(algebra_input, input, RowScale::None);
 	SpMV(algebra_output, *m_matrix, algebra_input);
-	toFields(output, algebra_output, RowScale::InverseVolume);
+	toFields(output, algebra_output, RowScale::InverseVolume, fill_covered);
 }
 
 void CompositeABecOperator::residualWithoutAssembly(Vector<MultiFab *> const &output, Vector<MultiFab const *> const &input,

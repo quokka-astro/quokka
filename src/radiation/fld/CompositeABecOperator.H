@@ -76,9 +76,10 @@ class CompositeABecOperator
 	 * The result is pointwise (the integrated matrix action is divided by
 	 * cell volume) and uses the homogeneous part of physical boundary
 	 * conditions.  Inhomogeneous boundary values belong to the right-hand
-	 * side and are not included here.
+	 * side and are not included here.  Without `fill_covered`, only the
+	 * uncovered valid cells of `output` are written (see `toFields`).
 	 */
-	void apply(amrex::Vector<amrex::MultiFab *> const &output, amrex::Vector<amrex::MultiFab const *> const &input) const;
+	void apply(amrex::Vector<amrex::MultiFab *> const &output, amrex::Vector<amrex::MultiFab const *> const &input, bool fill_covered = true) const;
 
 	/** Evaluate `A * input - (rhs + inhomogeneous boundary source)`
 	 *  directly from the fields, without assembling a matrix. */
@@ -100,9 +101,11 @@ class CompositeABecOperator
 		       bool add_boundary_rhs = false) const;
 
 	/** Scatter the row vector to the composite cells of `fields`, divided
-	 *  by the cell volume for `RowScale::InverseVolume`; then average down
-	 *  to covered cells and fill periodic and interior ghost cells. */
-	void toFields(amrex::Vector<amrex::MultiFab *> const &fields, amrex::AlgVector<amrex::Real> const &rows, RowScale scale) const;
+	 *  by the cell volume for `RowScale::InverseVolume`; then, with
+	 *  `fill_covered`, average down to covered cells and fill periodic and
+	 *  interior ghost cells. */
+	void toFields(amrex::Vector<amrex::MultiFab *> const &fields, amrex::AlgVector<amrex::Real> const &rows, RowScale scale,
+		      bool fill_covered = true) const;
 
 	/** Abort unless both are one single-component field per level on the
 	 *  operator's grids. */
@@ -117,9 +120,17 @@ class CompositeABecOperator
 	DeviceCSR m_csr;
 
 	// Each local box's array of `fields`, indexed like the topology's
-	// device cells.
-	template <class MF>
-	[[nodiscard]] amrex::Gpu::DeviceVector<amrex::Array4<typename MF::value_type const>> fieldTable(amrex::Vector<MF *> const &fields) const;
+	// device cells, on the device.  The tables are cached (the Krylov
+	// vectors come back again and again), so that a call needs no
+	// host-to-device copy, nor a host sync, unless its fields are new.
+	template <class MF> [[nodiscard]] amrex::Array4<amrex::Real> const *fieldTable(amrex::Vector<MF *> const &fields) const;
+	struct FieldTable {
+		amrex::Gpu::PinnedVector<amrex::Array4<amrex::Real>> host;
+		amrex::Gpu::DeviceVector<amrex::Array4<amrex::Real>> device;
+		long last_use = 0;
+	};
+	mutable std::vector<std::unique_ptr<FieldTable>> m_field_tables;
+	mutable long m_field_table_uses = 0;
 	ABecAssemblyDiagnostics m_diagnostics;
 };
 

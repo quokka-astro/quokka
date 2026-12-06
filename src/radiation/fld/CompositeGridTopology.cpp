@@ -876,16 +876,27 @@ auto CompositeGridTopology::localBoxes() const -> int { return workspace().box_o
 
 void CompositeGridTopology::exchangeFineCoefficients(ABecCoefficients const &coefficients) const
 {
+	if (coefficients.bcoef_generation >= 0 && coefficients.bcoef_generation == m_fine_b_generation && coefficients.bcoef == m_fine_b_source) {
+		return;
+	}
 	BL_PROFILE("FLD::composite_fine_coefficient_exchange"); // NOLINT(misc-const-correctness)
 	auto &w = workspace();
+	// All copies in flight at once, then wait for them.
 	for (int level = 0; level + 1 < numLevels(); ++level) {
 		for (int direction = 0; direction < AMREX_SPACEDIM; ++direction) {
 			auto &dst = *w.fine_b_on_coarse[level][direction];
 			// Uncovered faces must stay zero.
 			dst.setVal(static_cast<Real>(0));
-			dst.ParallelCopy(*coefficients.bcoef[level + 1][direction], 0, 0, 1, IntVect(0), IntVect(0), m_geom[level + 1].periodicity());
+			dst.ParallelCopy_nowait(*coefficients.bcoef[level + 1][direction], 0, 0, 1, IntVect(0), IntVect(0), m_geom[level + 1].periodicity());
 		}
 	}
+	for (int level = 0; level + 1 < numLevels(); ++level) {
+		for (int direction = 0; direction < AMREX_SPACEDIM; ++direction) {
+			w.fine_b_on_coarse[level][direction]->ParallelCopy_finish();
+		}
+	}
+	m_fine_b_source = coefficients.bcoef;
+	m_fine_b_generation = coefficients.bcoef_generation;
 }
 
 void CompositeGridTopology::fillFieldTable(ABecCoefficients const &coefficients, Vector<MultiFab const *> const &state, Vector<MultiFab const *> const &rhs,
@@ -938,6 +949,9 @@ void CompositeGridTopology::fillFieldTable(ABecCoefficients const &coefficients,
 		}
 	}
 	Gpu::copyAsync(Gpu::hostToDevice, fields.begin(), fields.end(), w.fields.begin());
+	// The pinned staging buffer is freed on return, and the arena hands it out again at once (a
+	// later table can overwrite it on the host before this copy runs): wait for the copy.
+	Gpu::streamSynchronize();
 }
 
 namespace
@@ -983,18 +997,31 @@ void CompositeGridTopology::residualWithoutAssembly(Vector<MultiFab *> const &ou
 	auto &w = workspace();
 
 	// The state with its halo, and the coarse/fine exchanges.
-	for (int level = 0; level < nlevels; ++level) {
+	// All exchanges in flight at once (the copies read only valid cells, which
+	// the halo fills do not write), then wait for them.
+	{
 		BL_PROFILE("FLD::residual::stage_state"); // NOLINT(misc-const-correctness)
-		MultiFab::Copy(*w.state[level], *state[level], 0, 0, 1, 0);
-		w.state[level]->FillBoundary(m_geom[level].periodicity());
+		for (int level = 0; level < nlevels; ++level) {
+			MultiFab::Copy(*w.state[level], *state[level], 0, 0, 1, 0);
+			w.state[level]->FillBoundary_nowait(m_geom[level].periodicity());
+		}
 	}
-	for (int level = 0; level + 1 < nlevels; ++level) {
+	{
 		BL_PROFILE("FLD::residual::coarse_fine_exchange"); // NOLINT(misc-const-correctness)
-		w.fine_state_on_coarse[level]->setVal(static_cast<Real>(0));
-		w.fine_state_on_coarse[level]->ParallelCopy(*w.state[level + 1], 0, 0, 1, IntVect(0), IntVect(fineStateGhost()),
-							    m_geom[level + 1].periodicity());
-		w.coarse_state_on_fine[level + 1]->setVal(static_cast<Real>(0));
-		w.coarse_state_on_fine[level + 1]->ParallelCopy(*w.state[level], 0, 0, 1, IntVect(0), IntVect(2), m_geom[level].periodicity());
+		for (int level = 0; level + 1 < nlevels; ++level) {
+			w.fine_state_on_coarse[level]->setVal(static_cast<Real>(0));
+			w.fine_state_on_coarse[level]->ParallelCopy_nowait(*w.state[level + 1], 0, 0, 1, IntVect(0), IntVect(fineStateGhost()),
+									   m_geom[level + 1].periodicity());
+			w.coarse_state_on_fine[level + 1]->setVal(static_cast<Real>(0));
+			w.coarse_state_on_fine[level + 1]->ParallelCopy_nowait(*w.state[level], 0, 0, 1, IntVect(0), IntVect(2), m_geom[level].periodicity());
+		}
+		for (int level = 0; level < nlevels; ++level) {
+			w.state[level]->FillBoundary_finish();
+		}
+		for (int level = 0; level + 1 < nlevels; ++level) {
+			w.fine_state_on_coarse[level]->ParallelCopy_finish();
+			w.coarse_state_on_fine[level + 1]->ParallelCopy_finish();
+		}
 	}
 	exchangeFineCoefficients(coefficients);
 	fillFieldTable(coefficients, state, rhs, output, {});
