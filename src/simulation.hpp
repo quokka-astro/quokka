@@ -108,6 +108,7 @@ namespace filesystem = experimental::filesystem;
 #include "io/projection.hpp"
 #endif
 #include "io/io_utils.hpp"
+#include "math/MFSpecificBoundedInterp.hpp"
 #include "physics_info.hpp"
 
 // Quokka version string to be stored in metadata. This is used in post-processing tools like YT to do version checks.
@@ -211,11 +212,16 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	amrex::Real checkpointTimeInterval_ = -1.0;		     // time interval for checkpoints
 	int checkpointInterval_ = -1;				     // -1 == no output
 	int amrInterpMethod_ = 1;				     // 0 == piecewise constant, 1 == lincc_interp
-	int restartRefineFactor_ = 1;				     // 1 == don't refine, >1 == refine by this factor on restart
-	amrex::Real reltolPoisson_ = 1.0e-5;			     // default
-	amrex::Real abstolPoisson_ = 1.0e-5;			     // default (scaled by minimum RHS value)
-	int poissonSupercycleInterval_ = 1;			     // number of coarse steps between Poisson solves (default: 1)
-	bool splitParticlesOnRestartRefine_ = true;		     // whether to split particles when restarting with refinement
+	// method 4: min/max-limited conservative linear interpolation that also bounds velocity, specific internal
+	// energy and mass fractions. Momenta, auxiliary internal energy and passive scalars are divided by the density.
+	quokka::MFSpecificBoundedInterp specificBoundedInterp_{Physics_Indices<problem_t>::hydroFirstIndex, Physics_Indices<problem_t>::hydroFirstIndex + 1, 3,
+							       Physics_Indices<problem_t>::hydroFirstIndex + 5,
+							       1 + Physics_Traits<problem_t>::numPassiveScalars};
+	int restartRefineFactor_ = 1;		    // 1 == don't refine, >1 == refine by this factor on restart
+	amrex::Real reltolPoisson_ = 1.0e-5;	    // default
+	amrex::Real abstolPoisson_ = 1.0e-5;	    // default (scaled by minimum RHS value)
+	int poissonSupercycleInterval_ = 1;	    // number of coarse steps between Poisson solves (default: 1)
+	bool splitParticlesOnRestartRefine_ = true; // whether to split particles when restarting with refinement
 	amrex::Vector<amrex::MultiFab> phi;
 
 	// SFH parameters
@@ -386,7 +392,8 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	virtual void FillPatch(int lev, amrex::Real time, amrex::MultiFab &mf, int icomp, int ncomp, quokka::centering cen, quokka::direction dir,
 			       FillPatchType fptype);
 
-	auto getAmrInterpolaterCellCentered() -> amrex::MFInterpolater *;
+	// icomp: the first state component of the fill (method 4 bounds ratios of hydro components and needs the fill to start at 0)
+	auto getAmrInterpolaterCellCentered(int icomp = 0) -> amrex::MFInterpolater *;
 	auto getAmrInterpolaterFaceCentered() -> amrex::Interpolater *;
 	void FillCoarsePatch(int lev, amrex::Real time, amrex::MultiFab &mf, int icomp, int ncomp, amrex::Vector<amrex::BCRec> &BCs, quokka::centering cen,
 			     quokka::direction dir);
@@ -2560,7 +2567,7 @@ void AMRSimulation<problem_t>::incrementEMFRegisters(amrex::EdgeFluxRegister *em
 #endif
 }
 
-template <typename problem_t> auto AMRSimulation<problem_t>::getAmrInterpolaterCellCentered() -> amrex::MFInterpolater *
+template <typename problem_t> auto AMRSimulation<problem_t>::getAmrInterpolaterCellCentered(int icomp) -> amrex::MFInterpolater *
 {
 	if (amrInterpMethod_ == 0) { // piecewise-constant interpolation
 		return &amrex::mf_pc_interp;
@@ -2582,6 +2589,16 @@ template <typename problem_t> auto AMRSimulation<problem_t>::getAmrInterpolaterC
 	}
 	if (amrInterpMethod_ == 3) { // pure linear conservative interpolation, no limiting at all
 		return &amrex::mf_cell_cons_interp;
+	}
+	if (amrInterpMethod_ == 4) { // method 1, plus no new extrema of velocity, specific internal energy or mass fractions
+		// Limiting each conserved component separately does not bound their ratios: near density floors the fine-cell
+		// velocity rho v / rho can exceed every coarse velocity by orders of magnitude and collapse the CFL time step.
+		// The total-energy component is not bounded, since ghost fills replace it with the specific internal energy.
+		// Its component indices are those of the state, so a fill that does not start at component 0 gets method 1.
+		if (icomp != 0) {
+			return &amrex::mf_linear_slope_minmax_interp;
+		}
+		return &specificBoundedInterp_;
 	}
 
 	amrex::Abort("Invalid AMR interpolation method specified!");
@@ -3622,7 +3639,7 @@ void AMRSimulation<problem_t>::FillPatchWithData(int lev, amrex::Real time, amre
 {
 	BL_PROFILE("AMRSimulation::FillPatchWithData()"); // NOLINT(misc-const-correctness)
 
-	amrex::MFInterpolater *mapper_cc = getAmrInterpolaterCellCentered();
+	amrex::MFInterpolater *mapper_cc = getAmrInterpolaterCellCentered(icomp);
 
 	if (fptype == FillPatchType::fillpatch_class) {
 		if (fillpatcher_[lev] == nullptr) {
@@ -3670,8 +3687,8 @@ void AMRSimulation<problem_t>::FillPatchWithData(int lev, amrex::Real time, amre
 		} else {
 			if (cen == quokka::centering::cc) {
 				amrex::FillPatchTwoLevels(mf, time, coarseData, coarseTime, fineData, fineTime, 0, icomp, ncomp, geom[lev - 1], geom[lev],
-							  coarsePhysicalBoundaryFunctor_cc, 0, finePhysicalBoundaryFunctor_cc, 0, refRatio(lev - 1),
-							  getAmrInterpolaterCellCentered(), BCs, 0, pre_interp, post_interp);
+							  coarsePhysicalBoundaryFunctor_cc, 0, finePhysicalBoundaryFunctor_cc, 0, refRatio(lev - 1), mapper_cc,
+							  BCs, 0, pre_interp, post_interp);
 			} else if (cen == quokka::centering::fc) {
 				amrex::FillPatchTwoLevels(mf, time, coarseData, coarseTime, fineData, fineTime, 0, icomp, ncomp, geom[lev - 1], geom[lev],
 							  coarsePhysicalBoundaryFunctor_fc, 0, finePhysicalBoundaryFunctor_fc, 0, refRatio(lev - 1),
@@ -3707,7 +3724,7 @@ void AMRSimulation<problem_t>::FillCoarsePatch(int lev, amrex::Real time, amrex:
 
 	if (cen == quokka::centering::cc) {
 		amrex::InterpFromCoarseLevel(mf, time, *cmf[0], 0, icomp, ncomp, geom[lev - 1], geom[lev], coarsePhysicalBoundaryFunctor, 0,
-					     finePhysicalBoundaryFunctor, 0, refRatio(lev - 1), getAmrInterpolaterCellCentered(), BCs, 0);
+					     finePhysicalBoundaryFunctor, 0, refRatio(lev - 1), getAmrInterpolaterCellCentered(icomp), BCs, 0);
 	} else if (cen == quokka::centering::fc) {
 		amrex::Interpolater *face_mapper = &amrex::face_divfree_interp;
 		amrex::InterpFromCoarseLevel(mf, time, *cmf[0], 0, icomp, ncomp, geom[lev - 1], geom[lev], coarsePhysicalBoundaryFunctor, 0,
