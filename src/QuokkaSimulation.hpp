@@ -231,6 +231,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	amrex::Real fldTimeUnit_ = 1.0;	       // [s]; see fld_coupling.hpp
 	amrex::Real fldMinOpticalDepth_ = 1.0; // the flux-mean optical depth across the domain is at least this (mean free path <= box)
 	int fldVerbose_ = 0;
+	int fldJacobianCheckStep_ = -1;	    // if >= 0, the Jacobian check runs only from this coarse step (as numbered in the log)
+	int fldJacobianCheckLastStep_ = -1; // to this one (default: fldJacobianCheckStep_)
 	std::unique_ptr<quokka::FLDSolverCache<quokka::FLDOpacity<problem_t>>> fldCache_;
 	void advanceFLDAllLevels(amrex::Real time, amrex::Real dt);
 #endif
@@ -999,12 +1001,18 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::ParmParse const fpp("fld");
 		// The solver is nonlinear elimination with Newton-Krylov, the Levermore-Pomraning limiter lagged from the start of
 		// the step, and the velocity terms left out of the preconditioner; these choices are no longer options.
-		for (const char *removed : {"solver", "limiter", "lag_limiter", "drift_preconditioner", "eisenstat_walker", "linearized_probes"}) {
+		for (const char *removed : {"solver", "limiter", "lag_limiter", "drift_preconditioner", "eisenstat_walker", "linearized_probes",
+					    "nonlinear_preconditioning_growth"}) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!fpp.contains(removed),
 							 (std::string("fld.") + removed + " has been removed; delete it from the input file").c_str());
 		}
 		fpp.query("nonlinear_tolerance", fldOptions_.nonlinear_tolerance);
 		fpp.query("max_nonlinear_iterations", fldOptions_.maximum_nonlinear_iterations);
+		fpp.query("stagnation_window", fldOptions_.stagnation_window);
+		fpp.query("stagnation_factor", fldOptions_.stagnation_factor);
+		fpp.query("nonlinear_preconditioning_ratio", fldOptions_.nonlinear_preconditioning_ratio);
+		fpp.query("cell_solve_iterations", fldOptions_.cell_solve_iterations);
+		fpp.query("cell_solve_threshold", fldOptions_.cell_solve_threshold);
 		fpp.query("max_linear_iterations", fldOptions_.maximum_linear_iterations);
 		fpp.query("time_unit", fldTimeUnit_);
 		fpp.query("min_optical_depth", fldMinOpticalDepth_);
@@ -1012,6 +1020,9 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		fpp.query("linear_verbosity", fldOptions_.linear_verbosity);
 		int jacobian_check = fldOptions_.jacobian_check ? 1 : 0;
 		fpp.query("jacobian_check", jacobian_check);
+		fpp.query("jacobian_check_step", fldJacobianCheckStep_);
+		fldJacobianCheckLastStep_ = fldJacobianCheckStep_;
+		fpp.query("jacobian_check_last_step", fldJacobianCheckLastStep_);
 		fldOptions_.jacobian_check = jacobian_check != 0;
 	}
 #endif
@@ -1399,6 +1410,10 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceFLDAllLev
 	quokka::FLDOpacity<problem_t> opacity_model;
 	opacity_model.length_unit = L0;
 	auto &solver = fldCache_->get(geom_v, grids_v, dmap_v, ratio_v, L0, options, opacity_model);
+	if (fldJacobianCheckStep_ >= 0) {
+		// the coarse level has counted this step already
+		solver.set_jacobian_check(istep[0] >= fldJacobianCheckStep_ && istep[0] <= fldJacobianCheckLastStep_);
+	}
 	auto const &hierarchy = fldCache_->hierarchy();
 
 	// gather the solver's fields in its units
@@ -1481,14 +1496,19 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceFLDAllLev
 
 	const quokka::fld::RadiationMaterialCounters before = solver.counters(); // the solver's counters are cumulative
 	// Advance by dt. A step the solver cannot converge (it restores the state) is retried in halves, and after each
-	// converged substep the next is doubled again where that keeps the substeps aligned. The radiation force is the
-	// time-weighted mean over the substeps.
+	// converged substep the next is doubled again where that keeps the substeps aligned, once enough consecutive
+	// substeps have converged: one at first, and twice as many after every failure in this step (up to 64). A substep
+	// that fails once often fails again, and regrowing after every aligned pair of short substeps cost a failed solve
+	// each time; never regrowing left a step in its shortest substeps after a single failure. The radiation force is
+	// the time-weighted mean over the substeps.
 	auto force = quokka::fld::make_cell_data(hierarchy, 3, 0);
 	auto force_substep = quokka::fld::make_cell_data(hierarchy, 3, 0);
 	auto flux = quokka::fld::make_cell_data(hierarchy, 3, 0);
 	quokka::fld::set_level_data(force, 0.0);
 	constexpr unsigned max_halvings = 10;
 	unsigned halvings = 0; // the substep is dt / 2^halvings
+	unsigned required = 1; // consecutive converged substeps before the next is doubled
+	unsigned streak = 0;   // consecutive converged substeps
 	uint64_t done = 0;     // in units of dt / 2^max_halvings
 	int substeps = 0;
 	constexpr uint64_t whole = uint64_t{1} << max_halvings;
@@ -1496,14 +1516,27 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceFLDAllLev
 		const uint64_t size = uint64_t{1} << (max_halvings - halvings);
 		const amrex::Real h = dt * static_cast<amrex::Real>(size) / static_cast<amrex::Real>(whole);
 		bool converged = false;
+		const quokka::fld::RadiationMaterialCounters attempt_before = solver.counters();
+		const double attempt_start = amrex::ParallelDescriptor::second();
 		{
 			// MFIter, FillPatch and ParallelCopy loops stay in program order on the device without host syncs; the
 			// host waits only where it reads a result (reductions, device-to-host copies).
 			[[maybe_unused]] const quokka::FLDStreamOrderedRegion ordered{};
 			converged = solver.advance(state, h / t0);
 		}
+		if (fldVerbose_ > 1) {
+			auto const &counters = solver.counters();
+			amrex::Print() << "FLD attempt: substep dt/2^" << halvings << " at " << static_cast<double>(done) / static_cast<double>(whole)
+				       << " of dt, " << (converged ? "converged" : "FAILED") << ", Newton = " << counters.nonlinear - attempt_before.nonlinear
+				       << ", Krylov = " << counters.krylov - attempt_before.krylov
+				       << ", fallbacks = " << counters.predictor_fallbacks - attempt_before.predictor_fallbacks
+				       << ", eliminations = " << counters.eliminations - attempt_before.eliminations
+				       << ", time = " << amrex::ParallelDescriptor::second() - attempt_start << " s\n";
+		}
 		if (!converged) {
 			++halvings;
+			streak = 0;
+			required = std::min(2 * required, 64U);
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(halvings <= max_halvings, "the FLD step did not converge in 2^10 substeps");
 			continue;
 		}
@@ -1513,8 +1546,10 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceFLDAllLev
 		}
 		done += size;
 		++substeps;
-		if (halvings > 0 && done % (2 * size) == 0) {
+		++streak;
+		if (halvings > 0 && streak >= required && done % (2 * size) == 0) {
 			--halvings; // try a longer substep, aligned so that the substeps still tile dt
+			streak = 0;
 		}
 	}
 	solver.fill_cell_flux(state, flux);
