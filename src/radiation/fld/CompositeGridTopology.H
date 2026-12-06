@@ -2,6 +2,7 @@
 #define COMPOSITE_GRID_TOPOLOGY_H_
 
 #include "ABecCoefficients.H"
+#include "CompositeExchange.H"
 
 #include <AMReX_AlgPartition.H>
 #include <AMReX_Array.H>
@@ -18,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace quokka::fld
 {
@@ -328,6 +330,10 @@ class CompositeGridTopology
 	// The face coefficients last exchanged by exchangeFineCoefficients.
 	mutable amrex::Vector<amrex::Array<amrex::MultiFab const *, AMREX_SPACEDIM>> m_fine_b_source;
 	mutable long m_fine_b_generation = -1;
+	// The residual's exchanges (halos, coarse/fine state, fine face coefficients) as one.
+	mutable std::unique_ptr<CompositeExchange> m_exchange;
+	// The fine face coefficient copies onto the coarse layout, unless the last ones are current.
+	void fineCoefficientOps(ABecCoefficients const &coefficients, std::vector<CompositeExchange::Op> &ops) const;
 };
 
 } // namespace quokka::fld

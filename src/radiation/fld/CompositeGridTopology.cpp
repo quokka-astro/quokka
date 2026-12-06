@@ -876,23 +876,31 @@ auto CompositeGridTopology::localBoxes() const -> int { return workspace().box_o
 
 void CompositeGridTopology::exchangeFineCoefficients(ABecCoefficients const &coefficients) const
 {
-	if (coefficients.bcoef_generation >= 0 && coefficients.bcoef_generation == m_fine_b_generation && coefficients.bcoef == m_fine_b_source) {
+	std::vector<CompositeExchange::Op> ops;
+	fineCoefficientOps(coefficients, ops);
+	if (ops.empty()) {
 		return;
 	}
 	BL_PROFILE("FLD::composite_fine_coefficient_exchange"); // NOLINT(misc-const-correctness)
+	m_exchange->execute(ops);
+}
+
+void CompositeGridTopology::fineCoefficientOps(ABecCoefficients const &coefficients, std::vector<CompositeExchange::Op> &ops) const
+{
+	if (coefficients.bcoef_generation >= 0 && coefficients.bcoef_generation == m_fine_b_generation && coefficients.bcoef == m_fine_b_source) {
+		return;
+	}
 	auto &w = workspace();
-	// All copies in flight at once, then wait for them.
+	if (!m_exchange) {
+		m_exchange = std::make_unique<CompositeExchange>();
+	}
 	for (int level = 0; level + 1 < numLevels(); ++level) {
 		for (int direction = 0; direction < AMREX_SPACEDIM; ++direction) {
 			auto &dst = *w.fine_b_on_coarse[level][direction];
 			// Uncovered faces must stay zero.
 			dst.setVal(static_cast<Real>(0));
-			dst.ParallelCopy_nowait(*coefficients.bcoef[level + 1][direction], 0, 0, 1, IntVect(0), IntVect(0), m_geom[level + 1].periodicity());
-		}
-	}
-	for (int level = 0; level + 1 < numLevels(); ++level) {
-		for (int direction = 0; direction < AMREX_SPACEDIM; ++direction) {
-			w.fine_b_on_coarse[level][direction]->ParallelCopy_finish();
+			ops.push_back(CompositeExchange::parallelCopy(dst, *coefficients.bcoef[level + 1][direction], 0, 0, 1, IntVect(0), IntVect(0),
+								      m_geom[level + 1].periodicity()));
 		}
 	}
 	m_fine_b_source = coefficients.bcoef;
@@ -997,33 +1005,29 @@ void CompositeGridTopology::residualWithoutAssembly(Vector<MultiFab *> const &ou
 	auto &w = workspace();
 
 	// The state with its halo, and the coarse/fine exchanges.
-	// All exchanges in flight at once (the copies read only valid cells, which
-	// the halo fills do not write), then wait for them.
+	// One exchange: the halos, the coarse/fine state copies (which read only valid cells, which
+	// the halo fills do not write) and the fine face coefficients.
 	{
-		BL_PROFILE("FLD::residual::stage_state"); // NOLINT(misc-const-correctness)
+		BL_PROFILE("FLD::residual::exchange"); // NOLINT(misc-const-correctness)
+		std::vector<CompositeExchange::Op> ops;
 		for (int level = 0; level < nlevels; ++level) {
 			MultiFab::Copy(*w.state[level], *state[level], 0, 0, 1, 0);
-			w.state[level]->FillBoundary_nowait(m_geom[level].periodicity());
+			ops.push_back(CompositeExchange::fillBoundary(*w.state[level], 0, 1, w.state[level]->nGrowVect(), m_geom[level].periodicity()));
 		}
-	}
-	{
-		BL_PROFILE("FLD::residual::coarse_fine_exchange"); // NOLINT(misc-const-correctness)
 		for (int level = 0; level + 1 < nlevels; ++level) {
 			w.fine_state_on_coarse[level]->setVal(static_cast<Real>(0));
-			w.fine_state_on_coarse[level]->ParallelCopy_nowait(*w.state[level + 1], 0, 0, 1, IntVect(0), IntVect(fineStateGhost()),
-									   m_geom[level + 1].periodicity());
+			ops.push_back(CompositeExchange::parallelCopy(*w.fine_state_on_coarse[level], *w.state[level + 1], 0, 0, 1, IntVect(0),
+								      IntVect(fineStateGhost()), m_geom[level + 1].periodicity()));
 			w.coarse_state_on_fine[level + 1]->setVal(static_cast<Real>(0));
-			w.coarse_state_on_fine[level + 1]->ParallelCopy_nowait(*w.state[level], 0, 0, 1, IntVect(0), IntVect(2), m_geom[level].periodicity());
+			ops.push_back(CompositeExchange::parallelCopy(*w.coarse_state_on_fine[level + 1], *w.state[level], 0, 0, 1, IntVect(0), IntVect(2),
+								      m_geom[level].periodicity()));
 		}
-		for (int level = 0; level < nlevels; ++level) {
-			w.state[level]->FillBoundary_finish();
+		fineCoefficientOps(coefficients, ops);
+		if (!m_exchange) {
+			m_exchange = std::make_unique<CompositeExchange>();
 		}
-		for (int level = 0; level + 1 < nlevels; ++level) {
-			w.fine_state_on_coarse[level]->ParallelCopy_finish();
-			w.coarse_state_on_fine[level + 1]->ParallelCopy_finish();
-		}
+		m_exchange->execute(ops);
 	}
-	exchangeFineCoefficients(coefficients);
 	fillFieldTable(coefficients, state, rhs, output, {});
 
 	// The reaction, the right-hand side and the regular faces: a 7-point

@@ -2,6 +2,7 @@
 add_library(
   fld_solver STATIC
   CompositeABecOperator.cpp
+  CompositeExchange.cpp
   CompositeGridTopology.cpp
   CompositePreconditioner.cpp
   DiffusionHierarchy.cpp
