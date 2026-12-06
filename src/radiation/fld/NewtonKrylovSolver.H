@@ -11,6 +11,7 @@
 #include <ostream>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace quokka::fld
 {
@@ -29,6 +30,20 @@ struct NewtonKrylovOptions {
 	bool abort_on_failure = true;
 	amrex::Real armijo_coefficient = amrex::Real(1.e-4);
 	int maximum_nonlinear_iterations = 20;
+	// Stop (unconverged) when the residual norm has not fallen below
+	// stagnation_factor times its value stagnation_window iterations
+	// earlier: a stalled solve then fails early, and its caller can retry
+	// with a shorter step, instead of running to the iteration limit.  0
+	// disables the test, as does abort_on_failure.
+	int stagnation_window = 0;
+	amrex::Real stagnation_factor = amrex::Real(0.5);
+	// Nonlinear preconditioning: before a Newton iteration whose
+	// predecessor left the residual norm above this fraction of its previous
+	// value, apply the problem's nonlinear_precondition(state) (if it has
+	// one) and keep its result, even if the residual norm rises: at a
+	// stalled Newton iteration the sweep moves the state off the stationary
+	// point of ||R|| that the iteration is stuck at.  0 disables.
+	amrex::Real nonlinear_preconditioning_ratio = amrex::Real(0);
 	int maximum_linear_iterations = 100;
 	int krylov_restart_length = 30;
 	int maximum_line_search_iterations = 14;
@@ -101,11 +116,28 @@ template <typename Problem> class NewtonKrylovSolver
 		}
 
 		RT const linear_tolerance = m_options.linear_tolerance;
+		std::vector<RT> residual_history;
 		for (int iteration = 0; iteration < m_options.maximum_nonlinear_iterations; ++iteration) {
+			if constexpr (requires { m_problem.nonlinear_precondition(state); }) {
+				RT const ratio = m_options.nonlinear_preconditioning_ratio;
+				if (ratio > RT(0) && iteration > 0 && result.final_residual_norm > ratio * residual_history[iteration - 1]) {
+					nonlinear_precondition(state, residual, candidate_residual, residual_norm_data, result);
+				}
+			}
 			if (m_options.linear_verbosity > 0) {
 				amrex::Print() << m_options.problem_name << " Newton " << iteration
 					       << ": residual=" << result.final_residual_norm * m_options.residual_scale << ", change=" << result.final_change
 					       << ", GMRES rtol=" << linear_tolerance << '\n';
+			}
+			residual_history.push_back(result.final_residual_norm);
+			int const window = m_options.stagnation_window;
+			if (window > 0 && !m_options.abort_on_failure && iteration >= window &&
+			    result.final_residual_norm > m_options.stagnation_factor * residual_history[iteration - window]) {
+				if (m_options.linear_verbosity > 0) {
+					amrex::Print() << m_options.problem_name << " Newton stagnated: the residual fell by less than a factor "
+						       << RT(1) / m_options.stagnation_factor << " in " << window << " iterations\n";
+				}
+				return result;
 			}
 			bool prepared;
 			{
@@ -229,6 +261,38 @@ template <typename Problem> class NewtonKrylovSolver
       private:
 	class LinearizedOperator;
 
+	// Apply the problem's nonlinear preconditioner to `state` and keep the
+	// result, with its residual, unless the preconditioner fails or the residual
+	// is not finite; then restore the state (whose residual vector is unchanged).
+	template <class NormData>
+	void nonlinear_precondition(State &state, State &residual, State &candidate_residual, NormData &residual_norm_data, NewtonKrylovResult &result)
+	{
+		BL_PROFILE("FLD::NewtonKrylov::nonlinear_precondition");
+		State saved = m_problem.clone(state);
+		bool kept = false;
+		RT candidate_norm = std::numeric_limits<RT>::quiet_NaN();
+		if (m_problem.nonlinear_precondition(state)) {
+			m_problem.residual(state, candidate_residual);
+			auto const candidate_norm_data = m_problem.norm2Data(candidate_residual);
+			candidate_norm = m_problem.norm2FromData(candidate_norm_data);
+			if (std::isfinite(candidate_norm)) {
+				kept = true;
+				m_problem.assign(residual, candidate_residual);
+				residual_norm_data = candidate_norm_data;
+			}
+		}
+		if (m_options.linear_verbosity > 0) {
+			amrex::Print() << m_options.problem_name << " nonlinear preconditioning: residual "
+				       << result.final_residual_norm * m_options.residual_scale << " -> " << candidate_norm * m_options.residual_scale
+				       << (kept ? ", kept" : ", discarded") << '\n';
+		}
+		if (kept) {
+			result.final_residual_norm = candidate_norm;
+		} else {
+			m_problem.assign(state, saved);
+		}
+	}
+
 	// ||J c + R||/||R|| for the Newton correction c, and along it, for
 	// steps s, ||R(x + s c)||/||R|| and the relative error of the linear
 	// model, ||R(x + s c) - R(x) - s J c|| / ||s J c||.
@@ -256,17 +320,19 @@ template <typename Problem> class NewtonKrylovSolver
 			amrex::Print() << "    s=" << step << ": ||R(x+sc)||/||R|| = " << m_problem.norm2(candidate_residual) / residual_norm
 				       << ", model error = " << m_problem.norm2(error) / (step * jc_norm) << '\n';
 		}
-		// At the smallest step, where the linear model should be exact.
-		if constexpr (requires { m_problem.report_model_error(state, error, difference, jc); }) {
-			RT const step = RT(1.e-6);
-			m_problem.fill_candidate(candidate, state, correction, step);
-			if (m_problem.admissible(candidate)) {
-				m_problem.residual(candidate, candidate_residual);
-				linearized.linComb(difference, RT(1), candidate_residual, RT(-1), residual);
-				State sjc = linearized.makeVecRHS();
-				linearized.linComb(sjc, step, jc, RT(0), jc);
-				linearized.linComb(error, RT(1), difference, RT(-1), sjc);
-				m_problem.report_model_error(state, error, difference, sjc);
+		// Where the model fails: at steps where curvature can dominate, and
+		// at the smallest step, where the linear model should be exact.
+		if constexpr (requires { m_problem.report_model_error(state, error, difference, jc, correction, RT(1)); }) {
+			for (RT const step : {RT(0.1), RT(0.01), RT(1.e-6)}) {
+				m_problem.fill_candidate(candidate, state, correction, step);
+				if (m_problem.admissible(candidate)) {
+					m_problem.residual(candidate, candidate_residual);
+					linearized.linComb(difference, RT(1), candidate_residual, RT(-1), residual);
+					State sjc = linearized.makeVecRHS();
+					linearized.linComb(sjc, step, jc, RT(0), jc);
+					linearized.linComb(error, RT(1), difference, RT(-1), sjc);
+					m_problem.report_model_error(state, error, difference, sjc, correction, step);
+				}
 			}
 		}
 	}

@@ -34,6 +34,24 @@ struct RadiationMaterialOptions {
 	amrex::Real nonlinear_tolerance = amrex::Real(1.e-8);
 	int maximum_nonlinear_iterations = 50;
 	int maximum_lag_iterations = 50;
+	/** Fail an attempt early when a Newton solve, or the lagged-work
+	 *  iteration, has not reduced its residual by the factor
+	 *  1/stagnation_factor over the last stagnation_window iterations
+	 *  (passes): a stalled attempt is then retried sooner with a shorter
+	 *  step.  0 disables the test. */
+	int stagnation_window = 0;
+	amrex::Real stagnation_factor = amrex::Real(0.5);
+	/** Cell-local nonlinear preconditioning: when a Newton iteration
+	 *  leaves the residual norm above this fraction of its previous value,
+	 *  each cell's own residual is solved for its E (neighbours fixed, in
+	 *  red-black order) by a bracketed 1-D iteration of at most
+	 *  cell_solve_iterations residual evaluations per colour, before the
+	 *  next Newton iteration.  0 disables.  Only cells whose residual is at
+	 *  least cell_solve_threshold times the largest are solved.  The sweep is
+	 *  kept even if it raises the residual norm. */
+	amrex::Real nonlinear_preconditioning_ratio = amrex::Real(0);
+	int cell_solve_iterations = 30;
+	amrex::Real cell_solve_threshold = amrex::Real(0.1);
 	/** Newton-Krylov GMRES and line-search limits. */
 	int maximum_linear_iterations = 100;
 	int krylov_restart_length = 30;
@@ -48,8 +66,9 @@ struct RadiationMaterialOptions {
 	/** Lower bounds of the energy and temperature norm scales. */
 	amrex::Real energy_scale_floor = amrex::Real(1.e-30);
 	amrex::Real temperature_scale_floor = amrex::Real(1.e-30);
-	/** Lower bound of the flux-mean opacity sigma_F in the diffusion
-	 *  coefficient and flux limiter: it must be positive if sigma_F can
+	/** Floor of the flux-mean opacity sigma_F in the diffusion
+	 *  coefficient and flux limiter, which use sqrt(sigma_F^2 + floor^2)
+	 *  (a smooth lower bound): it must be positive if sigma_F can
 	 *  vanish, so that D stays finite where E is uniform.  The momentum
 	 *  coupling (the radiation force and its work term) uses sigma_F
 	 *  without it. */
@@ -135,6 +154,10 @@ template <class Opacity> class BasicRadiationMaterialSolver
 
 	/** Manufactured sources S_E and S_T (copied); zero by default. */
 	void set_sources(LevelData const &energy_source, LevelData const &temperature_source);
+
+	/** Diagnostic: test the Jacobian products after each linear solve
+	 *  (RadiationMaterialOptions::jacobian_check) from the next advance on. */
+	void set_jacobian_check(bool check);
 
 	/** Advance by dt.  If the step cannot be converged it aborts, or with
 	 *  abort_on_failure = false restores `state` and returns false. */
