@@ -620,7 +620,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::initializeSimulatio
 		}
 	}
 
-	// equation of state; gamma is only written when the pressure follows from the internal energy alone
+	// equation of state; gamma is written for the backends whose pressure is a gamma law
 	using eos_backend_t = typename quokka::detail::EOSBackendHelper<problem_t>::type;
 	if constexpr (std::is_same_v<eos_backend_t, quokka::EOSIdeal<problem_t>>) {
 		simulationMetadata_["eos"]["backend"] = "ideal";
@@ -630,6 +630,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::initializeSimulatio
 		}
 	} else if constexpr (std::is_same_v<eos_backend_t, quokka::EOSTabulated<problem_t>>) {
 		simulationMetadata_["eos"]["backend"] = "tabulated";
+		simulationMetadata_["eos"]["gamma"] = quokka::EOS_Traits<problem_t>::gamma;
 	}
 #if defined(CHEMISTRY) || defined(PHOTOCHEMISTRY)
 	else if constexpr (std::is_same_v<eos_backend_t, quokka::EOSMicrophysics<problem_t>>) {
