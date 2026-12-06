@@ -17,7 +17,13 @@ namespace quokka::fld
 
 class CompositeABecOperator;
 
-enum class MLABecPreconditioner { AMG, MLMG };
+enum class MLABecPreconditioner { AMG, MLMG, FAC };
+
+/** MLMG and FAC are built from the coefficient fields, not the assembled matrix. */
+[[nodiscard]] constexpr auto is_field_based(MLABecPreconditioner p) noexcept -> bool
+{
+	return p == MLABecPreconditioner::MLMG || p == MLABecPreconditioner::FAC;
+}
 
 // Native AMG hierarchy controls and MLMG smoothing sweeps.
 struct MLABecAMGOptions {
@@ -35,6 +41,16 @@ struct MLABecAMGOptions {
 	int mlmg_post_smooth = 2;
 	int mlmg_final_smooth = 8;
 	int mlmg_bottom_smooth = 0;
+	// FAC (pre/post smoothing: mlmg_pre_smooth, mlmg_post_smooth): red-black sweeps at the bottom of
+	// the level-0 V-cycle, and whether to gather the level-0 coarse grids onto one box once their
+	// boxes cannot be coarsened further.
+	int fac_bottom_sweeps = 4;
+	int fac_agglomerate = 1;
+	int fac_debug = 0; // print norms of the FAC coefficients and of the first corrections
+	// FAC on one node, HIP builds only: device-initiated exchanges through IPC instead of MPI, and
+	// red-black sweeps that write their boundary cells into the neighbours' halos (needs fac_ipc).
+	int fac_ipc = 0;
+	int fac_fuse = 0;
 };
 
 struct MLABecAMGDiagnostics {
@@ -42,7 +58,7 @@ struct MLABecAMGDiagnostics {
 	double operator_complexity = 0.0;
 };
 
-/** `amg` or `mlmg`; aborts on any other name. */
+/** `amg`, `mlmg` or `fac`; aborts on any other name. */
 [[nodiscard]] MLABecPreconditioner parse_preconditioner(std::string name);
 [[nodiscard]] char const *preconditioner_name(MLABecPreconditioner preconditioner) noexcept;
 
@@ -62,6 +78,17 @@ class CompositePreconditioner
 	CompositePreconditioner &operator=(CompositePreconditioner const &) = delete;
 
 	virtual void apply(amrex::AlgVector<amrex::Real> &output, amrex::AlgVector<amrex::Real> const &input) = 0;
+
+	/** Whether applyFields is available: the same cycle on the operator's level fields. */
+	[[nodiscard]] virtual auto appliesToFields() const noexcept -> bool { return false; }
+
+	/** The cycle of `apply` on cell values (not volume weighted) on the operator's levels, with
+	 *  no conversion to row vectors.  Reads the uncovered valid cells of `input`; writes the
+	 *  valid cells of `output`, of which only the uncovered ones are defined. */
+	virtual void applyFields(amrex::Vector<amrex::MultiFab *> const & /*output*/, amrex::Vector<amrex::MultiFab const *> const & /*input*/)
+	{
+		amrex::Abort("CompositePreconditioner::applyFields: not available for this preconditioner");
+	}
 
 	virtual void setVerbose(int verbose) = 0;
 

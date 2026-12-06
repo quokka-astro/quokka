@@ -4,6 +4,7 @@
 #include <AMReX_AlgVecUtil.H>
 #include <AMReX_BLProfiler.H>
 #include <AMReX_GMRES_MV.H>
+#include <AMReX_MultiFabUtil.H>
 #include <AMReX_ParallelDescriptor.H>
 #include <AMReX_ParmParse.H>
 #include <AMReX_SpMV.H>
@@ -49,6 +50,12 @@ struct MLABecLapAMG::Impl {
 		pp.query("mlmg_post_smooth", options.mlmg_post_smooth);
 		pp.query("mlmg_final_smooth", options.mlmg_final_smooth);
 		pp.query("mlmg_bottom_smooth", options.mlmg_bottom_smooth);
+		pp.query("fac_bottom_sweeps", options.fac_bottom_sweeps);
+		pp.query("fac_agglomerate", options.fac_agglomerate);
+		pp.query("fac_debug", options.fac_debug);
+		pp.query("fac_ipc", options.fac_ipc);
+		pp.query("fac_fuse", options.fac_fuse);
+		pp.query("diagnose_preconditioner", diagnose_iterations);
 		if (query_configuration) {
 			std::string name = quokka::fld::preconditioner_name(spec.kind);
 			pp.query("preconditioner", name);
@@ -81,11 +88,15 @@ struct MLABecLapAMG::Impl {
 	// algebraic preconditioners need the full setup.
 	void setup_preconditioner(ABecCoefficients const &coefficients)
 	{
-		if (spec.kind != MLABecPreconditioner::MLMG) {
+		if (!is_field_based(spec.kind)) {
 			setup(coefficients);
 			return;
 		}
 		BL_PROFILE("FLD::MLABecLapAMG::setup_preconditioner"); // NOLINT(misc-const-correctness)
+		if (diagnose_iterations > 0 && !diagnosed) {
+			diagnosed = true;
+			diagnose_preconditioners(coefficients);
+		}
 		double const setup_start = amrex::second();
 		gmres.reset();
 		if (preconditioner && preconditioner->update(coefficients)) {
@@ -105,7 +116,7 @@ struct MLABecLapAMG::Impl {
 	// Jacobian for matrix-vector products); GMRES does not.
 	void require_current_setup(char const *message, bool for_preconditioner = false) const
 	{
-		bool const current = generation == op->assemblyDiagnostics().generation || (for_preconditioner && spec.kind == MLABecPreconditioner::MLMG);
+		bool const current = generation == op->assemblyDiagnostics().generation || (for_preconditioner && is_field_based(spec.kind));
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE((for_preconditioner || gmres != nullptr) && preconditioner != nullptr && current, message);
 	}
 
@@ -245,6 +256,14 @@ struct MLABecLapAMG::Impl {
 			AMREX_ALWAYS_ASSERT(field->nGrow() == 0);
 		}
 
+		if (preconditioner->appliesToFields()) {
+			BL_PROFILE("FLD::MLABecLapAMG::preconditioner_cycle"); // NOLINT(misc-const-correctness)
+			double const start = amrex::second();
+			++current_preconditioner_applications;
+			preconditioner->applyFields(output, rhs);
+			current_preconditioner_seconds += amrex::second() - start;
+			return;
+		}
 		auto const &partition = op->topology().partition();
 		AlgVector<Real> algebra_rhs(partition);
 		AlgVector<Real> algebra_output(partition);
@@ -258,6 +277,64 @@ struct MLABecLapAMG::Impl {
 	CompositePreconditionerSpec spec;
 	std::string parmparse_prefix;
 	int max_iter = 500;
+	int diagnose_iterations = 0; // > 0: compare the MLMG and FAC preconditioners once, on the first setup
+	bool diagnosed = false;
+
+	// Diagnostic (diagnose_preconditioner = n): on the assembled operator of these coefficients and a
+	// random right-hand side, n steps of the stationary iteration x += P (b - A x) and one GMRES solve
+	// to 1e-8, for the MLMG and the FAC preconditioner; the residual is also reported per level (max
+	// norm of the pointwise residual, covered cells holding averages of the finer level).
+	void diagnose_preconditioners(ABecCoefficients const &coefficients)
+	{
+		auto const &topo = op->topology();
+		int const L = topo.numLevels();
+		CompositeABecOperator ref(topo.geometry(), topo.grids(), topo.dmap());
+		ref.assemble(coefficients);
+		auto const &partition = topo.partition();
+		using RowScale = CompositeABecOperator::RowScale;
+		Vector<MultiFab> f(L);
+		for (int l = 0; l < L; ++l) {
+			f[l].define(topo.grids()[l], topo.dmap()[l], 1, 0);
+			FillRandom(f[l], 0, 1);
+			f[l].plus(Real(-0.5), 0, 1, 0);
+		}
+		AlgVector<Real> b(partition);
+		ref.toAlgebra(b, GetVecOfConstPtrs(f), RowScale::Volume);
+		Real const b0 = b.norm2();
+		for (MLABecPreconditioner const kind : {MLABecPreconditioner::MLMG, MLABecPreconditioner::FAC}) {
+			CompositePreconditionerSpec s = spec;
+			s.kind = kind;
+			auto P = make_composite_preconditioner(s, ref, coefficients);
+			char const *name = kind == MLABecPreconditioner::MLMG ? "mlmg" : "fac";
+			AlgVector<Real> x(partition);
+			AlgVector<Real> r(partition);
+			AlgVector<Real> z(partition);
+			x.setVal(0);
+			LinComb(r, Real(1), b, Real(0), b);
+			Real prev = b0;
+			for (int it = 1; it <= diagnose_iterations; ++it) {
+				P->apply(z, r);
+				LinComb(x, Real(1), x, Real(1), z);
+				SpMV(r, ref.matrix(), x);
+				LinComb(r, Real(1), b, Real(-1), r);
+				Real const rn = r.norm2();
+				ref.toFields(GetVecOfPtrs(f), r, RowScale::InverseVolume);
+				amrex::Print() << "precond diag " << name << " it " << it << " |r|/|b| " << rn / b0 << " factor " << rn / prev << " levels";
+				for (int l = 0; l < L; ++l) {
+					amrex::Print() << " " << f[l].norminf(0);
+				}
+				amrex::Print() << "\n";
+				prev = rn;
+			}
+			GMRES_MV<Real> g(&ref.matrix());
+			g.setPrecond([&](AlgVector<Real> &lhs, AlgVector<Real> const &rhs) { P->apply(lhs, rhs); });
+			g.getGMRES().setRestartLength(200);
+			g.getGMRES().setMaxIters(400);
+			x.setVal(0);
+			g.solve(x, b, Real(1.e-8), Real(0));
+			amrex::Print() << "precond diag " << name << " GMRES iterations to 1e-8: " << g.getGMRES().getNumIters() << "\n";
+		}
+	}
 	int restart_length = 50;
 	Real true_residual_factor = static_cast<Real>(5);
 	bool abort_on_failure = true;

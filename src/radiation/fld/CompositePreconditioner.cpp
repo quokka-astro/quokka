@@ -1,6 +1,7 @@
 #include "CompositePreconditioner.H"
 #include "CompositeABecOperator.H"
 #include "CompositeGridTopology.H"
+#include "FACPreconditioner.H"
 #include "HostStaging.H"
 
 #include <AMReX.H>
@@ -55,7 +56,10 @@ auto parse_preconditioner(std::string name) -> MLABecPreconditioner
 	if (name == "mlmg") {
 		return MLABecPreconditioner::MLMG;
 	}
-	amrex::Abort("Unknown MLABecLapAMG preconditioner '" + name + "'; expected amg or mlmg");
+	if (name == "fac") {
+		return MLABecPreconditioner::FAC;
+	}
+	amrex::Abort("Unknown MLABecLapAMG preconditioner '" + name + "'; expected amg, mlmg or fac");
 	return MLABecPreconditioner::AMG;
 }
 
@@ -66,6 +70,8 @@ auto preconditioner_name(MLABecPreconditioner preconditioner) noexcept -> char c
 			return "amg";
 		case MLABecPreconditioner::MLMG:
 			return "mlmg";
+		case MLABecPreconditioner::FAC:
+			return "fac";
 	}
 	return "unknown";
 }
@@ -225,6 +231,9 @@ class MLMGPreconditioner final : public CompositePreconditioner
 auto make_composite_preconditioner(CompositePreconditionerSpec const &spec, CompositeABecOperator &op, ABecCoefficients const &coefficients)
     -> std::unique_ptr<CompositePreconditioner>
 {
+	if (spec.kind == MLABecPreconditioner::FAC) {
+		return make_fac_preconditioner(op, coefficients, spec.options, spec.verbose);
+	}
 	if (spec.kind == MLABecPreconditioner::MLMG) {
 		return std::make_unique<MLMGPreconditioner>(op, coefficients, spec.options, spec.verbose);
 	}

@@ -1519,11 +1519,11 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 		BL_PROFILE_VAR_STOP(stencil_timer);
 		ABecCoefficients c = coefficients(Real(1), true);
 		c.acoef = get_level_const_ptrs(jac_acoef);
-		// With the MLMG preconditioner the solver's operator holds no matrix
+		// With a field-based (MLMG, FAC) preconditioner the solver's operator holds no matrix
 		// that the preconditioner uses: assemble J there (the solver's own
 		// linear solves re-assemble before they solve); otherwise in an
 		// operator of its own.
-		if (solver.preconditioner() == MLABecPreconditioner::MLMG) {
+		if (is_field_based(solver.preconditioner())) {
 			jacobian_operator = &op;
 		} else {
 			if (!jac_op) {
