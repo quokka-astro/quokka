@@ -55,6 +55,15 @@ cfl = 0.3
 fld.nonlinear_tolerance = 1.0e-6  # 1e-8 gives the same solution to 4e-6 relative and costs 8% more FLD time
 fld.min_optical_depth = 1.0  # the Rosseland mean free path is at most the box size (the ambient gas is transparent)
 fld.verbose = 1
+# Stop a Newton or lagged-work iteration whose residual has not halved in 10 iterations, so that the step is retried
+# from the predictor or with a shorter substep instead of running to the iteration limit.
+fld.stagnation_window = 10
+fld.stagnation_factor = 0.5
+# When a Newton iteration leaves the residual above half its previous value, solve the worst cells (residual >= 0.1 of
+# the largest) one at a time before the next iteration. This breaks the stalls near dust sublimation fronts.
+fld.nonlinear_preconditioning_ratio = 0.5
+fld.cell_solve_iterations = 30
+fld.cell_solve_threshold = 0.1
 # Precondition GMRES with a geometric MLMG V-cycle of the diffusion operator: its setup is much cheaper than AMG's
 # (mlabeclap_amg.preconditioner = "amg"), which is rebuilt every Newton iteration. The O(v/c) advection and work terms
 # stay in the Newton system but are left out of the preconditioner (they are small here).
