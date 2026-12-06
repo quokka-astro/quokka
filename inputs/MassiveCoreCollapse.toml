@@ -68,10 +68,13 @@ fld.stagnation_factor = 0.5
 fld.nonlinear_preconditioning_ratio = 0.5
 fld.cell_solve_iterations = 30
 fld.cell_solve_threshold = 0.1
-# Precondition GMRES with a geometric MLMG V-cycle of the diffusion operator: its setup is much cheaper than AMG's
-# (mlabeclap_amg.preconditioner = "amg"), which is rebuilt every Newton iteration. The O(v/c) advection and work terms
-# stay in the Newton system but are left out of the preconditioner (they are small here).
-mlabeclap_amg.preconditioner = "mlmg"
+# Precondition GMRES with the FAC geometric multigrid V-cycle of the diffusion operator. The O(v/c) advection and work
+# terms stay in the Newton system but are left out of the preconditioner (they are small here).
+mlabeclap_amg.preconditioner = "fac"
+# Device-initiated IPC exchanges and fused smoother sweeps. These need a HIP build with every rank on one node; set both
+# to 0 for CUDA, CPU or multi-node runs.
+mlabeclap_amg.fac_ipc = 1
+mlabeclap_amg.fac_fuse = 1
 density_floor = 1.0e-24  # g cm^-3
 temperature_floor = 5.0  # K; the lowest temperature of the opacity table
 
