@@ -219,7 +219,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	bool print_dust_counter_ = false;
 
 	amrex::Real radiationCflNumber_ = 0.3;
-	int maxSubsteps_ = 10; // maximum number of radiation subcycles per hydro step
+	int maxSubsteps_ = 10;			  // maximum number of radiation subcycles per hydro step
+	amrex::Real floorDiagnosticVelocity_ = 0; // hydro.floor_diagnostic_velocity: report density-floor cells faster than this (0 = off)
 
 	// flux-limited diffusion radiation (RadSystem_Traits<problem_t>::use_fld); see radiation/fld_coupling.hpp
 	static constexpr bool use_fld_ = RadSystem_UsesFLD<problem_t>::value;
@@ -406,7 +407,10 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	// fix-up states
 	void FixupState(int level) override;
-	void ApplyHydroStateFixup(amrex::MultiFab &state_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc, int lev);
+	void ApplyHydroStateFixup(amrex::MultiFab &state_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc, int lev,
+				  std::source_location caller = std::source_location::current());
+	template <typename F>
+	void DensityFloorDiagnostic(amrex::MultiFab const &state_cc, int lev, F const &density_floor_func, std::source_location const &caller) const;
 
 	// implement FillPatch function
 	void FillPatch(int lev, amrex::Real time, amrex::MultiFab &mf, int icomp, int ncomp, quokka::centering cen, quokka::direction dir,
@@ -674,6 +678,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		hpp.query("use_dual_energy", useDualEnergy_);
 		hpp.query("abort_on_fofc_failure", abortOnFofcFailure_);
 		hpp.query("artificial_viscosity_coefficient", artificialViscosityK_);
+		hpp.query("floor_diagnostic_velocity", floorDiagnosticVelocity_);
 		if constexpr (Physics_Traits<problem_t>::viscosity_model == ViscosityModel::constant) {
 			hpp.query("shear_viscosity", shearViscosity_);
 			hpp.query("bulk_viscosity", bulkViscosity_);
@@ -2629,8 +2634,111 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::postInitializati
 	}
 }
 
+// Diagnostic only (does not modify the state): before the density floor is applied, report
+//  - the number of cells whose density is below the floor, and among them the one that gets the largest velocity
+//    |rho v| / rho_floor once the floor raises its density without changing its momentum;
+//  - the fastest cell that is not below the floor.
+// A line is printed only if either velocity exceeds hydro.floor_diagnostic_velocity.
 template <typename problem_t>
-void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc, int lev)
+template <typename F>
+void QuokkaSimulation<problem_t>::DensityFloorDiagnostic(amrex::MultiFab const &state_cc, int lev, F const &density_floor_func,
+							 std::source_location const &caller) const
+{
+	using amrex::Real;
+	Real const base_floor = densityFloor_;
+	auto const prob_lo = geom[lev].ProbLoArray();
+	auto const dx = geom[lev].CellSizeArray();
+	auto const &state = state_cc.const_arrays();
+	constexpr int irho = HydroSystem<problem_t>::density_index;
+	constexpr int ipx = HydroSystem<problem_t>::x1Momentum_index;
+	constexpr int ipy = HydroSystem<problem_t>::x2Momentum_index;
+	constexpr int ipz = HydroSystem<problem_t>::x3Momentum_index;
+	constexpr int iE = HydroSystem<problem_t>::energy_index;
+
+	// velocity of cell (i,j,k) after the floor, and whether the floor changes it
+	auto const cell = [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k, Real &floor, Real &pmag) -> bool {
+		amrex::ignore_unused(j, k);
+		Real const x = prob_lo[0] + (i + Real(0.5)) * dx[0];
+#if AMREX_SPACEDIM >= 2
+		Real const y = prob_lo[1] + (j + Real(0.5)) * dx[1];
+#else
+		Real const y = 0;
+#endif
+#if AMREX_SPACEDIM == 3
+		Real const z = prob_lo[2] + (k + Real(0.5)) * dx[2];
+#else
+		Real const z = 0;
+#endif
+		floor = density_floor_func(x, y, z, base_floor);
+		Real const px = state[bx](i, j, k, ipx);
+		Real const py = state[bx](i, j, k, ipy);
+		Real const pz = state[bx](i, j, k, ipz);
+		pmag = std::sqrt(px * px + py * py + pz * pz);
+		return state[bx](i, j, k, irho) < floor;
+	};
+
+	// pass 1: count, largest post-floor velocity among floored cells, largest velocity among the others
+	auto const v1 = amrex::ParReduce(amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpMax, amrex::ReduceOpMax>{}, amrex::TypeList<Real, Real, Real>{},
+					 state_cc, amrex::IntVect(0), [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) -> amrex::GpuTuple<Real, Real, Real> {
+						 Real floor = 0;
+						 Real pmag = 0;
+						 bool const hit = cell(bx, i, j, k, floor, pmag);
+						 Real const rho = state[bx](i, j, k, irho);
+						 if (hit) {
+							 return {Real(1), pmag / floor, Real(0)};
+						 }
+						 return {Real(0), Real(0), pmag / rho};
+					 });
+	Real n_hit = amrex::get<0>(v1);
+	std::array<Real, 2> vmax{amrex::get<1>(v1), amrex::get<2>(v1)};
+	amrex::ParallelDescriptor::ReduceRealSum(n_hit);
+	amrex::ParallelDescriptor::ReduceRealMax(vmax.data(), 2);
+	Real const v_hit = vmax[0];
+	Real const v_other = vmax[1];
+	Real const threshold = floorDiagnosticVelocity_;
+	if (!(v_hit > threshold || v_other > threshold)) {
+		return;
+	}
+
+	// pass 2: describe the cell that attains each maximum (density, |rho v|, total energy, position)
+	auto const describe = [&](bool want_hit, Real vmax) {
+		auto const v2 = amrex::ParReduce(
+		    amrex::TypeList<amrex::ReduceOpMax, amrex::ReduceOpMax, amrex::ReduceOpMax, amrex::ReduceOpMax, amrex::ReduceOpMax, amrex::ReduceOpMax>{},
+		    amrex::TypeList<Real, Real, Real, Real, Real, Real>{}, state_cc, amrex::IntVect(0),
+		    [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) -> amrex::GpuTuple<Real, Real, Real, Real, Real, Real> {
+			    Real floor = 0;
+			    Real pmag = 0;
+			    bool const hit = cell(bx, i, j, k, floor, pmag);
+			    Real const rho = state[bx](i, j, k, irho);
+			    Real const v = hit ? pmag / floor : pmag / rho;
+			    Real const lowest = std::numeric_limits<Real>::lowest();
+			    if (hit != want_hit || v < vmax) {
+				    return {lowest, lowest, lowest, lowest, lowest, lowest};
+			    }
+			    return {rho, pmag, state[bx](i, j, k, iE), Real(i), Real(j), Real(k)};
+		    });
+		std::array<Real, 6> d{amrex::get<0>(v2), amrex::get<1>(v2), amrex::get<2>(v2), amrex::get<3>(v2), amrex::get<4>(v2), amrex::get<5>(v2)};
+		amrex::ParallelDescriptor::ReduceRealMax(d.data(), 6);
+		amrex::Print() << std::format("    rho = {:.4e}, |rho v| = {:.4e}, E = {:.4e}, cell ({}, {}, {})\n", d[0], d[1], d[2], static_cast<long>(d[3]),
+					      static_cast<long>(d[4]), static_cast<long>(d[5]));
+	};
+	amrex::Print() << std::format("[floor diagnostic] level {} at {}:{}: {} cells below the floor, largest post-floor |v| = {:.4e}; largest "
+				      "|v| elsewhere = {:.4e}\n",
+				      lev, std::filesystem::path(caller.file_name()).filename().string(), caller.line(), static_cast<long>(n_hit), v_hit,
+				      v_other);
+	if (v_hit > threshold) {
+		amrex::Print() << "  fastest floored cell (state before the floor):\n";
+		describe(true, v_hit);
+	}
+	if (v_other > threshold) {
+		amrex::Print() << "  fastest cell not below the floor:\n";
+		describe(false, v_other);
+	}
+}
+
+template <typename problem_t>
+void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc, int lev,
+						       std::source_location caller)
 {
 	// Apply the hydro floors after any operator-split state update before the next operator consumes the state.
 	if (this->useDensityFloorParser_) {
@@ -2639,10 +2747,16 @@ void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc
 									  amrex::Real base_density_floor) -> amrex::Real {
 			return density_floor_parser(x, y, z, base_density_floor);
 		};
+		if (floorDiagnosticVelocity_ > 0) {
+			DensityFloorDiagnostic(state_cc, lev, density_floor_func, caller);
+		}
 		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
 						      density_floor_func);
 	} else {
 		auto const density_floor_func = QuokkaDensityFloorFunctor<problem_t>{};
+		if (floorDiagnosticVelocity_ > 0) {
+			DensityFloorDiagnostic(state_cc, lev, density_floor_func, caller);
+		}
 		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
 						      density_floor_func);
 	}
