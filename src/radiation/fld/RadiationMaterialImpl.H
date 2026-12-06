@@ -6,6 +6,7 @@
 
 #include "RadiationMaterial.H"
 
+#include "CompositeExchange.H"
 #include "MLABecLapAMG.H"
 #include "NewtonKrylovSolver.H"
 
@@ -447,7 +448,7 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 	      heat_capacity(make_cell_data(a_hierarchy, 1, 0)), velocity(make_cell_data(a_hierarchy, 3, 1)), old_energy(make_cell_data(a_hierarchy, 1, 0)),
 	      old_temperature(make_cell_data(a_hierarchy, 1, 0)), source_energy(make_cell_data(a_hierarchy, 1, 0)),
 	      source_temperature(make_cell_data(a_hierarchy, 1, 0)), energy(make_cell_data(a_hierarchy, 1, 2)), temperature(make_cell_data(a_hierarchy, 1, 2)),
-	      eliminated_temperature(make_cell_data(a_hierarchy, 1, 2)), cell_diffusion(make_cell_data(a_hierarchy, 1, 1)),
+	      eliminated_temperature(make_cell_data(a_hierarchy, 1, 2)), cell_diffusion(make_cell_data(a_hierarchy, 1, 2)),
 	      limiter_energy(make_cell_data(a_hierarchy, 1, 2)), enthalpy_flux(make_cell_data(a_hierarchy, 3, 1)),
 	      lagged_flux(make_cell_data(a_hierarchy, 3, 0)), residual_energy(make_cell_data(a_hierarchy, 1, 0)),
 	      residual_temperature(make_cell_data(a_hierarchy, 1, 0)), temperature_derivative(make_cell_data(a_hierarchy, 2, 0)),
@@ -459,10 +460,11 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 		// Linear-solve failures fail the step attempt; see attempt_step.
 		solver.setAbortOnFailure(false);
 		physics.opacity = a_opacity;
-		energy_temperature = make_cell_data(hierarchy, 2, energy[0]->nGrow());
+		energy_temperature = make_cell_data(hierarchy, 3, energy[0]->nGrow());
 		for (int level = 0; level < levels(); ++level) {
 			energy[level] = std::make_unique<MultiFab>(*energy_temperature[level], amrex::make_alias, 0, 1);
 			temperature[level] = std::make_unique<MultiFab>(*energy_temperature[level], amrex::make_alias, 1, 1);
+			cell_diffusion[level] = std::make_unique<MultiFab>(*energy_temperature[level], amrex::make_alias, 2, 1);
 		}
 		for (int d = 0; d < 3; ++d) {
 			bool const periodic_lo = options.boundary[2 * d] == RadiationBoundary::Periodic;
@@ -539,6 +541,18 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 		}
 		physics.moving = true;
 		advection_flux = make_face_data(hierarchy);
+		// Whether each level's cells next to its coarse/fine boundary are not covered by the
+		// level above it (AMReX's proper nesting keeps a blocking factor's width between them).
+		faces_nested = true;
+		for (int level = 0; level + 2 < levels(); ++level) {
+			BoxArray const &middle = hierarchy.grids[level + 1];
+			BoxArray const &top = hierarchy.grids[level + 2];
+			Box const domain = hierarchy.geom[level + 1].Domain();
+			for (int i = 0; i < top.size(); ++i) {
+				Box const b = amrex::grow(amrex::coarsen(top[i], hierarchy.ref_ratio[level + 1]), 1) & domain;
+				faces_nested = faces_nested && middle.contains(b);
+			}
+		}
 		// Each finer level's faces coarsened, on its distribution: the
 		// average-down target before the ParallelCopy to the coarse level.
 		// Kept for the solver's lifetime, so that the copy's communication
@@ -577,6 +591,8 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 	// residual changes, so a problem can tell whether the work fields
 	// still hold its last residual().
 	long generation = 0;
+	// Bumped whenever bcoef changes (see ABecCoefficients::bcoef_generation).
+	long face_generation = 0;
 
 	LevelData opacity; // the opacity model's Opacity::ncomp per-cell parameters
 	LevelData heat_capacity;
@@ -587,8 +603,9 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 	LevelData source_temperature;
 	LevelData energy; // work copies with halos
 	LevelData temperature;
-	// E and T as components 0 and 1 of one field, of which `energy` and
-	// `temperature` are aliases, so that one ghost fill serves both.
+	// E, T and the cell D as components 0, 1 and 2 of one field, of which
+	// `energy`, `temperature` and `cell_diffusion` are aliases, so that one
+	// ghost fill serves all three (see load_loaded_energy).
 	LevelData energy_temperature;
 	LevelData eliminated_temperature; // T(E), also the warm start
 	LevelData cell_diffusion;	  // cell D
@@ -628,6 +645,8 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 	// faces it covers, so the advection is conservative across levels.
 	FaceData advection_flux;
 	FaceData advection_flux_coarsened; // see enable_motion
+	bool faces_nested = false;	   // see enable_motion
+	CompositeExchange face_exchange;
 
 	[[nodiscard]] int levels() const { return static_cast<int>(hierarchy.geom.size()); }
 
@@ -664,12 +683,25 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 		++generation;
 		BL_PROFILE_VAR("FLD::load::copy_average_down", copy_timer);
 		copy_level_data(temperature, t);
-		average_down_hierarchy(energy_temperature, hierarchy);
+		average_down_hierarchy(energy_temperature, hierarchy); // D is computed anew below
 		BL_PROFILE_VAR_STOP(copy_timer);
-		BL_PROFILE_VAR("FLD::load::fill_ghosts", ghost_timer);
-		fill_level_ghosts(energy_temperature, hierarchy);
-		BL_PROFILE_VAR_STOP(ghost_timer);
-		update_coefficients();
+		if (limiter_lagged) {
+			// D of a cell takes T there and the lagged limiter E with its halo, which lag_limiter
+			// filled: compute it first, and fill E, T and D together.
+			update_cell_diffusion();
+			BL_PROFILE_VAR("FLD::load::fill_ghosts", ghost_timer);
+			fill_level_ghosts(energy_temperature, hierarchy);
+			BL_PROFILE_VAR_STOP(ghost_timer);
+		} else {
+			// D takes the gradient of the loaded E: fill E and T first, then D.
+			BL_PROFILE_VAR("FLD::load::fill_ghosts", ghost_timer);
+			fill_level_ghosts(energy_temperature, hierarchy);
+			BL_PROFILE_VAR_STOP(ghost_timer);
+			update_cell_diffusion();
+			BL_PROFILE("FLD::load::coefficients::fill_ghosts");
+			fill_level_ghosts(cell_diffusion, hierarchy);
+		}
+		update_face_coefficients();
 		if (!physics.moving) {
 			return;
 		}
@@ -707,6 +739,29 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 		BL_PROFILE("FLD::load::average_down_faces");
 		// amrex::average_down_faces, with its temporaries cached and
 		// without its stream synchronization.
+		if (faces_nested) {
+			// Every level from its finer level's own faces, in one exchange.  A coarse face
+			// read by an uncovered cell is on the boundary of the finer level, whose cells
+			// there are not covered by the level above it (faces_nested): so it gets what
+			// the level-by-level average gives.  Faces deeper under the finer levels differ,
+			// but nothing reads them.
+			std::vector<CompositeExchange::Op> ops;
+			for (int level = levels() - 2; level >= 0; --level) {
+				IntVect const ratio = hierarchy.ref_ratio[level];
+				for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+					MultiFab &ctmp = *advection_flux_coarsened[level + 1][d];
+					auto const c = ctmp.arrays();
+					auto const f = advection_flux[level + 1][d]->const_arrays();
+					ParallelFor(ctmp, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
+						amrex_avgdown_faces(i, j, k, 0, c[b], f[b], 0, 0, ratio, d);
+					});
+					ops.push_back(CompositeExchange::parallelCopy(*advection_flux[level][d], ctmp, 0, 0, 1, IntVect(0), IntVect(0),
+										      hierarchy.geom[level].periodicity()));
+				}
+			}
+			face_exchange.execute(ops);
+			return;
+		}
 		for (int level = levels() - 2; level >= 0; --level) {
 			IntVect const ratio = hierarchy.ref_ratio[level];
 			for (int d = 0; d < AMREX_SPACEDIM; ++d) {
@@ -716,7 +771,12 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 				ParallelFor(ctmp, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
 					amrex_avgdown_faces(i, j, k, 0, c[b], f[b], 0, 0, ratio, d);
 				});
-				advection_flux[level][d]->ParallelCopy(ctmp, 0, 0, 1, 0, 0, hierarchy.geom[level].periodicity());
+				// the three directions in flight at once (the levels go in order: a level's
+				// averages take the finer level's)
+				advection_flux[level][d]->ParallelCopy_nowait(ctmp, 0, 0, 1, IntVect(0), IntVect(0), hierarchy.geom[level].periodicity());
+			}
+			for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+				advection_flux[level][d]->ParallelCopy_finish();
 			}
 		}
 	}
@@ -745,9 +805,14 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 		limiter_lagged = true;
 	}
 
-	void update_coefficients()
+	// The cell D on the valid cells, covered ones included.  Its halo comes
+	// from a ghost fill, not from D computed in the halo from the halos of E
+	// and T: at coarse/fine ghosts the composite operator needs the coarse D
+	// interpolated (D of interpolated E and T gives the coarse/fine stencil a
+	// nonpositive diagonal).
+	void update_cell_diffusion()
 	{
-		BL_PROFILE("FLD::load::coefficients");
+		BL_PROFILE("FLD::load::cell_diffusion");
 		for (int level = 0; level < levels(); ++level) {
 			auto const p = level_physics(level);
 			auto const e = limiter_source()[level]->const_arrays();
@@ -759,14 +824,13 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 				dc[b](c) = rm_cell_diffusion(p, e[b], t[b], o[b], c);
 			});
 		}
-		{
-			// A ghost fill, not D computed in the halo from the halos of E
-			// and T: at coarse/fine ghosts the composite operator needs the
-			// coarse D interpolated (D of interpolated E and T gives the
-			// coarse/fine stencil a nonpositive diagonal).
-			BL_PROFILE("FLD::load::coefficients::fill_ghosts");
-			fill_level_ghosts(cell_diffusion, hierarchy);
-		}
+	}
+
+	// The face D from the cell D with its halo, and the Robin b.
+	void update_face_coefficients()
+	{
+		BL_PROFILE("FLD::load::coefficients");
+		++face_generation;
 		for (int level = 0; level < levels(); ++level) {
 			auto const p = level_physics(level);
 			auto const t = temperature[level]->const_arrays();
@@ -819,6 +883,7 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 		c.lobc = lobc;
 		c.hibc = hibc;
 		c.robin = robin_data(homogeneous);
+		c.bcoef_generation = face_generation;
 		return c;
 	}
 
@@ -1430,7 +1495,8 @@ template <class Opacity> struct BasicRadiationMaterialSolver<Opacity>::Impl {
 	void jacobian_action(LevelData &output, LevelData const &v) const
 	{
 		BL_PROFILE("FLD::jacobian_action");
-		jacobian_operator->apply(get_level_ptrs(output), get_level_const_ptrs(v));
+		// Only the uncovered cells are written; the covered ones are zeroed below.
+		jacobian_operator->apply(get_level_ptrs(output), get_level_const_ptrs(v), false);
 		for (int level = 0; level < levels(); ++level) {
 			auto const out = output[level]->arrays();
 			auto const mask = masks_[level].const_arrays();
