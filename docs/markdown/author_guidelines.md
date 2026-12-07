@@ -12,7 +12,7 @@ These guidelines are for you as the author of a pull request (PR), and set out w
     - If your change affects code that runs on GPUs, comment `/azp run quick` and `/azp run rocm-quick` for changes to test problems, or `/azp run` for changes to shared code. If you do not have write access, ask a maintainer to run them.
     - Add a `change/<value>` label to say why you made this change, and any other labels that apply.
     - If your PR is more or less urgent than usual, say so with `/set-priority <low|high>`.
-3. **Mark your PR ready for review,** and comment `/request-review`.
+3. **Mark your PR ready for review,** and comment `/request-review`. If nobody has taken the review yet, your PR waits until a reviewer comments `/accept-review`.
 4. **Respond to the review.** Answer each thread, make any changes, and resolve the thread once you have addressed it. If you decide against a suggestion, say why before you resolve it.
 5. **Ask for another look** once every thread is resolved, by commenting `/request-review` again. Repeat steps 4 and 5 until your PR is approved.
 6. **Merge your approved PR** by clicking **Merge when ready**. This is your responsibility, since you know when your PR is finished. If you do not have write access, your reviewer does this for you.
