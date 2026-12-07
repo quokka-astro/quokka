@@ -43,7 +43,7 @@ jobs:
   test:
     # Pinned rather than ubuntu-latest: a new image can change the compiler or libc,
     # and with them the last bits of the results.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs: check_changes
     if: ${{ !cancelled() && (needs.check_changes.outputs.has_non_docs_changes == 'true' || github.ref == 'refs/heads/ci/chem-repro-generate') }}
     timeout-minutes: 180
