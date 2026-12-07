@@ -28,7 +28,6 @@ def make_activity(
         assignee_user_names=(),
         feedback_times=(),
         review_request_times=(hours_after_start(0), ),
-        ready_for_review_times=(),
         posted_comments=(),
         board_item=BOARD_ITEM,
     )
@@ -88,24 +87,12 @@ class TestBoardMirror_Status(unittest.TestCase):
         )
         self.assertEqual(board_mirror.compute_status(activity), board_mirror.Statuses.AUTHOR_ADDRESSING_FEEDBACK)
 
-    def test_code_owner_request_on_ready_is_not_rerequest(
-        self,
-    ):
-        ready_time = hours_after_start(5)
-        activity = make_activity(
-            feedback_times=(hours_after_start(2), ),
-            ready_for_review_times=(ready_time, ),
-            review_request_times=(hours_after_start(0), ready_time + datetime.timedelta(seconds=1)),
-        )
-        self.assertEqual(board_mirror.compute_status(activity), board_mirror.Statuses.AUTHOR_ADDRESSING_FEEDBACK)
-
-    def test_request_well_after_ready_is_rerequest(
+    def test_code_owner_request_after_a_dismissed_review_is_rerequest(
         self,
     ):
         activity = make_activity(
             feedback_times=(hours_after_start(2), ),
-            ready_for_review_times=(hours_after_start(5), ),
-            review_request_times=(hours_after_start(0), hours_after_start(6)),
+            review_request_times=(hours_after_start(0), hours_after_start(5)),
         )
         self.assertEqual(board_mirror.compute_status(activity), board_mirror.Statuses.WAITING_ON_REREVIEW)
 

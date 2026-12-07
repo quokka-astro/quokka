@@ -268,10 +268,8 @@ query($owner: String!, $name: String!, $cursor: String) {
           pageInfo { hasPreviousPage startCursor }
           nodes { author { __typename login } state submittedAt }
         }
-        timelineItems(last: 100, itemTypes: [READY_FOR_REVIEW_EVENT, REVIEW_REQUESTED_EVENT]) {
+        timelineItems(last: 100, itemTypes: [REVIEW_REQUESTED_EVENT]) {
           nodes {
-            __typename
-            ... on ReadyForReviewEvent { createdAt }
             ... on ReviewRequestedEvent { createdAt }
           }
         }
@@ -384,14 +382,8 @@ def _get_pull_request_activity(
         pr_data=pr_data,
         author_user_name=author_user_name,
     )
-    timeline_items = pr_data["timelineItems"]["nodes"]
     review_request_times = tuple(
-        _parse_github_time(_item_data["createdAt"]) for _item_data in timeline_items
-        if _item_data["__typename"] == "ReviewRequestedEvent"
-    )
-    ready_for_review_times = tuple(
-        _parse_github_time(_item_data["createdAt"]) for _item_data in timeline_items
-        if _item_data["__typename"] == "ReadyForReviewEvent"
+        _parse_github_time(_item_data["createdAt"]) for _item_data in pr_data["timelineItems"]["nodes"]
     )
     posted_comments = tuple(
         board_mirror.PostedComment(
@@ -412,7 +404,6 @@ def _get_pull_request_activity(
         assignee_user_names=tuple(_assignee_data["login"] for _assignee_data in pr_data["assignees"]["nodes"]),
         feedback_times=feedback_times,
         review_request_times=review_request_times,
-        ready_for_review_times=ready_for_review_times,
         posted_comments=posted_comments,
         board_item=board_item,
     )

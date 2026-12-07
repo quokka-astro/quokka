@@ -4,9 +4,6 @@ import enum
 
 from pr_dashboard import pr_commands
 
-## review requests this soon after a PR is marked ready are GitHub requesting its code owners, not the author asking again
-_CODE_OWNER_REQUEST_WINDOW = datetime.timedelta(seconds=60)
-
 ##
 ## === BOARD
 ##
@@ -57,7 +54,6 @@ class PullRequestActivity:
     ## reviews by people other than the author; bot reviews are left out
     feedback_times: tuple[datetime.datetime, ...]
     review_request_times: tuple[datetime.datetime, ...]
-    ready_for_review_times: tuple[datetime.datetime, ...]
     posted_comments: tuple[PostedComment, ...]
     board_item: BoardItem | None
 
@@ -67,27 +63,11 @@ class PullRequestActivity:
 ##
 
 
-def _check_is_code_owner_request(
-    *,
-    request_time: datetime.datetime,
-    ready_for_review_times: tuple[datetime.datetime, ...],
-) -> bool:
-    return any(
-        (_ready_time <= request_time) and (request_time - _ready_time <= _CODE_OWNER_REQUEST_WINDOW)
-        for _ready_time in ready_for_review_times
-    )
-
-
 def _check_is_rerequested(
     activity: PullRequestActivity,
 ) -> bool:
     latest_feedback_time = max(activity.feedback_times)
-    return any(
-        (_request_time > latest_feedback_time) and not _check_is_code_owner_request(
-            request_time=_request_time,
-            ready_for_review_times=activity.ready_for_review_times,
-        ) for _request_time in activity.review_request_times
-    )
+    return any(_request_time > latest_feedback_time for _request_time in activity.review_request_times)
 
 
 def compute_status(
