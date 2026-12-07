@@ -41,6 +41,7 @@ namespace filesystem = experimental::filesystem;
 #include "AMReX_Arena.H"
 #include "AMReX_Array.H"
 #include "AMReX_Array4.H"
+#include "AMReX_BCUtil.H"
 #include "AMReX_BCRec.H"
 #include "AMReX_BC_TYPES.H"
 #include "AMReX_BLassert.H"
@@ -248,6 +249,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	EMFAvgScheme emfAveragingScheme_ = EMFAvgScheme::LondrilloDelZanna2004; // method to use to average EMF at edges
 	amrex::Real mhdResistivity_ = 0.0;					// Ohmic resistivity eta; parabolic limit: dt < dx^2 / (2*eta)
 	quokka::boris::Params borisParams_;					// (adaptive) Boris correction; see hydro/boris.hpp
+	amrex::Vector<amrex::Real> borisSTarget_;					// signal-speed budget of the level step (adaptive mode)
 	amrex::Vector<amrex::MultiFab> borisInertia_;				// extra inertia rho_A on each level, frozen during a step
 
 	amrex::Long radiationCellUpdates_ = 0; // total number of radiation cell-updates
@@ -714,9 +716,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		hpp.query("boris_safety", borisParams_.safety);		  // fraction of the CFL budget an adaptive cell may use
 		if (borisParams_.mode != quokka::boris::Mode::none) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Physics_Traits<problem_t>::is_mhd_enabled, "The Boris correction requires MHD.");
-			// the radiation force on a gas with extra inertia is not part of the method
+			// The correction supports MHD with self-gravity and Strang-split momentum sources. The radiation force
+			// and the gas-dust drag on a gas with extra inertia are not part of the method.
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!Physics_Traits<problem_t>::is_radiation_enabled,
 							 "The Boris correction cannot be used with radiation.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!Physics_Traits<problem_t>::is_dust_enabled && !Physics_Traits<problem_t>::is_dust_gsd_enabled,
+							 "The Boris correction cannot be used with dust.");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.speed > 0.0 && std::isfinite(borisParams_.speed),
 							 "mhd.boris_speed must be set to a positive value when the Boris correction is on.");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.safety > 0.0 && borisParams_.safety <= 1.0, "mhd.boris_safety must be in (0, 1].");
@@ -748,6 +753,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		hpp.query("enabled", enablePhotoChemistry_);
 		hpp.query("max_density_allowed", max_density_allowed);
 		hpp.query("min_density_allowed", min_density_allowed); // don't do photochemistry in cells with densities below the minimum density specified
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enablePhotoChemistry_ == 0 || borisParams_.mode == quokka::boris::Mode::none,
+						 "The Boris correction cannot be used with photoionization (photochemistry.enabled = 1).");
 	}
 #endif
 
@@ -2528,6 +2535,27 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 		}
 	};
 
+	// Boris correction: choose the extra inertia rho_A of every valid cell once per level step, from the state at its
+	// start, before the first Strang half-step and with the full level step dt_lev. It is frozen for the whole step: every
+	// retried substep (both Strang half-steps, both RK stages, the first-order fallback), the reflux and the gravity kick
+	// use it, so every momentum source acts on (rho + rho_A) u as the fluxes do. A smaller retried substep only adds
+	// margin to the stability limit of this inertia. The state variables rho, rho u, E are kept when rho_A changes
+	// between steps.
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		if (borisParams_.mode != quokka::boris::Mode::none) {
+			if (borisInertia_.size() <= lev) {
+				borisInertia_.resize(lev + 1);
+				borisSTarget_.resize(lev + 1);
+			}
+			borisInertia_[lev].define(grids[lev], dmap[lev], 1, nghost_cc_);
+			auto const dx = geom[lev].CellSizeArray();
+			const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
+			borisSTarget_[lev] = borisParams_.safety * cflNumber_ * dx_min / dt_lev;
+			HydroSystem<problem_t>::ComputeBorisInertia(borisInertia_[lev], accepted_state_cc, accepted_state_fc, borisParams_, borisSTarget_[lev],
+								    amrex::IntVect(0));
+		}
+	}
+
 	const int max_total_substeps = static_cast<int>(1U << static_cast<unsigned>(max_retries));
 	int completed_units = 0;
 	int cur_retry_level = 0;
@@ -2620,8 +2648,9 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(in
 {
 	// check whether dt_actual would violate CFL condition using the post-update hydro state
 
-	// compute max signal speed
-	amrex::Real max_signal = HydroSystem<problem_t>::maxSignalSpeedLocal(state_new_cc_[lev], state_new_fc_[lev], borisParams_);
+	// compute max signal speed (Boris correction: with the frozen inertia of the step just taken, not the floor inertia)
+	amrex::Real max_signal = HydroSystem<problem_t>::maxSignalSpeedLocal(state_new_cc_[lev], state_new_fc_[lev], borisParams_,
+									    borisInertiaIsValid(lev) ? &borisInertia_[lev] : nullptr);
 	amrex::ParallelDescriptor::ReduceRealMax(max_signal);
 
 	// compute dt_cfl
@@ -2709,22 +2738,11 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 	auto dm = dmap[lev];
 	auto dx = geom[lev].CellSizeArray();
 
-	// Boris correction: choose the extra inertia rho_A of every valid cell for this step, from the state at its start,
-	// before the first Strang half-step. It is frozen for the whole step: both Strang half-steps, both RK stages, the
-	// first-order fallback, the reflux and the gravity kick use it, so every momentum source acts on (rho + rho_A) u as
-	// the fluxes do. The state variables rho, rho u, E are kept when rho_A changes between steps.
+	// Boris correction: the extra inertia of the level step, chosen in advanceHydroAtLevelWithRetries (valid cells)
 	amrex::MultiFab const *rhoA = nullptr;
-	amrex::Real boris_s_target = 0.0;
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		if (borisParams_.mode != quokka::boris::Mode::none) {
-			if (borisInertia_.size() <= lev) {
-				borisInertia_.resize(lev + 1);
-			}
-			borisInertia_[lev].define(ba_cc, dm, 1, nghost_cc_);
-			const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
-			boris_s_target = borisParams_.safety * cflNumber_ * dx_min / dt_lev;
-			HydroSystem<problem_t>::ComputeBorisInertia(borisInertia_[lev], state_old_cc_tmp, state_old_fc_tmp, borisParams_, boris_s_target,
-								    amrex::IntVect(0));
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisInertiaIsValid(lev), "Boris correction: no extra inertia for this level step.");
 			rhoA = &borisInertia_[lev];
 		}
 	}
@@ -2802,14 +2820,31 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 		AMREX_ASSERT(!state_old_cc_tmp.contains_nan()); // check ghost cells
 
 		// Boris correction: rho_A of the ghost cells. A ghost cell that is a valid cell of another box (or its periodic
-		// image) takes the rho_A of that cell, so that both boxes compute the same flux at their common face; the other
-		// ghost cells (at a coarse-fine or a physical boundary) get rho_A from their filled state.
+		// image) takes the rho_A of that cell, so that both boxes compute the same flux at their common face. A ghost cell
+		// outside a non-periodic domain boundary takes rho_A from the valid cells by the boundary rule of the density
+		// (mirrored at a reflecting boundary, copied at an outflow boundary), so a mirrored state has the inertia of the
+		// cell it mirrors. The other ghost cells (at a coarse-fine boundary, or a user-defined domain boundary) get rho_A
+		// from their filled state.
 		if (rhoA != nullptr) {
 			amrex::MultiFab rhoA_filled(ba_cc, dm, 1, nghost_cc_);
-			HydroSystem<problem_t>::ComputeBorisInertia(rhoA_filled, state_old_cc_tmp, state_old_fc_tmp, borisParams_, boris_s_target,
+			HydroSystem<problem_t>::ComputeBorisInertia(rhoA_filled, state_old_cc_tmp, state_old_fc_tmp, borisParams_, borisSTarget_[lev],
 								    rhoA_filled.nGrowVect());
 			amrex::Copy(rhoA_filled, borisInertia_[lev], 0, 0, 1, 0);
 			rhoA_filled.FillBoundary(geom[lev].periodicity());
+			amrex::BCRec bc_rhoA = BCs_cc_[HydroSystem<problem_t>::density_index];
+			for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+				for (auto const side : {amrex::Orientation::low, amrex::Orientation::high}) {
+					const int type = (side == amrex::Orientation::low) ? bc_rhoA.lo(idim) : bc_rhoA.hi(idim);
+					if (type == amrex::BCType::hoextrap || type == amrex::BCType::hoextrapcc) {
+						if (side == amrex::Orientation::low) {
+							bc_rhoA.setLo(idim, amrex::BCType::foextrap);
+						} else {
+							bc_rhoA.setHi(idim, amrex::BCType::foextrap);
+						}
+					}
+				}
+			}
+			amrex::FillDomainBoundary(rhoA_filled, geom[lev], {bc_rhoA});
 			std::swap(borisInertia_[lev], rhoA_filled);
 		}
 

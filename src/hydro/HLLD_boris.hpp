@@ -148,6 +148,12 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto HLLD_Boris(quokka::HydroState<N_scalars
 		const double vb_star = S_M * bx + (r.v * r.by + r.w * r.bz);
 		const double v_sq_star = SQUARE(S_M) + (SQUARE(r.v) + SQUARE(r.w));
 		r.EB = is_isothermal ? 0.0 : (S * EB - s.u * (E + ptot) + ptot_star * S_M + bx * (vb - vb_star) - 0.5 * rhoA * S_M * v_sq_star) / (S - S_M);
+		if (!(r.rho > 0.0)) {
+			// not a physical star state: skip the Alfven speed (the ordering check below returns the HLL flux)
+			r.S_alf = S;
+			r.K = 0.0;
+			return r;
+		}
 		// Alfven speed of the Boris system
 		r.S_alf = ((2.0 * r.rho + rhoA) * S_M + sign * std::sqrt(SQUARE(rhoA * S_M) + 4.0 * (r.rho + rhoA) * bx_sq)) / (2.0 * (r.rho + rhoA));
 		// keep it inside the fan: it coincides with the fast speed when B is along the normal and v_A > c_s

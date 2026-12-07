@@ -87,6 +87,7 @@ struct Problem {
 	double atm_A = 2.0;	     // atmosphere: rho = P = exp[A (cos 2 pi x - 1)]
 	int old_kick = 0;	     // atmosphere: 1 == gravity accelerates every cell by the full g (for comparison)
 	double mach_tol = -1.;	     // atmosphere: fail if the largest Mach number of the run exceeds this (no check if negative)
+	double min_gamma_A = -1.;    // fail unless the largest gamma_A of the run exceeds this (checks that the correction acts)
 };
 Problem prob;		   // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
 std::string label = "run"; // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
@@ -616,13 +617,9 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 			file << "\n";
 			if (p.setup == Setup::wave || p.setup == Setup::atmosphere || (p.setup == Setup::pulse && x < 0.5)) {
 				const State exact = stateAt(p, x, y, z, t, dx[0]);
-				const State background = stateAt(p, x, y, z, -1.0e300, dx[0]); // pert = 0 for the pulse
-				double ref = background[comp];
-				if (p.setup == Setup::wave) {
-					ref = (comp == 0) ? 1.0 : 0.0;
-				} else if (p.setup == Setup::atmosphere) {
-					ref = 0.0; // relative to the equilibrium density
-				}
+				// unperturbed value: rho = 1 for the fast wave, By = 0 for the Alfven wave and the pulse; the atmosphere
+				// error is relative to the equilibrium density
+				const double ref = (p.setup == Setup::wave && comp == 0) ? 1.0 : 0.0;
 				err += std::abs(q(i, j, k, comp) - exact[comp]);
 				norm += std::abs(exact[comp] - ref);
 				max_dev = std::max(max_dev, std::abs(q(i, j, k, comp) - ref));
@@ -646,6 +643,15 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 	}
 	if (p.mach_tol >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.mach_max < p.mach_tol, "MHDBoris: the largest Mach number exceeds problem.mach_tol.");
+	}
+	if (p.min_gamma_A >= 0.0) {
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.max_gamma_A > p.min_gamma_A, "MHDBoris: the correction did not act (max gamma_A <= problem.min_gamma_A).");
+	}
+	if (p.setup == Setup::wave && stats.nsteps > 0) {
+		// the exact solution assumes the gamma_A of the background (adaptive mode: the floor, reached when the wave
+		// itself sets the time step); the run must have used it
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(stats.max_gamma_A / p.gamma_A - 1.0) < 1.0e-3,
+						 "MHDBoris: the gamma_A of the run differs from the one of the exact wave solution.");
 	}
 }
 
@@ -691,6 +697,7 @@ auto problem_main() -> int
 	pp.query("atm_A", prob.atm_A);
 	pp.query("old_kick", prob.old_kick);
 	pp.query("mach_tol", prob.mach_tol);
+	pp.query("min_gamma_A", prob.min_gamma_A);
 	pp.query("label", label);
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(prob.standing == 0 || prob.u0 == 0.0, "problem.standing = 1 needs problem.u0 = 0.");
 	amrex::ParmParse const geometry("geometry");
@@ -713,8 +720,10 @@ auto problem_main() -> int
 		double flow_factor = 0.0;
 		mhd.get("boris_speed", c_B0);
 		mhd.query("boris_flow_factor", flow_factor);
-		const auto mode = (boris_mode == "rempel") ? quokka::boris::Mode::rempel : quokka::boris::Mode::global;
-		prob.gamma_A = quokka::boris::BaseGamma(mode, 1.0, prob.B0 * prob.B0, std::abs(prob.u0), c_B0, flow_factor);
+		// written out here, independently of quokka::boris, so that the test also checks the dispatch of the modes
+		const double c_floor = std::max(c_B0, flow_factor * std::abs(prob.u0));
+		const double x_sq = prob.B0 * prob.B0 / (c_floor * c_floor); // (v_A / c_floor)^2
+		prob.gamma_A = (boris_mode == "rempel") ? std::sqrt(1.0 + (x_sq * x_sq)) : 1.0 + x_sq;
 	}
 
 	QuokkaSimulation<MHDBoris> sim;

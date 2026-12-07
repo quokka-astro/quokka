@@ -4,7 +4,7 @@ if(AMReX_SPACEDIM EQUAL 3)
 
   add_test(
     NAME MHDBorisJeansGrowing
-    COMMAND MHDBorisJeans ../inputs/MHDBorisJeansGrowing.toml
+    COMMAND MHDBorisJeans ../inputs/MHDBorisJeansGrowing.toml ${QuokkaTestParams}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
   set_tests_properties(MHDBorisJeansGrowing PROPERTIES LABELS "MHD")
 endif()

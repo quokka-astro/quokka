@@ -33,3 +33,4 @@ problem.B0 = 1.0
 problem.label = "atmosphere"
 problem.error_tol = 0.005 # measured 2.1e-3 (2.3e-3 without the correction)
 problem.mach_tol = 0.01   # measured 2.9e-3 (5.0e-3 without the correction)
+problem.min_gamma_A = 10.0 # the correction must act: measured largest gamma_A 14.7 (set to -1 for runs without it)

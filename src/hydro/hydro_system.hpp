@@ -105,8 +105,10 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	static void ConservedToPrimitive(amrex::MultiFab const &cons_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
 					 amrex::MultiFab &primVar_mf, int nghost);
 
+	// With rhoA_mf (the frozen extra inertia of the step just taken), the signal speed of the Boris system with that inertia;
+	// otherwise the signal speed at the floor inertia of the Boris mode, which sets the next time step.
 	static auto maxSignalSpeedLocal(amrex::MultiFab const &cons, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
-					quokka::boris::Params const &boris = {}) -> amrex::Real;
+					quokka::boris::Params const &boris = {}, amrex::MultiFab const *rhoA_mf = nullptr) -> amrex::Real;
 
 	static void ComputeMaxSignalSpeed(amrex::Array4<const amrex::Real> const &cons_cc,
 					  std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const &cons_fc, array_t &maxSignal,
@@ -488,9 +490,14 @@ HydroSystem<problem_t>::ComputeCellSignalSpeed(amrex::Array4<const amrex::Real> 
 
 template <typename problem_t>
 auto HydroSystem<problem_t>::maxSignalSpeedLocal(amrex::MultiFab const &cons_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
-						 quokka::boris::Params const &boris) -> amrex::Real
+						 quokka::boris::Params const &boris, amrex::MultiFab const *rhoA_mf) -> amrex::Real
 {
 	// return maximum signal speed on local grids
+	const bool have_rhoA = (rhoA_mf != nullptr);
+	amrex::MultiArray4<const amrex::Real> rhoA;
+	if (have_rhoA) {
+		rhoA = rhoA_mf->const_arrays();
+	}
 	auto const &cons_fc_x0 = cons_fc_mf[0].const_arrays();
 #if AMREX_SPACEDIM >= 2
 	auto const &cons_fc_x1 = cons_fc_mf[1].const_arrays();
@@ -512,6 +519,11 @@ auto HydroSystem<problem_t>::maxSignalSpeedLocal(amrex::MultiFab const &cons_mf,
 #if AMREX_SPACEDIM == 3
 						cons_fc[2] = cons_fc_x2[bx];
 #endif
+					}
+					if (have_rhoA) {
+						const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, &cons_fc); // {|u|, c_f, B^2}
+						const double gamma_A = 1.0 + rhoA[bx](i, j, k) / cons[bx](i, j, k, density_index);
+						return {quokka::boris::MaxSignalSpeed(speeds[0], speeds[1], gamma_A)};
 					}
 					return {ComputeCellSignalSpeed(cons[bx], i, j, k, &cons_fc, boris)};
 				});
