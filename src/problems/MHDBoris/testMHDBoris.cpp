@@ -645,7 +645,8 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.mach_max < p.mach_tol, "MHDBoris: the largest Mach number exceeds problem.mach_tol.");
 	}
 	if (p.min_gamma_A >= 0.0) {
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.max_gamma_A > p.min_gamma_A, "MHDBoris: the correction did not act (max gamma_A <= problem.min_gamma_A).");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.max_gamma_A > p.min_gamma_A,
+						 "MHDBoris: the correction did not act (max gamma_A <= problem.min_gamma_A).");
 	}
 	if (p.setup == Setup::wave && stats.nsteps > 0) {
 		// the exact solution assumes the gamma_A of the background (adaptive mode: the floor, reached when the wave

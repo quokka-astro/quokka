@@ -41,8 +41,8 @@ namespace filesystem = experimental::filesystem;
 #include "AMReX_Arena.H"
 #include "AMReX_Array.H"
 #include "AMReX_Array4.H"
-#include "AMReX_BCUtil.H"
 #include "AMReX_BCRec.H"
+#include "AMReX_BCUtil.H"
 #include "AMReX_BC_TYPES.H"
 #include "AMReX_BLassert.H"
 #include "AMReX_Box.H"
@@ -249,7 +249,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	EMFAvgScheme emfAveragingScheme_ = EMFAvgScheme::LondrilloDelZanna2004; // method to use to average EMF at edges
 	amrex::Real mhdResistivity_ = 0.0;					// Ohmic resistivity eta; parabolic limit: dt < dx^2 / (2*eta)
 	quokka::boris::Params borisParams_;					// (adaptive) Boris correction; see hydro/boris.hpp
-	amrex::Vector<amrex::Real> borisSTarget_;					// signal-speed budget of the level step (adaptive mode)
+	amrex::Vector<amrex::Real> borisSTarget_;				// signal-speed budget of the level step (adaptive mode)
 	amrex::Vector<amrex::MultiFab> borisInertia_;				// extra inertia rho_A on each level, frozen during a step
 
 	amrex::Long radiationCellUpdates_ = 0; // total number of radiation cell-updates
@@ -2650,7 +2650,7 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(in
 
 	// compute max signal speed (Boris correction: with the frozen inertia of the step just taken, not the floor inertia)
 	amrex::Real max_signal = HydroSystem<problem_t>::maxSignalSpeedLocal(state_new_cc_[lev], state_new_fc_[lev], borisParams_,
-									    borisInertiaIsValid(lev) ? &borisInertia_[lev] : nullptr);
+									     borisInertiaIsValid(lev) ? &borisInertia_[lev] : nullptr);
 	amrex::ParallelDescriptor::ReduceRealMax(max_signal);
 
 	// compute dt_cfl
