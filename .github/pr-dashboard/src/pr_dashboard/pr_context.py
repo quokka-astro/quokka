@@ -30,6 +30,12 @@ class Check:
 
 
 @dataclasses.dataclass(frozen=True)
+class PullRequestReadiness:
+    checks: tuple[Check, ...]
+    unresolved_thread_urls: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
 class PullRequest:
     pr_number: int
     author_user_name: str
@@ -38,8 +44,6 @@ class PullRequest:
     num_lines_changed: int
     edited_file_paths: tuple[str, ...]
     is_draft: bool
-    checks: tuple[Check, ...]
-    unresolved_thread_urls: tuple[str, ...]
 
 
 @dataclasses.dataclass(frozen=True)

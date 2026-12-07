@@ -65,7 +65,10 @@ def _query_github(
 ) -> dict:
     cmd_parts = ["gh", "api", "graphql", "-f", f"query={query}"]
     for variable_name, variable_value in variables.items():
-        cmd_parts.extend(["-F", f"{variable_name}={variable_value}"])
+        if isinstance(variable_value, int):
+            cmd_parts.extend(["-F", f"{variable_name}={variable_value}"])
+        else:
+            cmd_parts.extend(["-f", f"{variable_name}={variable_value}"])
     response_text = _run_gh_api(
         cmd_parts=cmd_parts,
         input_text=None,
@@ -195,6 +198,22 @@ def get_pull_request(
     edited_file_paths = tuple(
         _file_data["filename"] for _file_page in file_pages for _file_data in _file_page
     )
+    return pr_context.PullRequest(
+        pr_number=pr_number,
+        author_user_name=pr_data["user"]["login"],
+        assignee_user_names=tuple(_assignee_data["login"] for _assignee_data in pr_data["assignees"]),
+        label_names=tuple(_label_data["name"] for _label_data in pr_data["labels"]),
+        num_lines_changed=pr_data["additions"] + pr_data["deletions"],
+        edited_file_paths=edited_file_paths,
+        is_draft=pr_data["draft"],
+    )
+
+
+def get_pull_request_readiness(
+    *,
+    repo: str,
+    pr_number: int,
+) -> pr_context.PullRequestReadiness:
     repo_owner, repo_name = repo.split("/")
     review_state_data = _query_github(
         query=_REVIEW_STATE_QUERY,
@@ -219,14 +238,7 @@ def get_pull_request(
         for _thread_data in pr_review_data["reviewThreads"]["nodes"]
         if not _thread_data["isResolved"]
     )
-    return pr_context.PullRequest(
-        pr_number=pr_number,
-        author_user_name=pr_data["user"]["login"],
-        assignee_user_names=tuple(_assignee_data["login"] for _assignee_data in pr_data["assignees"]),
-        label_names=tuple(_label_data["name"] for _label_data in pr_data["labels"]),
-        num_lines_changed=pr_data["additions"] + pr_data["deletions"],
-        edited_file_paths=edited_file_paths,
-        is_draft=pr_data["draft"],
+    return pr_context.PullRequestReadiness(
         checks=checks,
         unresolved_thread_urls=unresolved_thread_urls,
     )

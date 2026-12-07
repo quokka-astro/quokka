@@ -449,10 +449,19 @@ def _format_check_names(
 def _request_review(
     *,
     pull_request: pr_context.PullRequest,
+    pull_request_readiness: pr_context.PullRequestReadiness,
     argument: str,
 ) -> pr_context.UpdatePlan:
-    failed_checks = [_check for _check in pull_request.checks if _check.state == pr_context.CheckState.FAILED]
-    pending_checks = [_check for _check in pull_request.checks if _check.state == pr_context.CheckState.PENDING]
+    failed_checks = [
+        _check for _check in pull_request_readiness.checks if _check.state == pr_context.CheckState.FAILED
+    ]
+    pending_checks = [
+        _check for _check in pull_request_readiness.checks if _check.state == pr_context.CheckState.PENDING
+    ]
+    reviewer_user_names = tuple(
+        _assignee_user_name for _assignee_user_name in pull_request.assignee_user_names
+        if _assignee_user_name != pull_request.author_user_name
+    )
     if argument != "":
         # the command received an argument even though it does not take one
         return _plan_command_usage_reply(Commands.REQUEST_REVIEW)
@@ -468,14 +477,14 @@ def _request_review(
         return pr_context.UpdatePlan(
             reply=f"These checks are still running: {_format_check_names(pending_checks)}. Wait for them to pass.",
         )
-    elif len(pull_request.unresolved_thread_urls) > 0:
-        thread_lines = "\n".join(f"- {_thread_url}" for _thread_url in pull_request.unresolved_thread_urls)
+    elif len(pull_request_readiness.unresolved_thread_urls) > 0:
+        thread_lines = "\n".join(f"- {_thread_url}" for _thread_url in pull_request_readiness.unresolved_thread_urls)
         return pr_context.UpdatePlan(
             reply=f"Resolve each review thread once you have addressed it, then request the review again:\n{thread_lines}",
         )
     else:
         return pr_context.UpdatePlan(
-            reviewer_user_names_to_request=pull_request.assignee_user_names,
+            reviewer_user_names_to_request=reviewer_user_names,
             react=True,
         )
 
@@ -504,6 +513,7 @@ def plan_update_from_comment(
     *,
     configured_labels: pr_labels.ConfiguredLabels,
     pull_request: pr_context.PullRequest,
+    pull_request_readiness: pr_context.PullRequestReadiness,
     comment: pr_context.Comment,
     open_milestones: tuple[pr_context.Milestone, ...],
     closed_milestones: tuple[pr_context.Milestone, ...],
@@ -557,6 +567,7 @@ def plan_update_from_comment(
     elif command == Commands.REQUEST_REVIEW:
         return _request_review(
             pull_request=pull_request,
+            pull_request_readiness=pull_request_readiness,
             argument=argument,
         )
     elif command == Commands.RECOMPUTE_LABELS:
