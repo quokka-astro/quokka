@@ -1,8 +1,8 @@
-# Sets each open PR's Status and Review by date on the PR Dashboard board from the facts of the PR.
-name: "PR Dashboard: Mirror to Board"
+# Sets each open PR's scope and size labels, and its Status and Review by date on the PR Dashboard board, from the facts of the PR.
+name: "PR Dashboard: Update Open PRs"
 
 on:
-  # A schedule rather than PR events: runs triggered from fork PRs get no secrets, so they could not write the board.
+  # A schedule rather than PR events: runs triggered from fork PRs get no secrets, and GitHub blocks `pull_request_target` on public repositories by default.
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
@@ -11,11 +11,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: pr-dashboard-mirror-to-board
+  group: pr-dashboard-update-open-prs
   cancel-in-progress: false
 
 jobs:
-  mirror:
+  update:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -32,7 +32,7 @@ jobs:
         with:
           app-id: ${{ vars.QUOKKA_ASTRO_APP_ID }}
           private-key: ${{ secrets.QUOKKA_ASTRO_APP_PRIVATE_KEY }}
-          permission-pull-requests: read
+          permission-pull-requests: write
           permission-organization-projects: write
 
       - name: Mirror the open PRs to the board
@@ -41,3 +41,11 @@ jobs:
           REPO: ${{ github.repository }}
           PYTHONPATH: .github/pr-dashboard/src
         run: python3 -m pr_dashboard.run_dashboard mirror-to-board --repo "$REPO" --project-number 4
+
+      - name: Set the scope and size labels of the open PRs
+        if: ${{ !cancelled() && (steps.app-token.outcome == 'success') }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PYTHONPATH: .github/pr-dashboard/src
+        run: python3 -m pr_dashboard.run_dashboard label-open-prs --repo "$REPO"
