@@ -40,7 +40,7 @@ struct SolveInfo {
  * outlive the solver, and assembling it by any other route invalidates the
  * setup.  Solution fields may have ghosts; right-hand sides must have none.
  *
- * Runtime selection uses `<parmparse_prefix>.preconditioner = amg|mlmg`.  The optional
+ * Runtime selection uses `<parmparse_prefix>.preconditioner = amg|mlmg|fac`.  The optional
  * `<parmparse_prefix>.true_residual_factor` sets the allowed multiple of the
  * requested linear tolerance for the checked true residual (default 5).
  */
@@ -69,7 +69,7 @@ class MLABecLapAMG
 	 *  preconditioner. */
 	void setup(ABecCoefficients const &coefficients);
 
-	/** `setup` for `precondition` alone: with the MLMG preconditioner the
+	/** `setup` for `precondition` alone: with a field-based (MLMG, FAC) preconditioner the
 	 *  operator is not assembled, and `solve` needs `setup` first. */
 	void setupPreconditioner(ABecCoefficients const &coefficients);
 
@@ -82,6 +82,8 @@ class MLABecLapAMG
 	 * Unlike `solve`, this is a fixed linear map suitable for use inside an
 	 * enclosing Krylov method.  Both fields are pointwise; the implementation
 	 * handles the volume weighting used by the assembled algebraic matrix.
+	 * Only the uncovered valid cells of `rhs` are read, and only those of
+	 * `output` are defined on return.
 	 */
 	void precondition(amrex::Vector<amrex::MultiFab *> const &output, amrex::Vector<amrex::MultiFab const *> const &rhs);
 

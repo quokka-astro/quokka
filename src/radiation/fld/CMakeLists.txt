@@ -6,6 +6,8 @@ add_library(
   CompositeGridTopology.cpp
   CompositePreconditioner.cpp
   DiffusionHierarchy.cpp
+  FACIpc.cpp
+  FACPreconditioner.cpp
   FLDFieldOps.cpp
   HostStaging.cpp
   MLABecLapAMG.cpp)
