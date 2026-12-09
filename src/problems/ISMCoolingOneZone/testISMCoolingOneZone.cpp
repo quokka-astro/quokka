@@ -33,6 +33,7 @@
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
+#include "AMReX_ParallelDescriptor.H"
 #include "AMReX_ParmParse.H"
 #include "AMReX_REAL.H"
 
@@ -820,6 +821,10 @@ auto RunHotCellNoG0Mode() -> int
 
 auto problem_main() -> int
 {
+	// ReadCellGas uses fextract, which gathers all cells on the IO rank only, so the other ranks would see a partial set.
+	if (amrex::ParallelDescriptor::NProcs() > 1) {
+		amrex::Abort("ISMCoolingOneZone must run on a single MPI rank");
+	}
 	amrex::ParmParse const pp("ism_test");
 	std::string mode;
 	pp.get("mode", mode);
