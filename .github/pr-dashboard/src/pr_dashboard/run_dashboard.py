@@ -88,12 +88,17 @@ def run_command_from_comment(
         repo=repo,
         pr_number=pr_number,
     )
+    pull_request_readiness = github_api.get_pull_request_readiness(
+        repo=repo,
+        pr_number=pr_number,
+    )
     open_milestones = github_api.get_open_milestones(repo)
     closed_milestones = github_api.get_closed_milestones(repo)
     configured_labels = load_labels.load_configured_labels(LABELS_TOML_PATH)
     update_plan_from_comment = pr_commands.plan_update_from_comment(
         configured_labels=configured_labels,
         pull_request=pull_request,
+        pull_request_readiness=pull_request_readiness,
         comment=comment,
         open_milestones=open_milestones,
         closed_milestones=closed_milestones,
