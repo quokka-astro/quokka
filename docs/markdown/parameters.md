@@ -81,6 +81,21 @@ These parameters are read in the `QuokkaSimulation<problem_t>::readParmParse()` 
 | radiation.iteration_tolerance        | Float         | `1e-11`           | Tolerance for the Newton-Raphson iteration residuals.                                                                                                            |
 | radiation.iteration_tolerance_rel    | Float         | `-1.0` (Disabled) | Tolerance for the relative change between two consecutive Newton-Raphson iterations.                                                                             |
 
+### Flux-limited diffusion (FLD)
+
+These parameters are read in `QuokkaSimulation<problem_t>::readParmParse()` in `src/QuokkaSimulation.hpp` when `RadSystem_Traits<problem_t>::use_fld` is `true` (3-D only, requires `nGroups = 1`, `c_hat_over_c = 1`, and `do_subcycle = 0`).
+
+| Parameter Name               | Type          | Default        | Description                                                                                                                                                                          |
+|------------------------------|---------------|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| fld.nonlinear_tolerance      | Float         | `1e-8`         | Convergence tolerance for the coupled Newton-Krylov solve (applied to both the time-step-scaled residual norm and the relative iterate change).                                      |
+| fld.max_nonlinear_iterations | Integer       | `50`           | Maximum number of Newton iterations per FLD step (or substep).                                                                                                                       |
+| fld.max_linear_iterations    | Integer       | `100`          | Maximum number of GMRES iterations per Newton linear solve.                                                                                                                          |
+| fld.time_unit                | Float         | `1.0`          | Time unit \\(t\_0\\) in seconds used to nondimensionalize the FLD solver (lengths are scaled by \\(c\,t\_0\\)).                                                                      |
+| fld.min_optical_depth        | Float         | `1.0`          | Minimum flux-mean optical depth across the shortest domain extent, setting the opacity floor in the diffusion coefficient and flux limiter (not applied to the radiation force).     |
+| fld.verbose                  | Integer       | `0`            | Verbosity level for FLD step summaries (`1` prints iteration and substep counts; `2` also prints per-level field ranges in solver units).                                            |
+| fld.linear_verbosity         | Integer       | `0`            | Verbosity passed to `amrex::GMRES` for the Newton linear solves.                                                                                                                     |
+| fld.jacobian_check           | Boolean (0/1) | `0` (Disabled) | If set to 1, runs a diagnostic check of the Jacobian products after each Newton linear solve.                                                                                        |
+
 ## MHD
 
 These parameters are read in the `QuokkaSimulation<problem_t>::readParmParse()` function in `src/QuokkaSimulation.hpp`.
