@@ -25,6 +25,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -194,6 +195,84 @@ template <int Ndim, int Nout = 1, OutOfBounds oob_policy = OutOfBounds::clamp> s
 		pt_hi[axis] += h_p;
 		pt_lo[axis] -= h_p;
 		return (interpolate_single(pt_hi, output_idx) - interpolate_single(pt_lo, output_idx)) / (2.0 * h_p);
+	}
+
+	/// @brief Interpolate output[output_idx] smoothly along input axis `axis`, and return the exact derivative along it.
+	///
+	/// Along `axis` the interpolant is a monotone cubic Hermite spline (Steffen 1990, A&A 239, 443) in the transformed
+	/// coordinates, through the node values that the n-linear interpolant gives on that axis; along the other axes it
+	/// is n-linear. It is C1 along `axis` (the n-linear interpolant has a kink at every node), does not overshoot the
+	/// data, and matches it at the nodes. `derivative` is its exact derivative along `axis`, so the two are consistent:
+	/// a Newton iteration on a function of the value sees a smooth function and its derivative. Where point[axis] is
+	/// outside the table (clamped), the value does not depend on it and the derivative is zero. For fast_log transforms
+	/// the derivative is that of the exact log2/exp2, which the fast approximations match to their accuracy.
+	///
+	/// @param point      Physical coordinates (size Ndim)
+	/// @param axis       Input dimension of the cubic interpolation (0-indexed)
+	/// @param output_idx Output quantity index (0-indexed)
+	/// @param derivative ∂output[output_idx] / ∂point[axis] in physical units (output)
+	/// @return The interpolated value.
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto interpolate_single_smooth(const std::array<amrex::Real, Ndim> &point, int axis,
+											      int output_idx, amrex::Real &derivative) const -> amrex::Real
+	{
+		auto const transformed = transform_point(point);
+		InterpData<Ndim> const interp = find_interpolation_data(transformed);
+		int const n = sizes[axis];
+		int const i = interp.indices[axis]; // the cell [i, i + 1] along the axis
+		// The n-linear interpolant on node j of the axis (clamped to the table).
+		auto const node = [&](int j) {
+			j = amrex::max(0, amrex::min(j, n - 1));
+			InterpData<Ndim> at = interp;
+			at.indices[axis] = amrex::min(j, n - 2);
+			at.normalized[axis] = j == n - 1 ? 1.0 : 0.0;
+			return interpolate_single_from_indices(at, output_idx);
+		};
+		amrex::Real const h = dcoord[axis];
+		amrex::Real const y0 = node(i - 1);
+		amrex::Real const y1 = node(i);
+		amrex::Real const y2 = node(i + 1);
+		amrex::Real const y3 = node(i + 2);
+		// Steffen's slope at a node from the secants on either side; one-sided at the ends of the table.
+		auto const slope = [](amrex::Real s_left, amrex::Real s_right) {
+			if (s_left * s_right <= 0.0) {
+				return 0.0;
+			}
+			amrex::Real const p = 0.5 * (s_left + s_right);
+			amrex::Real const m = amrex::min(amrex::min(std::abs(s_left), std::abs(s_right)), 0.5 * std::abs(p));
+			return s_left > 0.0 ? 2.0 * m : -2.0 * m;
+		};
+		amrex::Real const s0 = (y1 - y0) / h;
+		amrex::Real const s1 = (y2 - y1) / h;
+		amrex::Real const s2 = (y3 - y2) / h;
+		amrex::Real const m1 = i == 0 ? s1 : slope(s0, s1);
+		amrex::Real const m2 = i + 1 == n - 1 ? s1 : slope(s1, s2);
+		amrex::Real const t = interp.normalized[axis];
+		amrex::Real const t2 = t * t;
+		amrex::Real const t3 = t2 * t;
+		amrex::Real const g = (2.0 * t3 - 3.0 * t2 + 1.0) * y1 + (t3 - 2.0 * t2 + t) * h * m1 + (-2.0 * t3 + 3.0 * t2) * y2 + (t3 - t2) * h * m2;
+		amrex::Real dg_du =
+		    ((6.0 * t2 - 6.0 * t) * y1 + (3.0 * t2 - 4.0 * t + 1.0) * h * m1 + (-6.0 * t2 + 6.0 * t) * y2 + (3.0 * t2 - 2.0 * t) * h * m2) / h;
+		if (transformed[axis] < coord_min[axis] || transformed[axis] > coord_max[axis]) {
+			dg_du = 0.0; // clamped
+		}
+		// d(transformed)/d(point) along the axis
+		amrex::Real du_dx = 1.0;
+		if (spacing_types[axis] == TransformType::log) {
+			du_dx = 1.0 / point[axis];
+		} else if (spacing_types[axis] == TransformType::fast_log) {
+			du_dx = 1.0 / (point[axis] * std::numbers::ln2);
+		}
+		amrex::Real value = g;
+		amrex::Real dvalue_dg = 1.0;
+		if (output_transforms[output_idx] == TransformType::fast_log) {
+			value = FastMath::pow2(g);
+			dvalue_dg = value * std::numbers::ln2;
+		} else if (output_transforms[output_idx] == TransformType::log) {
+			value = std::exp(g);
+			dvalue_dg = value;
+		}
+		derivative = dvalue_dg * dg_du * du_dx;
+		return value;
 	}
 
 	/// @brief Perform n-dimensional linear interpolation for a single output (backward compatibility)
