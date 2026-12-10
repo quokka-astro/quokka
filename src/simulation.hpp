@@ -302,6 +302,8 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	virtual void setInitialConditionsOnGrid(quokka::grid const &grid_elem) = 0;
 	virtual void setInitialConditionsOnGridFaceVars(quokka::grid const &grid_elem) = 0;
 	virtual void postInitialization() {}
+	virtual void prepareGsdState() {}
+	virtual void prepareRestartMetadata(YAML::Node & /*metadata*/) {}
 	virtual void refineGrid(int lev, amrex::TagBoxArray &tags, amrex::Real time, int ngrow) = 0;
 #if AMREX_SPACEDIM == 3
 	virtual void createInitialRadParticles() = 0;
@@ -845,7 +847,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::initialize()
 	// print version and git hashes to stdout
 	amrex::Print() << std::format("\nQuokka version {} (git: {})\n", QUOKKA_VERSION, getGitHashForQuokka());
 	amrex::Print() << std::format("\tAMReX git: {}\n", getGitHashForAmrex());
-	amrex::Print() << std::format("\tMicrophysics git: {}\n", MICROPHYSICS_GIT_HASH);
 #if AMREX_SPACEDIM == 3
 	amrex::Print() << std::format("\tAMReX-Hydro git: {}\n", AMREX_HYDRO_GIT_HASH);
 #endif
@@ -1216,6 +1217,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::setInitialCondition
 		AverageDown();
 
 		postInitialization();
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			prepareGsdState();
+		}
 
 		if (do_tracers != 0) {
 			InitParticles();
@@ -1231,6 +1235,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::setInitialCondition
 	} else {
 		// restart from a checkpoint
 		ReadCheckpointFile();
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			prepareGsdState();
+		}
 	}
 
 #if AMREX_SPACEDIM == 3
@@ -4879,7 +4886,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::ReadMetadataFile(st
 	const std::string MetadataFileName(chkfilename + "/metadata.yaml");
 
 	// read YAML file into simulationMetadata_
-	const YAML::Node metadata = YAML::LoadFile(MetadataFileName);
+	YAML::Node metadata = YAML::LoadFile(MetadataFileName);
+	prepareRestartMetadata(metadata);
 	amrex::Print() << "Reading " << MetadataFileName << "...\n";
 
 	for (YAML::const_iterator it = metadata.begin(); it != metadata.end(); ++it) {
@@ -5408,6 +5416,7 @@ template <typename problem_t> auto AMRSimulation<problem_t>::loadBalanceOnRestar
 template <typename problem_t> void AMRSimulation<problem_t>::ReadCheckpointFile()
 {
 	BL_PROFILE("AMRSimulation::ReadCheckpointFile()"); // NOLINT(misc-const-correctness)
+	ReadMetadataFile(restart_chkfile);
 
 	amrex::Print() << "Restart from checkpoint " << restart_chkfile << "\n";
 
@@ -5463,8 +5472,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::ReadCheckpointFile(
 			}
 		}
 	}
-
-	ReadMetadataFile(restart_chkfile);
 
 	// 5. Load MultiFab data with refinement handling
 	loadMultiFabData(refinement_context);
