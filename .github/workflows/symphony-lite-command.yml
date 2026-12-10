@@ -53,9 +53,9 @@ jobs:
             exit 0
           fi
 
-          role=$(gh api "repos/$REPO/collaborators/$COMMENTER/permission" --jq .role_name 2>/dev/null || echo none)
-          case $role in
-            admin|maintain|write) ;;
+          perm=$(gh api "repos/$REPO/collaborators/$COMMENTER/permission" --jq .permission 2>/dev/null || echo none)
+          case $perm in
+            admin|write) ;;
             *) reply "\`/symphony-lite run\` needs write access to this repository."; exit 0 ;;
           esac
 

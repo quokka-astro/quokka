@@ -96,7 +96,7 @@ status=0
 if [ "$STAGE" != build ]; then
     case $BACKEND in
         cuda) nvidia-smi -L ;;
-        rocm) rocminfo | grep -m1 -E "Name: +gfx" ;;
+        rocm) rocminfo | grep -E "Name: +gfx" ;;
     esac
     if [ "$SUITE" = full ]; then
         KEEP="not ${SKIP[0]}"; for t in "${SKIP[@]:1}"; do KEEP+=" and not $t"; done
