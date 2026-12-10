@@ -124,7 +124,7 @@ template <> struct RadSystem_Traits<ParticleSFRad2Problem> {
 	static constexpr int beta_order = 0;
 	static constexpr double energy_unit = C::ev2erg;
 	// Group 0: FUV, 6 eV to 11.2 eV; group 1: Lyman-Werner, 11.2 eV to 13.6 eV
-	static constexpr amrex::GpuArray<double, Physics_Traits<ParticleSFRad2Problem>::nGroups + 1> radBoundaries{6.0, 11.2, 13.6};
+	static constexpr amrex::GpuArray<double, Physics_Traits<ParticleSFRad2Problem>::nGroups + 1> thermalRadBoundaries{6.0, 11.2, 13.6};
 	static constexpr OpacityModel opacity_model = OpacityModel::piecewise_constant_opacity;
 };
 
