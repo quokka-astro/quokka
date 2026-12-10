@@ -13,10 +13,11 @@ Defined in `src/physics_numVars.hpp`. Holds hard-coded variable counts per modul
 | --------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `numHydroVars`        | 6                                     | Conserved hydro variables: density, 3 momenta, total energy, internal energy                        |
 | `numRadVarsPerGroup`  | 4                                     | Radiation variables per photon group: energy density, 3 flux components                             |
-| `numDustVarsPerGroup` | 4                                     | Dust variables per dust group: density, 3 momenta                                                   |
 | `numMHDVars_per_dim`  | 1                                     | Face-centred MHD variables per spatial dimension (the magnetic field component normal to that face) |
 | `numMHDVars_tot`      | `AMREX_SPACEDIM * numMHDVars_per_dim` | Total face-centred MHD variables across all dimensions                                              |
 
+
+The number of dust variables depends on whether GSD is enabled, so it is defined by `Physics_Indices<problem_t>::numDustVarsPerGroup`: four without GSD and five with GSD.
 
 ### `Physics_Traits<problem_t>`
 
@@ -28,6 +29,7 @@ Defined in `src/physics_info.hpp`. User-specialized per problem to enable/disabl
 | `is_hydro_enabled`                                                              | Advect the gas with the hydro solver. When `false`, the gas state is still allocated and Strang-split sources still act on it, but it is not advected (see below) |
 | `is_radiation_enabled`                                                          | Enable radiation transport                                                          |
 | `is_dust_enabled`                                                               | Enable dust dynamics                                                                |
+| `is_dust_gsd_enabled` | Enable grain-size evolution; requires dust dynamics |
 | `is_mhd_enabled`                                                                | Enable MHD (face-centred magnetic fields)                                           |
 | `is_self_gravity_enabled`                                                       | Enable self-gravity                                                                 |
 | `numMassScalars`                                                                | Number of mass scalars (advected proportional to density)                           |
@@ -145,7 +147,7 @@ Here, `Nms = numMassScalars` and `Nps = numPassiveScalars`.
 
 ### Dust block (`numDustVarsPerGroup * nDustGroups` variables, starting at `dustFirstIndex`)
 
-Only present when `is_dust_enabled = true`. For each dust group `g` (0-indexed):
+Only present when `is_dust_enabled = true`. `Physics_Indices<problem_t>::numDustVarsPerGroup` is 4 without GSD and 5 with GSD. Each GSD group is a grain-size bin. For each dust group `g` (0-indexed):
 
 
 | Offset within group | Name                   | Quantity        |
@@ -154,9 +156,10 @@ Only present when `is_dust_enabled = true`. For each dust group `g` (0-indexed):
 | 1                   | `x1DustMomentum_index` | Dust x-momentum |
 | 2                   | `x2DustMomentum_index` | Dust y-momentum |
 | 3                   | `x3DustMomentum_index` | Dust z-momentum |
+| 4 | `dustNumberDensity_index` | Grain number density (GSD only) |
 
 
-Variables for group `g` start at `dustFirstIndex + g * numDustVarsPerGroup`.
+Variables for group `g` start at `dustFirstIndex + g * numDustVarsPerGroup`. The named dust indices refer to the first group; add `g * numDustVarsPerGroup` to access group `g`. The number-density index is used only when GSD is enabled.
 
 ### Radiation block (`numRadVarsPerGroup * nGroups` variables, starting at `radFirstIndex`)
 
