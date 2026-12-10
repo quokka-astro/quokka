@@ -35,7 +35,6 @@ slab.flux_ion = 1.0        # photons cm^-2 s^-1; low so that hydro compression b
 # *****************************************************************
 # Photochemistry Properties
 # *****************************************************************
-photochemistry.enabled = 1
 network.energy_switch = 0
 network.recombination_switch = 0
 network.dust_kappa = 1.79235e5 # cm^2 g^-1: kappa rho L = 3 for n_H = 1, L = 1e19 cm
@@ -47,12 +46,6 @@ ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded
 radiation.iteration_tolerance = 1e-10
 radiation.dust_gas_interaction_coeff = 0.0
 
-integrator.rosenbrock_tableau = 3
-integrator.use_number_densities = 1
-integrator.do_species_clip = 0
-integrator.jacobian = 1
-integrator.renormalize_abundances = 0
-integrator.subtract_internal_energy = 0
 integrator.X_reject_buffer = 1e100
 integrator.ode_max_steps = 50000
 

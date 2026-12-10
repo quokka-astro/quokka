@@ -40,7 +40,6 @@ density_floor = 1e-32  # g cm^-3
 # *****************************************************************
 # Photochemistry Properties
 # *****************************************************************
-photochemistry.enabled = 1
 photochemistry.min_density_allowed = 1.0e-30  # g cm^-3
 network.energy_switch = 1
 network.dust_kappa = 100.0  # cm^2 g^-1: c kappa rho dt = 0.5 in the hot cells
@@ -49,12 +48,6 @@ network.dust_kappa = 100.0  # cm^2 g^-1: c kappa rho dt = 0.5 in the hot cells
 G0_external = "1.0"
 ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_nT_Z1.h5"
 
-integrator.rosenbrock_tableau = 3
-integrator.use_number_densities = 1
-integrator.do_species_clip = 0
-integrator.jacobian = 1
-integrator.renormalize_abundances = 0
-integrator.subtract_internal_energy = 0
 integrator.X_reject_buffer = 1e100
 integrator.ode_max_steps = 50000
 

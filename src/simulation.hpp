@@ -108,6 +108,7 @@ namespace filesystem = experimental::filesystem;
 #include "io/projection.hpp"
 #endif
 #include "io/io_utils.hpp"
+#include "microphysics/microphysics_traits.hpp"
 #include "physics_info.hpp"
 
 // Quokka version string to be stored in metadata. This is used in post-processing tools like YT to do version checks.
@@ -248,12 +249,11 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	std::string heatingRateExternalExpr_;
 	std::optional<amrex::Parser> heatingRateExternalParser_;
 	std::optional<amrex::ParserExecutor<5>> heatingRateExternalParserExe_;
-#ifdef PHOTOCHEM_ISM_COOLING
+	// the FUV field G0 of an ISM cooling network (ism_cooling_enabled_v)
 	bool useG0ExternalParser_ = false;
 	std::string G0ExternalExpr_;
 	std::optional<amrex::Parser> G0ExternalParser_;
 	std::optional<amrex::ParserExecutor<5>> G0ExternalParserExe_;
-#endif
 	bool debugDensityFloorPlot_ = false; // default: disabled
 
 	mutable YAML::Node simulationMetadata_;
@@ -855,7 +855,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::initialize()
 	// print version and git hashes to stdout
 	amrex::Print() << std::format("\nQuokka version {} (git: {})\n", QUOKKA_VERSION, getGitHashForQuokka());
 	amrex::Print() << std::format("\tAMReX git: {}\n", getGitHashForAmrex());
-	amrex::Print() << std::format("\tMicrophysics git: {}\n", MICROPHYSICS_GIT_HASH);
 #if AMREX_SPACEDIM == 3
 	amrex::Print() << std::format("\tAMReX-Hydro git: {}\n", AMREX_HYDRO_GIT_HASH);
 #endif
@@ -1114,12 +1113,12 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 	useHeatingRateExternalParser_ =
 	    compileSpaceTimeParser("heating_rate_external", heatingRateExternalExpr_, heatingRateExternalParser_, heatingRateExternalParserExe_);
 
-#ifdef PHOTOCHEM_ISM_COOLING
-	// optional external FUV field G0 in Habing units (variables: x, y, z, time, dt); the photochemistry cooling path requires it
-	G0ExternalExpr_.clear();
-	pp.query("G0_external", G0ExternalExpr_);
-	useG0ExternalParser_ = compileSpaceTimeParser("G0_external", G0ExternalExpr_, G0ExternalParser_, G0ExternalParserExe_);
-#endif
+	// external FUV field G0 in Habing units (variables: x, y, z, time, dt); the ISM cooling network requires it
+	if constexpr (ism_cooling_enabled_v<problem_t>) {
+		G0ExternalExpr_.clear();
+		pp.query("G0_external", G0ExternalExpr_);
+		useG0ExternalParser_ = compileSpaceTimeParser("G0_external", G0ExternalExpr_, G0ExternalParser_, G0ExternalParserExe_);
+	}
 
 	// Optional debug output: spatially varying density floor
 	pp.query("debug_density_floor_plot", debugDensityFloorPlot_);

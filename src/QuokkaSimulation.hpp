@@ -65,28 +65,41 @@ namespace filesystem = experimental::filesystem;
 #include "AMReX_SPACE.H"
 
 #include "SimulationData.hpp"
-#include "chemistry/Chemistry.hpp"
 #include "conduction/AnisoConduction.hpp"
 #include "conduction/IsoConduction.hpp"
 #include "cooling/GrackleNTTable.hpp"
 #include "cooling/ResampledCooling.hpp"
 #include "dust/DustSources.hpp"
 #include "dust/dust_system.hpp"
-#if defined(CHEMISTRY) || defined(PHOTOCHEMISTRY)
-#include "eos.H"
-#endif
 #include "hydro/hydro_system.hpp"
 #include "hydro/mhd_system.hpp"
 #include "hyperbolic_system.hpp"
+#include "microphysics/microphysics_traits.hpp"
 #include "physics_info.hpp"
 #include "physics_numVars.hpp"
-#include "radiation/photochemistry.hpp"
-#ifdef PHOTOCHEM_ISM_COOLING
 #include "radiation/photochemistry_hot_gas.hpp"
-#endif
 #include "radiation/radiation_system.hpp"
 #include "simulation.hpp"
 #include "turbulence/TurbulentDriving.hpp"
+
+namespace quokka::chemistry
+{
+template <typename problem_t>
+auto computeChemistry(amrex::MultiFab &mf, amrex::Real dt, amrex::Real max_density_allowed, amrex::Real min_density_allowed) -> bool;
+} // namespace quokka::chemistry
+
+namespace quokka::photochemistry
+{
+template <typename problem_t>
+auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, amrex::Real dt,
+			   amrex::Real max_density_allowed, amrex::Real min_density_allowed, amrex::MultiFab &dustHeatingSource,
+			   amrex::MultiFab &radEnergySource) -> bool;
+template <typename problem_t>
+auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, amrex::Real dt,
+			   amrex::Real max_density_allowed, amrex::Real min_density_allowed, amrex::MultiFab &dustHeatingSource,
+			   amrex::MultiFab &radEnergySource, quokka::ResampledCooling::ExternalHeatingRate const &G0Rate, amrex::iMultiFab const *hotMask)
+    -> bool;
+} // namespace quokka::photochemistry
 
 // Simulation class should be initialized only once per program (i.e., is a singleton)
 template <typename problem_t> class QuokkaSimulation : public AMRSimulation<problem_t>
@@ -170,9 +183,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	int enableCooling_ = 1; // only takes effect when quokka::EOS<problem_t>::is_tabulated; lets tests disable the cooling integrator while still
 				// using the tabulated EOS to compute temperature
 	amrex::Real massScalarFloor_ =
-	    1.0e-30; // network.small_x: a negative mass scalar is reset to this fraction of the density; chemistry builds use the network default
-	int enableChemistry_ = 0;
-	int enablePhotoChemistry_ = 0;
+	    1.0e-30; // network.small_x: a negative mass scalar is reset to this fraction of the density; a problem with a network uses its default
 	int enableTurbulence_ = 0;
 	int removeMeanFlow_ = 0;
 	amrex::Real turbulenceStopTime_ = std::numeric_limits<amrex::Real>::max();
@@ -181,10 +192,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	Real min_density_allowed = std::numeric_limits<amrex::Real>::min();
 
 	quokka::ResampledCooling::resampled_tables resampledTables_;
-#ifdef PHOTOCHEM_ISM_COOLING
-	// The Grackle (nH, T) table of the ISM photochemistry network. The handles registered for kernels point into it, so it lives as long as the simulation.
-	std::unique_ptr<quokka::DataTable<2, 2>> grackleNTTable_;
-#endif
+	// The Grackle (nH, T) table of an ISM cooling network (null otherwise). The handles registered for kernels point into it, so it lives as long as
+	// the simulation, and it unregisters them when it is freed.
+	quokka::ISMCooling::GrackleNTTableOwner grackleNTTable_;
 	std::string coolingTableType_;
 	std::string coolingTableFilename_;
 
@@ -214,6 +224,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	// Guard: IMEX_Aim_22 must be > 0 for the Shu-Osher form to be valid
 	static_assert(IMEX_Aim_22 > 0.0, "IMEX_Aim_22 must be > 0 for the IMEX PD-ARS scheme");
 	static constexpr double IMEX_alpha = IMEX_Aim_32 / IMEX_Aim_22; // = 0.5
+
+	static_assert(PhotochemistrySanityChecks<problem_t>());
 
 	static constexpr bool is_particle_enabled = Particle_Traits<problem_t>::particle_switch != ParticleSwitch::None;
 
@@ -269,20 +281,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	explicit QuokkaSimulation() : AMRSimulation<problem_t>() { initialize(); }
 
-#ifdef PHOTOCHEM_ISM_COOLING
-	/// Unregister the Grackle (nH, T) table, so that no registered handle outlives grackleNTTable_.
-	~QuokkaSimulation() override
-	{
-		if (grackleNTTable_ != nullptr) {
-			quokka::ISMCooling::UnregisterGrackleNTTable();
-		}
-	}
-	QuokkaSimulation(QuokkaSimulation const &) = delete;
-	QuokkaSimulation(QuokkaSimulation &&) = delete;
-	auto operator=(QuokkaSimulation const &) -> QuokkaSimulation & = delete;
-	auto operator=(QuokkaSimulation &&) -> QuokkaSimulation & = delete;
-#endif
-
 	void initialize()
 	{
 		AMRSimulation<problem_t>::initialize();
@@ -297,25 +295,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		defineDefaultPlotfileVariables();
 		// read in runtime parameters
 		readParmParse();
-#if defined(PHOTOCHEMISTRY) || defined(CHEMISTRY)
-		// set gamma
-		amrex::ParmParse eos("eos");
-		eos.add("eos_gamma", ::quokka::EOS_Traits<problem_t>::gamma);
-		// initialize Microphysics params
-		init_extern_parameters();
-#ifdef PHOTOCHEM_ISM_COOLING
-		// needs the network parameters (ism_metallicity), which init_extern_parameters sets
-		readISMCoolingParameters();
-#endif
-		// use the network's small_x (1e-100 for primordial_chem), so the hydro floor matches the chemistry burner
-		massScalarFloor_ = network_rp::small_x;
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!integrator_rp::subtract_internal_energy,
-						 "integrator.subtract_internal_energy must be 0: Quokka reads total energy from burn_t::e, not the delta");
-		// initialize Microphysics EOS
-		amrex::Real small_temp = 1e-10;
-		amrex::Real small_dens = 1e-100;
-		eos_init(small_temp, small_dens);
-#endif
+		if constexpr (ism_cooling_enabled_v<problem_t>) {
+			readISMCoolingParameters();
+		}
 		if constexpr (Physics_Traits<problem_t>::resistivity_model != ResistivityModel::none) {
 			const bool resistivity_active =
 			    (Physics_Traits<problem_t>::resistivity_model == ResistivityModel::problem_defined) || (mhdResistivity_ != 0.0);
@@ -460,13 +442,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	auto computePhotoelectricHeatingRate(Real current_time) -> amrex::Real;
 	[[nodiscard]] auto makeExternalHeatingRate(int lev, Real current_time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
-#ifdef PHOTOCHEM_ISM_COOLING
 	/// The FUV field G0 [Habing units] of the `G0_external` parser, to be evaluated per cell. Evaluates to zero if G0_external is not set.
 	[[nodiscard]] auto makeG0Rate(int lev, Real time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
-	/// Read `ism_cooling.grackle_nT_table` and register it, and check G0_external and the metallicity of the table. Aborts, naming the parameter, if
-	/// G0_external or the table path is not set or if network.ism_metallicity is not the metallicity of the table.
+	/// For an ISM cooling network: read `ism_cooling.grackle_nT_table` and register it, and check G0_external and the metallicity of the table.
+	/// Aborts, naming the parameter, if G0_external or the table path is not set or if network.ism_metallicity is not the metallicity of the table.
 	void readISMCoolingParameters();
-#endif
 
 	auto isCflViolated(int lev, amrex::Real time, amrex::Real dt_actual) -> bool;
 
@@ -696,8 +676,11 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 	}
 
-	// mass-scalar floor; the same key as Microphysics's network.small_x, which chemistry builds also read
-	{
+	// mass-scalar floor (network.small_x); a problem with a network takes the network's value, whose default it sets (1e-100 for
+	// primordial_chem), so the hydro floor matches the burner
+	if constexpr (Microphysics_Traits<problem_t>::chemistry || Microphysics_Traits<problem_t>::photochemistry) {
+		massScalarFloor_ = Microphysics_Traits<problem_t>::Network::Parameters().small_x;
+	} else {
 		amrex::ParmParse const npp("network");
 		npp.query("small_x", massScalarFloor_);
 	}
@@ -730,15 +713,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 	}
 
-#ifdef PHOTOCHEMISTRY
-	// set photochemistry runtime parameters
-	{
+	// set photochemistry runtime parameters. A problem with photochemistry (Microphysics_Traits) always runs it.
+	if constexpr (Microphysics_Traits<problem_t>::photochemistry) {
 		amrex::ParmParse const hpp("photochemistry");
-		hpp.query("enabled", enablePhotoChemistry_);
 		hpp.query("max_density_allowed", max_density_allowed);
 		hpp.query("min_density_allowed", min_density_allowed); // don't do photochemistry in cells with densities below the minimum density specified
 	}
-#endif
 
 	// set cooling runtime parameters
 	bool cooling_table_include_pe = false;
@@ -751,17 +731,15 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		if (coolingTableType_.empty()) {
 			coolingTableType_ = "resampled";
 		}
-		if constexpr (quokka::EOS<problem_t>::is_tabulated) {
-#ifdef PHOTOCHEMISTRY
+		if constexpr (quokka::EOS<problem_t>::is_tabulated && Microphysics_Traits<problem_t>::photochemistry) {
 			// Resampled cooling and photoionization chemistry both model H thermochemistry
 			// (heating, recombination cooling, collisional ionization cooling). Enabling both
 			// simultaneously double-counts these terms. See docs/markdown/photoionization.md §4.1.
-			if ((enablePhotoChemistry_ == 1) && (enableCooling_ == 1)) {
-				amrex::Abort("photochemistry.enabled = 1 and cooling.enabled = 1 cannot be used together with the EOSTabulated EOS backend. "
+			if (enableCooling_ == 1) {
+				amrex::Abort("cooling.enabled = 1 cannot be used with photochemistry and the EOSTabulated EOS backend. "
 					     "Photoionization handles its own H thermochemistry; the resampled cooling table "
 					     "would double-count those terms. See docs/markdown/photoionization.md.");
 			}
-#endif
 		}
 		if (quokka::EOS<problem_t>::is_tabulated || (alwaysReadTables == 1)) {
 			hpp.query("hdf5_data_file", coolingTableFilename_);
@@ -933,15 +911,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		quokka::g_pe_heating_tables_ptr<> = &peHeatingTables_;
 	}
 
-#ifdef CHEMISTRY
-	// set chemistry runtime parameters
-	{
+	// set chemistry runtime parameters. A problem with chemistry (Microphysics_Traits) always runs it.
+	if constexpr (Microphysics_Traits<problem_t>::chemistry) {
 		amrex::ParmParse const hpp("chemistry");
-		hpp.query("enabled", enableChemistry_);
 		hpp.query("max_density_allowed", max_density_allowed); // chemistry is not accurate for densities > 3e-6
 		hpp.query("min_density_allowed", min_density_allowed); // don't do chemistry in cells with densities below the minimum density specified
 	}
-#endif
 
 	// set dust runtime parameters
 	{
@@ -1306,7 +1281,6 @@ auto QuokkaSimulation<problem_t>::makeExternalHeatingRate(int lev, amrex::Real c
 	return {this->heatingRateExternalParserExe_.value(), geom[lev].ProbLoArray(), geom[lev].CellSizeArray(), current_time, dt};
 }
 
-#ifdef PHOTOCHEM_ISM_COOLING
 template <typename problem_t>
 auto QuokkaSimulation<problem_t>::makeG0Rate(int lev, amrex::Real time, amrex::Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate
 {
@@ -1334,17 +1308,17 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readISMCoolingPa
 	}
 
 	amrex::Print() << "Reading the Grackle (nH, T) table " << tablePath << "...\n";
-	grackleNTTable_ = quokka::ISMCooling::ReadGrackleNTTable(tablePath);
+	grackleNTTable_.reset(quokka::ISMCooling::ReadGrackleNTTable(tablePath).release());
 	const auto attrs = quokka::ISMCooling::ReadGrackleNTAttributes(tablePath);
 	quokka::ISMCooling::RegisterGrackleNTTable({grackleNTTable_->const_tables_host(), attrs.zmet, attrs.H_mass_fraction},
 						   {grackleNTTable_->const_tables(), attrs.zmet, attrs.H_mass_fraction});
 
-	if (!(std::abs(network_rp::ism_metallicity - attrs.zmet) <= metallicity_rtol * std::abs(attrs.zmet))) {
+	const amrex::Real ism_metallicity = Microphysics_Traits<problem_t>::Network::Parameters().ism_metallicity;
+	if (!(std::abs(ism_metallicity - attrs.zmet) <= metallicity_rtol * std::abs(attrs.zmet))) {
 		amrex::Abort(std::format("network.ism_metallicity = {} but the table {} is for a metallicity zmet = {} (in units of Z'). They must agree.",
-					 network_rp::ism_metallicity, tablePath, attrs.zmet));
+					 ism_metallicity, tablePath, attrs.zmet));
 	}
 }
-#endif
 
 template <typename problem_t>
 template <typename QuokkaSimulation<problem_t>::SourceOrder Order>
@@ -1378,12 +1352,9 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	// start by assuming chemistry burn is successful.
 	bool burn_success = true; // NOLINT
 	auto const applyChemistry = [&]() {
-#ifdef CHEMISTRY
-		if (enableChemistry_ == 1) {
-			// compute chemistry
+		if constexpr (Microphysics_Traits<problem_t>::chemistry) {
 			burn_success = quokka::chemistry::computeChemistry<problem_t>(state, dt, max_density_allowed, min_density_allowed);
 		}
-#endif
 	};
 
 	auto const applyTurbulence = [&]() {
@@ -3443,24 +3414,19 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 	// PD-ARS stages cover all groups.
 	constexpr int nGroups = Physics_Traits<problem_t>::nGroups;
 	constexpr int nGroupsThermal = RadSystem<problem_t>::nGroupsThermal_;
-#ifdef PHOTOCHEMISTRY
-	const bool chemBandsFirst = (nGroupsThermal < nGroups) && (enablePhotoChemistry_ == 1);
-#else
-	const bool chemBandsFirst = false;
-#endif
+	const bool chemBandsFirst = Microphysics_Traits<problem_t>::photochemistry && (nGroupsThermal < nGroups);
 	const int imexGroupEnd = chemBandsFirst ? nGroupsThermal : nGroups;
 
 	amrex::MultiFab dustHeatingSource;
-	if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+	if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 		dustHeatingSource.define(grids[lev], dmap[lev], 1, 0);
 		dustHeatingSource.setVal(0.0);
 	}
 
-#ifdef PHOTOCHEM_ISM_COOLING
-	// The hot/cold label of each cell, fixed for the whole hydro step. Hot cells are cooled here, once, over the hydro step, and every substep's
-	// photochemistry skips their burn (SPEC 5.1).
+	// With an ISM cooling network: the hot/cold label of each cell, fixed for the whole hydro step. Hot cells are cooled here, once, over the hydro
+	// step, and every substep's photochemistry skips their burn (SPEC 5.1).
 	amrex::iMultiFab hotMask;
-	if (enablePhotoChemistry_ == 1) {
+	if constexpr (ism_cooling_enabled_v<problem_t>) {
 		std::array<amrex::MultiFab const *, AMREX_SPACEDIM> hot_fc_ptrs{};
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
@@ -3472,7 +3438,6 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 		quokka::photochemistry::ComputeHotGasCooling<problem_t>(state_new_cc_[lev], hot_fc_ptrs, hotMask, dt_lev_hydro,
 									makeG0Rate(lev, time, dt_lev_hydro), tempFloor_);
 	}
-#endif
 
 	// perform subcycle
 	auto const &dx = geom[lev].CellSizeArray();
@@ -3529,15 +3494,14 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 			RadSystem<problem_t>::MergeUserRadSource(radEnergySource_arr, radFluxSource_arr, userEnergySource_arr, userReducedFlux_arr, indexRange);
 		}
 
-#ifdef PHOTOCHEMISTRY
-		if (enablePhotoChemistry_ == 1) {
+		if constexpr (Microphysics_Traits<problem_t>::photochemistry) {
 			if (chemBandsFirst) {
 				// === Step 1: RK2-SSP on chemical bands (transport + emission) ===
 
-				// The thermal groups are not touched here. Chemical bands do not couple to the thermal gas-radiation energy exchange, so their
-				// only implicit term is the emission, which does not depend on the state and is simply added with the implicit weights Aim_22
-				// and Aim_33. The freshly emitted photons are thereby transported for part of the substep, as in the thermal groups, rather
-				// than waiting for the next substep.
+				// The thermal groups are not touched here. Chemical bands do not couple to the thermal gas-radiation energy exchange,
+				// so their only implicit term is the emission, which does not depend on the state and is simply added with the implicit
+				// weights Aim_22 and Aim_33. The freshly emitted photons are thereby transported for part of the substep, as in the
+				// thermal groups, rather than waiting for the next substep.
 
 				// stage 2: explicit forward Euler, then emission, on state_tmp1
 				amrex::MultiFab::Copy(state_tmp1_cc, state_new_cc_[lev], 0, 0, state_new_cc_[lev].nComp(), 0);
@@ -3563,16 +3527,15 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 #endif
 			}
 			// Also adds the thermal-band chemical emission j_g to radEnergySource, which step 3 consumes.
-#ifdef PHOTOCHEM_ISM_COOLING
-			quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
-										 min_density_allowed, dustHeatingSource, radEnergySource,
-										 makeG0Rate(lev, time_subcycle, dt_radiation), &hotMask);
-#else
-			quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
-										 min_density_allowed, dustHeatingSource, radEnergySource, {}, nullptr);
-#endif
+			if constexpr (ism_cooling_enabled_v<problem_t>) {
+				quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
+											 min_density_allowed, dustHeatingSource, radEnergySource,
+											 makeG0Rate(lev, time_subcycle, dt_radiation), &hotMask);
+			} else {
+				quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
+											 min_density_allowed, dustHeatingSource, radEnergySource);
+			}
 		}
-#endif
 
 		// === Step 3: IMEX PD-ARS on groups [0, imexGroupEnd) ===
 		// With chemBandsFirst these are the thermal groups only; skip entirely if there are none.
@@ -3612,7 +3575,7 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 					auto const &radEnergySource_arr = radEnergySource.array(iter);
 					auto const &radFluxSource_arr = radFluxSource.array(iter);
 					amrex::Array4<const amrex::Real> dustHeatingSource_arr{};
-					if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+					if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 						dustHeatingSource_arr = dustHeatingSource.const_array(iter);
 					}
 
@@ -3710,7 +3673,7 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 				auto const &radEnergySource_arr = radEnergySource.array(iter);
 				auto const &radFluxSource_arr = radFluxSource.array(iter);
 				amrex::Array4<const amrex::Real> dustHeatingSource_arr{};
-				if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+				if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 					dustHeatingSource_arr = dustHeatingSource.const_array(iter);
 				}
 

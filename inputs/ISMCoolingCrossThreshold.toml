@@ -33,19 +33,12 @@ density_floor = 1e-32  # g cm^-3
 # *****************************************************************
 # Photochemistry Properties
 # *****************************************************************
-photochemistry.enabled = 1
 network.energy_switch = 1
 
 # G0 in Habing units, as a parser expression of x, y, z, time, dt
 G0_external = "1.0"
 ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_nT_Z1.h5"
 
-integrator.rosenbrock_tableau = 3
-integrator.use_number_densities = 1
-integrator.do_species_clip = 0
-integrator.jacobian = 1
-integrator.renormalize_abundances = 0
-integrator.subtract_internal_energy = 0
 integrator.X_reject_buffer = 1e100
 integrator.ode_max_steps = 50000
 

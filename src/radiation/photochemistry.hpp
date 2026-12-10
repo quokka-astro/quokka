@@ -12,20 +12,20 @@
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_iMultiFab.H"
 
-#include "cooling/ResampledCooling.hpp"
 #include "physics_info.hpp"
 #include "radiation/radiation_system.hpp"
 
-#ifdef PHOTOCHEMISTRY
-#include "actual_eos_data.H"
-#include "burn_type.H"
-#include "eos.H"
-#include "extern_parameters.H"
-#include "network_properties.H"
+#include "cooling/ResampledCooling.hpp"
+#include "hydro/EOS.hpp"
+#include "microphysics/burn_state.hpp"
+#include "microphysics/burner.hpp"
+#include "microphysics/integrator_params.hpp"
+#include "microphysics/microphysics_traits.hpp"
 #include "physics_numVars.hpp"
 
 namespace quokka::photochemistry
 {
+using amrex::literals::operator""_rt;
 // Only relevant when the O(v/c) work term is active (see do_vc_work below). If true, the work-term kinetic
 // energy the gas gains from the absorbed-photon momentum kick is debited from the chem-band photon field
 // (photon energy density reduced by (c / chat) * dEkin, and each band's flux rescaled by the same factor to
@@ -36,20 +36,36 @@ namespace quokka::photochemistry
 // ionization-front propagation, so it is the default.
 static constexpr bool debit_work_term_from_radiation = false;
 
-AMREX_GPU_DEVICE void photochem_burner(burn_t &photochemstate, Real dt);
-
 /// Run the photochemistry burn in every cell of `mf`.
-/// \param G0Rate The FUV field G0 [Habing units] per cell. Only read when PHOTOCHEM_ISM_COOLING is defined, where it is passed to the network as
-/// burn_t::aux[0], clamped to >= 0.
-/// \param hotMask The hot (1) / cold (0) label of each cell (photochemistry_hot_gas.hpp). Only read when PHOTOCHEM_ISM_COOLING is defined, and then
-/// only if not null. Hot cells skip the burn: their chemical bands are attenuated by dust only (with DUST_CHEMICAL_BAND_ABSORPTION, else not at
-/// all), the gas gets the absorbed photon momentum, and the gas internal energy, the species and dustHeatingSource are not changed (SPEC §5.1).
+/// \param G0Rate The FUV field G0 [Habing units] per cell. Only read with an ISM cooling network (ism_cooling_enabled_v), whose burn state
+/// carries it, clamped to >= 0.
+/// \param hotMask The hot (1) / cold (0) label of each cell (photochemistry_hot_gas.hpp). Only read with an ISM cooling network, and then only if
+/// not null. Hot cells skip the burn: their chemical bands are attenuated by dust only (Params::dust_kappa), the gas gets the absorbed photon
+/// momentum, and the gas internal energy and the species are not changed.
 template <typename problem_t>
 auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, const Real dt,
 			   const Real max_density_allowed, const Real min_density_allowed, amrex::MultiFab &dustHeatingSource, amrex::MultiFab &radEnergySource,
-			   quokka::ResampledCooling::ExternalHeatingRate const &G0Rate = {}, amrex::iMultiFab const *hotMask = nullptr) -> bool
+			   quokka::ResampledCooling::ExternalHeatingRate const &G0Rate, amrex::iMultiFab const *hotMask) -> bool
 {
 	amrex::ignore_unused(dustHeatingSource, radEnergySource, G0Rate, hotMask);
+
+	static_assert(Microphysics_Traits<problem_t>::photochemistry, "computePhotoChemistry needs Microphysics_Traits::photochemistry");
+	using Network = typename Microphysics_Traits<problem_t>::Network;
+
+	// The burn state: per chemical band the photon number and, if the network integrates the flux, a flux attenuation
+	// factor; when the network heats the dust with chemical-band photons, the state that carries the dust members; with an ISM cooling
+	// network, the state that carries G0.
+	constexpr int vars_per_group = Network::integrate_rad_flux ? 2 : 1;
+	constexpr bool ism_cooling = ism_cooling_enabled_v<problem_t>;
+	static_assert(!(ism_cooling && RadSystem<problem_t>::chem_band_dust_heating_), "An ISM cooling network does not heat the dust (Q_dust).");
+	using PhotochemState = std::conditional_t<
+	    ism_cooling, quokka::microphysics::ISMPhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>,
+	    std::conditional_t<
+		RadSystem<problem_t>::chem_band_dust_heating_,
+		quokka::microphysics::DustyPhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>,
+		quokka::microphysics::PhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>>>;
+	// the burn's EOS (quokka::EOS<problem_t>); naming it through BurnSystem checks it is one a burn can use
+	using BurnEOS = typename quokka::microphysics::BurnSystem<problem_t, PhotochemState>::EOS;
 
 	// Start off by assuming a successful burn.
 	int photochem_burn_success = 1;
@@ -65,21 +81,12 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 	const int firstChemFyIndex = firstChemFxIndex + 1;
 	const int firstChemFzIndex = firstChemFyIndex + 1;
 
-	static_assert(!RadSystem<problem_t>::thermal_band_photochemistry_ || NumThermalBands == RadSystem<problem_t>::nGroupsThermal_,
-		      "NumThermalBands (set for this network in NetworkRegistry.cmake) must equal RadSystem<problem_t>::nGroupsThermal_ "
-		      "(nGroups_ - NChemBands) when ISM_Traits::thermal_band_photochemistry is true.");
-#ifndef DUST_CHEMICAL_BAND_ABSORPTION
-	static_assert(!RadSystem<problem_t>::dust_chemical_band_absorption_,
-		      "ISM_Traits::dust_chemical_band_absorption is true but DUST_CHEMICAL_BAND_ABSORPTION is not defined: "
-		      "the network does not compute e_dust_absorbed, so Q_dust would always be zero.");
-#endif
-
 	// The O(v/c) radiation-pressure work term is gated on beta_order>=1 && is_hydro_enabled; the condition is
 	// inlined inside the device lambda's if constexpr below to avoid NVCC first-capturing a local constexpr.
 
-	amrex::GpuArray<Real, NumChemBands> chemBandQuanta{};
-	amrex::GpuArray<Real, NumChemBands> invChemBandQuanta{};
-	for (int nn = 0; nn < NumChemBands; ++nn) {
+	amrex::GpuArray<Real, Network::NumChemBands> chemBandQuanta{};
+	amrex::GpuArray<Real, Network::NumChemBands> invChemBandQuanta{};
+	for (int nn = 0; nn < Network::NumChemBands; ++nn) {
 		chemBandQuanta[nn] = RadSystem<problem_t>::GetChemBandQuanta(nn);
 		invChemBandQuanta[nn] = 1.0_rt / chemBandQuanta[nn];
 	}
@@ -88,9 +95,14 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 	const amrex::GpuArray<double, RadSystem<problem_t>::nGroups_ + 1> radBoundaries = RadSystem<problem_t>::radBoundaries_;
 
 	// Cells the burn skips (rho < min_density_allowed) must read zero, not the previous substep's deposit.
-	if constexpr (RadSystem<problem_t>::dust_chemical_band_absorption_) {
+	if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 		dustHeatingSource.setVal(0.0);
 	}
+
+	// the integrator's and the network's runtime parameters; the device lambda below captures these locals by value
+	const quokka::microphysics::IntegratorParams integrator_params = quokka::microphysics::IntegratorParams::Parameters();
+	const typename Network::Params network_params = Network::Parameters();
+	const Real small_x = network_params.small_x;
 
 	const BL_PROFILE("PhotoChemistry::computePhotoChemistry()");
 	for (amrex::MFIter iter(mf); iter.isValid(); ++iter) {
@@ -98,20 +110,18 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 		auto const &state = mf.array(iter);
 
 		amrex::Array4<amrex::Real> dustHeatingSource_arr{};
-		if constexpr (RadSystem<problem_t>::dust_chemical_band_absorption_) {
+		if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 			dustHeatingSource_arr = dustHeatingSource.array(iter);
 		}
 		amrex::Array4<amrex::Real> radEnergySource_arr{};
 		if constexpr (RadSystem<problem_t>::thermal_band_photochemistry_) {
 			radEnergySource_arr = radEnergySource.array(iter);
 		}
-#ifdef PHOTOCHEM_ISM_COOLING
-		const bool has_hot_mask = (hotMask != nullptr);
+		const bool has_hot_mask = ism_cooling && (hotMask != nullptr);
 		amrex::Array4<const int> hotMask_arr{};
 		if (has_hot_mask) {
 			hotMask_arr = hotMask->const_array(iter);
 		}
-#endif
 
 		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -143,7 +153,9 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 
 			const Real Eint = ::quokka::EOS<problem_t>::ComputeEintFromEgas(rho, xmom, ymom, zmom, Ener, Emag);
 
-			amrex::ignore_unused(radBoundaries, radEnergySource_arr, dustHeatingSource_arr);
+			// Also captures the variables that are first used inside an if constexpr below: nvcc rejects an extended device
+			// lambda whose first capture of a variable is in a constexpr-if.
+			amrex::ignore_unused(radBoundaries, radEnergySource_arr, dustHeatingSource_arr, network_params, G0Rate, hotMask_arr);
 			if constexpr (RadSystem<problem_t>::nGroupsThermal_ == 0) {
 				// With no thermal groups the thermal IMEX stages are skipped, so check the chem-band opacities here.
 				const auto massScalars = RadSystem<problem_t>::ComputeMassScalars(state, i, j, k);
@@ -151,62 +163,56 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 				RadSystem<problem_t>::AssertChemBandOpacitiesAreZero(radBoundaries, rho, Tgas);
 			}
 
-			burn_t photochemstate;
+			PhotochemState photochemstate;
 			photochemstate.success = true;
+			photochemstate.i = i;
+			photochemstate.j = j;
+			photochemstate.k = k;
 			int burn_failed = 0;
 			photochemstate.c_hat = RadSystem_Traits<problem_t>::c_hat_over_c * C::c_light;
-			for (int nn = 0; nn < NumSpec; ++nn) {
-				photochemstate.xn[nn] = state(i, j, k, RadSystem<problem_t>::scalar0_index + nn) / spmasses[nn];
+			for (int nn = 0; nn < Network::NumSpec; ++nn) {
+				photochemstate.xn[nn] = state(i, j, k, RadSystem<problem_t>::scalar0_index + nn) / Network::SpeciesMass()[nn];
 			}
-#ifdef SKIP_PHOTOCHEMFLUX
-			amrex::GpuArray<Real, NumChemBands> n_gamma_initial{};
-#endif
-			for (int nn = 0; nn < NumChemBands; ++nn) {
+			// without integrate_rad_flux, the flux is attenuated after the burn by the change of the photon number
+			[[maybe_unused]] amrex::GpuArray<Real, Network::NumChemBands> n_gamma_initial{};
+			for (int nn = 0; nn < Network::NumChemBands; ++nn) {
 				const Real n_gamma = state(i, j, k, firstChemIndex + Physics_NumVars::numRadVarsPerGroup * nn) * invChemBandQuanta[nn];
-				photochemstate.rn[0 + MicrophysicsNumChemRadVarsPerGroup * nn] = n_gamma;
-#ifdef SKIP_PHOTOCHEMFLUX
-				n_gamma_initial[nn] = n_gamma;
-#else
-				photochemstate.rn[1 + MicrophysicsNumChemRadVarsPerGroup * nn] = 1.0_rt;
-#endif
+				photochemstate.rn[0 + PhotochemState::vars_per_group * nn] = n_gamma;
+				if constexpr (Network::integrate_rad_flux) {
+					photochemstate.rn[1 + PhotochemState::vars_per_group * nn] = 1.0_rt;
+				} else {
+					n_gamma_initial[nn] = n_gamma;
+				}
 			}
-			amrex::GpuArray<Real, amrex::max(NumThermalBands, 1)> re_thermal_initial{};
+			amrex::GpuArray<Real, amrex::max(Network::NumThermalBands, 1)> re_thermal_initial{};
 			if constexpr (RadSystem<problem_t>::thermal_band_photochemistry_) {
-				for (int nn = 0; nn < NumThermalBands; ++nn) {
+				for (int nn = 0; nn < Network::NumThermalBands; ++nn) {
 					re_thermal_initial[nn] = state(i, j, k, RadSystem<problem_t>::radEnergy_index + RadSystem<problem_t>::numRadVars_ * nn);
 					photochemstate.re_thermal[nn] = re_thermal_initial[nn];
 				}
 			}
 			photochemstate.rho = rho;
 			photochemstate.e = Eint / rho;
-#ifdef DUST_CHEMICAL_BAND_ABSORPTION
-			// burn_t declares these only under the macro, and photochemstate is a non-dependent type,
-			// so its members are looked up even inside a discarded if constexpr branch. The guard has
-			// to be a preprocessor one.
-			photochemstate.dust_kappa = network_rp::dust_kappa;
-			photochemstate.e_dust_absorbed = 0.0_rt;
-#endif
+			if constexpr (PhotochemState::dust_absorption) {
+				photochemstate.dust_kappa = network_params.dust_kappa;
+				photochemstate.e_dust_absorbed = 0.0_rt;
+			}
 
-			// call the EOS to set the temperature
-			eos(eos_input_re, photochemstate);
-#ifdef PHOTOCHEM_ISM_COOLING
-			// the FUV field in Habing units, read by the network's photoelectric heating and grain recombination; clamped to >= 0
-			photochemstate.aux[0] = amrex::max(G0Rate(i, j, k), 0.0_rt);
-#endif
-
-#ifdef PHOTOCHEM_ISM_COOLING
-			// hot cells skip the burn (SPEC 5.1)
+			// the temperature from the specific internal energy
+			photochemstate.T = BurnEOS::TemperatureFromEnergy(photochemstate.e, photochemstate.xn);
+			// hot cells skip the burn (their H is fully ionized, and the hot-cell step sets their internal energy)
 			const bool hot = has_hot_mask && (hotMask_arr(i, j, k) != 0);
-#else
-			constexpr bool hot = false;
-#endif
 			// the attenuation factor of the chemical bands in a hot cell: dust only
 			Real hot_attenuation = 1.0_rt;
+			if constexpr (ism_cooling_enabled_v<problem_t>) { // not the local constexpr: nvcc would first-capture it here
+				// the FUV field in Habing units, read by the network's photoelectric heating and grain recombination
+				photochemstate.G0 = amrex::max(G0Rate(i, j, k), 0.0_rt);
+				hot_attenuation = std::exp(-photochemstate.c_hat * network_params.dust_kappa * rho * dt);
+			}
+
 			if (!hot) {
 				// do the actual integration
-				// do it in .cpp so that it is not built at compile time for all tests
-				// which would otherwise slow down compilation due to the large RHS file
-				photochem_burner(photochemstate, dt);
+				quokka::microphysics::Burn<problem_t>(photochemstate, dt, integrator_params, network_params);
 
 				if (std::isnan(photochemstate.xn[0]) || std::isnan(photochemstate.rho) || std::isnan(photochemstate.rn[0])) {
 					amrex::Abort("Burner returned NAN");
@@ -224,57 +230,52 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 				for (double &nn : photochemstate.xn) {
 					nn = amrex::max(nn, small_x);
 				}
-				for (int nn = 0; nn < NumChemBands; nn += 1) {
+				for (int nn = 0; nn < Network::NumChemBands; nn += 1) {
 					// TODO (james471): Ensure that flux doesn't deviate from the corresponding energy density.
-					photochemstate.rn[static_cast<std::size_t>(nn) * MicrophysicsNumChemRadVarsPerGroup] =
-					    amrex::max(photochemstate.rn[static_cast<std::size_t>(nn) * MicrophysicsNumChemRadVarsPerGroup], small_x);
+					photochemstate.rn[static_cast<std::size_t>(nn) * PhotochemState::vars_per_group] =
+					    amrex::max(photochemstate.rn[static_cast<std::size_t>(nn) * PhotochemState::vars_per_group], small_x);
 				}
 
-				// get the updated specific eint
-				eos(eos_input_re, photochemstate);
-
-				for (int nn = 0; nn < NumSpec; ++nn) {
-					state(i, j, k, RadSystem<problem_t>::scalar0_index + nn) = photochemstate.xn[nn] * spmasses[nn];
+				for (int nn = 0; nn < Network::NumSpec; ++nn) {
+					state(i, j, k, RadSystem<problem_t>::scalar0_index + nn) = photochemstate.xn[nn] * Network::SpeciesMass()[nn];
 				}
 			} else {
-#ifdef DUST_CHEMICAL_BAND_ABSORPTION
-				hot_attenuation = std::exp(-photochemstate.c_hat * network_rp::dust_kappa * rho * dt);
-#endif
-				for (int nn = 0; nn < NumChemBands; ++nn) {
-					Real &n_gamma = photochemstate.rn[static_cast<std::size_t>(nn) * MicrophysicsNumChemRadVarsPerGroup];
+				for (int nn = 0; nn < Network::NumChemBands; ++nn) {
+					Real &n_gamma = photochemstate.rn[static_cast<std::size_t>(nn) * PhotochemState::vars_per_group];
 					n_gamma = amrex::max(hot_attenuation * n_gamma, small_x);
 				}
 			}
-
 			// Update the chem-band photon number density, attenuate the flux by the burn's rn[1] factor or algebraically using the photon number
-			// density if SKIP_PHOTOCHEMFLUX is defined, and accumulate the momentum the gas absorbs from the O(v/c) work term: dP = -(F_after -
-			// F_before) / c^2, summed over chem bands. The absorbed photon momentum is tied to the physical photon flux F = c E; the reduced speed
-			// of light only changes the absorption rate used by the chemistry solve. dMom is computed here unconditionally (cheap) and only applied
-			// when do_vc_work is true -- computing it outside the `if constexpr (do_vc_work)` block avoids NVCC's "cannot first-capture in
-			// constexpr-if" restriction.
+			// density if the network does not integrate the flux, and accumulate the momentum the gas absorbs from the O(v/c) work term: dP =
+			// -(F_after - F_before) / c^2, summed over chem bands. The absorbed photon momentum is tied to the physical photon flux F = c E; the
+			// reduced speed of light only changes the absorption rate used by the chemistry solve. dMom is computed here unconditionally (cheap)
+			// and only applied when do_vc_work is true -- computing it outside the `if constexpr (do_vc_work)` block avoids NVCC's "cannot
+			// first-capture in constexpr-if" restriction.
 			const Real inv_c2 = 1.0_rt / (C::c_light * C::c_light);
 			Real dMomX = 0.0_rt;
 			Real dMomY = 0.0_rt;
 			Real dMomZ = 0.0_rt;
 			// per-band momentum-kick magnitudes, used only to split the optional work-term energy debit across bands
-			[[maybe_unused]] amrex::GpuArray<Real, NumChemBands> dMomMag{};
+			[[maybe_unused]] amrex::GpuArray<Real, Network::NumChemBands> dMomMag{};
 			[[maybe_unused]] Real dMomMagSum = 0.0_rt;
-			for (int nn = 0; nn < NumChemBands; ++nn) {
+			for (int nn = 0; nn < Network::NumChemBands; ++nn) {
 				const int fxIdx = firstChemFxIndex + Physics_NumVars::numRadVarsPerGroup * nn;
 				const int fyIdx = firstChemFyIndex + Physics_NumVars::numRadVarsPerGroup * nn;
 				const int fzIdx = firstChemFzIndex + Physics_NumVars::numRadVarsPerGroup * nn;
-				const Real n_gamma_final = photochemstate.rn[0 + MicrophysicsNumChemRadVarsPerGroup * nn];
+				const Real n_gamma_final = photochemstate.rn[0 + PhotochemState::vars_per_group * nn];
 				state(i, j, k, firstChemIndex + Physics_NumVars::numRadVarsPerGroup * nn) = n_gamma_final * chemBandQuanta[nn];
 				const Real FxOld = state(i, j, k, fxIdx);
 				const Real FyOld = state(i, j, k, fyIdx);
 				const Real FzOld = state(i, j, k, fzIdx);
-#ifdef SKIP_PHOTOCHEMFLUX
-				// flux is not carried in photochemstate; derive the attenuation factor from the change in n_gamma
-				const Real burn_flux_factor = (n_gamma_initial[nn] > 0.0_rt) ? (n_gamma_final / n_gamma_initial[nn]) : 0.0_rt;
-#else
-				const Real burn_flux_factor = photochemstate.rn[1 + MicrophysicsNumChemRadVarsPerGroup * nn];
-#endif
-				const Real flux_factor = hot ? hot_attenuation : burn_flux_factor;
+				Real flux_factor = 0.0_rt;
+				if (hot) {
+					flux_factor = hot_attenuation;
+				} else if constexpr (Network::integrate_rad_flux) {
+					flux_factor = photochemstate.rn[1 + PhotochemState::vars_per_group * nn];
+				} else {
+					// flux is not carried in photochemstate; derive the attenuation factor from the change in n_gamma
+					flux_factor = (n_gamma_initial[nn] > 0.0_rt) ? (n_gamma_final / n_gamma_initial[nn]) : 0.0_rt;
+				}
 				// dp = (F_before - F_after) / c^2 = (1 - flux_factor) * F_before / c^2
 				const Real dpx = (1.0_rt - flux_factor) * FxOld * inv_c2;
 				const Real dpy = (1.0_rt - flux_factor) * FyOld * inv_c2;
@@ -293,23 +294,14 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 
 			if constexpr (RadSystem<problem_t>::thermal_band_photochemistry_) {
 				// Flux of thermal band is unchanged after burn since we assume isotropic emission.
-				for (int nn = 0; nn < NumThermalBands; ++nn) {
+				for (int nn = 0; nn < Network::NumThermalBands; ++nn) {
 					radEnergySource_arr(i, j, k, nn) += (photochemstate.re_thermal[nn] - re_thermal_initial[nn]) / dt;
 				}
 			}
 
-#ifdef DUST_CHEMICAL_BAND_ABSORPTION
-			static_assert(RadSystem<problem_t>::dust_chemical_band_absorption_,
-				      "DUST_CHEMICAL_BAND_ABSORPTION is defined but ISM_Traits::dust_chemical_band_absorption is false: "
-				      "the dust-absorbed photon energy would be silently dropped.");
-			// With no gas-dust thermal coupling model nothing consumes the dust-absorbed energy, and it leaves the simulation.
-			// Hot cells always discard it (SPEC 5.1a).
-			if constexpr (RadSystem<problem_t>::enable_dust_gas_thermal_coupling_model_) {
-				if (!hot) {
-					dustHeatingSource_arr(i, j, k) = photochemstate.e_dust_absorbed / dt;
-				}
+			if constexpr (PhotochemState::dust_absorption) {
+				dustHeatingSource_arr(i, j, k) = photochemstate.e_dust_absorbed / dt;
 			}
-#endif
 
 			// Quokka uses rho*eint. A hot cell's internal energy is set by the hot-cell step, not here.
 			if (!hot) {
@@ -346,7 +338,7 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 								    (xmom * xmom + ymom * ymom + zmom * zmom)) /
 								   (2.0_rt * rho);
 						const Real E_debit = (C::c_light / photochemstate.c_hat) * dEkin;
-						for (int nn = 0; nn < NumChemBands; ++nn) {
+						for (int nn = 0; nn < Network::NumChemBands; ++nn) {
 							const int eIdx = firstChemIndex + Physics_NumVars::numRadVarsPerGroup * nn;
 							const int fxIdx = firstChemFxIndex + Physics_NumVars::numRadVarsPerGroup * nn;
 							const int fyIdx = firstChemFyIndex + Physics_NumVars::numRadVarsPerGroup * nn;
@@ -382,7 +374,15 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 	return photochem_burn_success;
 }
 
+/// Run the photochemistry burn in every cell of `mf`, with no FUV field and no hot cells.
+template <typename problem_t>
+auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, const Real dt,
+			   const Real max_density_allowed, const Real min_density_allowed, amrex::MultiFab &dustHeatingSource, amrex::MultiFab &radEnergySource)
+    -> bool
+{
+	return computePhotoChemistry<problem_t>(mf, fc_mfs, dt, max_density_allowed, min_density_allowed, dustHeatingSource, radEnergySource, {}, nullptr);
+}
+
 } // namespace quokka::photochemistry
-#endif
 
 #endif

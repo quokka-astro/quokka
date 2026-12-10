@@ -5,7 +5,7 @@
 #define PHOTOCHEMISTRY_HOT_GAS_HPP_
 
 /// \file photochemistry_hot_gas.hpp
-/// \brief The hot-gas regime of the ISM photochemistry cooling (SPEC §5.1), built with PHOTOCHEM_ISM_COOLING.
+/// \brief The hot-gas regime of the ISM photochemistry cooling (SPEC §5.1), for a problem with an ISM cooling network (ism_cooling_enabled_v).
 ///
 /// Once per hydro step and level, before the radiation substeps, BuildHotMask labels each cell hot if its photochemistry-EOS temperature is at or
 /// above hot_gas_threshold_temperature, and ComputeHotGasCooling sets each hot cell fully ionized and integrates its internal energy over the hydro
@@ -32,17 +32,10 @@
 #include "cooling/ResampledCooling.hpp"
 #include "hydro/EOS.hpp"
 #include "math/ODEIntegrate.hpp"
+#include "microphysics/microphysics_traits.hpp"
 #include "physics_info.hpp"
 #include "radiation/radiation_system.hpp"
 
-#include "actual_eos_data.H"
-#include "burn_type.H"
-#include "eos.H"
-#include "extern_parameters.H"
-#include "network_properties.H"
-
-// The code below needs the thermophotochemistry_ism_handwritten network parameters (network_rp::ism_metallicity, ...).
-#ifdef PHOTOCHEM_ISM_COOLING
 namespace quokka::photochemistry
 {
 
@@ -51,7 +44,18 @@ constexpr amrex::Real hot_gas_threshold_temperature = 2.0e4;
 
 namespace detail
 {
-static_assert(NumSpec == 3, "the hot-gas step assumes the pure-H network of species H, H+ and e-");
+/// The problem's network, which must be an ISM cooling network of the species H, H+ and e-.
+template <typename problem_t> using ISMNetwork = typename Microphysics_Traits<problem_t>::Network;
+
+template <typename problem_t> consteval auto CheckISMNetwork() -> bool
+{
+	static_assert(ism_cooling_enabled_v<problem_t>, "the hot-gas step needs photochemistry with an ISM cooling network (Network::ism_cooling)");
+	static_assert(ISMNetwork<problem_t>::NumSpec == 3, "the hot-gas step assumes the pure-H network of species H, H+ and e-");
+	return true;
+}
+
+/// The species number densities [cm^-3] of a cell.
+template <typename problem_t> using NumberDensities = amrex::GpuArray<amrex::Real, ISMNetwork<problem_t>::NumSpec>;
 
 /// The gas internal energy density [erg cm^-3] of the cell, as computePhotoChemistry takes it: total minus kinetic minus magnetic energy.
 /// Device-only, like ComputeCellCenteredMagneticEnergy.
@@ -68,28 +72,23 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto CellInternalEnergy(amrex::Array4<const 
 	return ::quokka::EOS<problem_t>::ComputeEintFromEgas(rho, xmom, ymom, zmom, Ener, Emag);
 }
 
-/// The temperature [K] of the photochemistry EOS for density rho, internal energy density Eint and species number densities xn [cm^-3].
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto PhotochemistryTemperature(amrex::Real rho, amrex::Real Eint, amrex::GpuArray<amrex::Real, NumSpec> const &xn)
-    -> amrex::Real
+/// The temperature [K] of the problem's EOS (EOSMultigamma, as in the burn) for density rho, internal energy density Eint and species number
+/// densities xn [cm^-3].
+template <typename problem_t>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto PhotochemistryTemperature(amrex::Real rho, amrex::Real Eint, NumberDensities<problem_t> const &xn) -> amrex::Real
 {
-	burn_t s;
-	s.rho = rho;
-	s.e = Eint / rho;
-	for (int nn = 0; nn < NumSpec; ++nn) {
-		s.xn[nn] = xn[nn];
-	}
-	eos(eos_input_re, s);
-	return s.T;
+	return ::quokka::EOS<problem_t>::TemperatureFromEnergy(Eint / rho, xn);
 }
 
 /// The cell's species number densities [cm^-3], from its mass scalars.
 template <typename problem_t>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto CellNumberDensities(amrex::Array4<const amrex::Real> const &state, int i, int j, int k)
-    -> amrex::GpuArray<amrex::Real, NumSpec>
+    -> NumberDensities<problem_t>
 {
-	amrex::GpuArray<amrex::Real, NumSpec> xn{};
-	for (int nn = 0; nn < NumSpec; ++nn) {
-		xn[nn] = state(i, j, k, RadSystem<problem_t>::scalar0_index + nn) / spmasses[nn];
+	constexpr auto mass = ISMNetwork<problem_t>::SpeciesMass();
+	NumberDensities<problem_t> xn{};
+	for (int nn = 0; nn < ISMNetwork<problem_t>::NumSpec; ++nn) {
+		xn[nn] = state(i, j, k, RadSystem<problem_t>::scalar0_index + nn) / mass[nn];
 	}
 	return xn;
 }
@@ -99,10 +98,10 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto CellNumberDensities(amrex::Array4<
 /// cosmic-ray heating, proportional to n_HI, is zero. Each heating term is off if its network switch (pe_heating_switch, cr_heating_switch) is 0,
 /// as in cold cells. At or below T_cool_min the table term can only heat (net cooling is set to zero), so that cooling cannot drive T below
 /// T_cool_min: without a heating source a cell with t_cool << dt would otherwise reach E_int = 0.
-struct HotGasCoolingRHS {
-	amrex::Real rho;			  ///< gas density [g cm^-3]
-	amrex::Real nH;				  ///< hydrogen number density [cm^-3]
-	amrex::GpuArray<amrex::Real, NumSpec> xn; ///< species number densities, fully ionized [cm^-3]
+template <typename problem_t> struct HotGasCoolingRHS {
+	amrex::Real rho;		   ///< gas density [g cm^-3]
+	amrex::Real nH;			   ///< hydrogen number density [cm^-3]
+	NumberDensities<problem_t> xn;	   ///< species number densities, fully ionized [cm^-3]
 	amrex::Real G0;				  ///< FUV field [Habing units]
 	amrex::Real Zp;				  ///< metallicity [Z_sun]
 	amrex::Real zetaHI;			  ///< cosmic-ray ionization rate of HI [s^-1]
@@ -114,14 +113,7 @@ struct HotGasCoolingRHS {
 	/// The internal energy density [erg cm^-3] at temperature T.
 	[[nodiscard]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto InternalEnergy(amrex::Real T) const -> amrex::Real
 	{
-		burn_t s;
-		s.rho = rho;
-		s.T = T;
-		for (int nn = 0; nn < NumSpec; ++nn) {
-			s.xn[nn] = xn[nn];
-		}
-		eos(eos_input_rt, s);
-		return s.e * rho;
+		return ::quokka::EOS<problem_t>::EnergyFromTemperature(T, xn) * rho;
 	}
 
 	/// The net heating rate [erg cm^-3 s^-1] at temperature T.
@@ -146,7 +138,7 @@ struct HotGasCoolingRHS {
 		if (!(y[0] > 0.0)) {
 			return 1; // no temperature: the integrator retries with a smaller step
 		}
-		ydot[0] = NetHeating(PhotochemistryTemperature(rho, y[0], xn));
+		ydot[0] = NetHeating(PhotochemistryTemperature<problem_t>(rho, y[0], xn));
 		return 0;
 	}
 };
@@ -158,6 +150,7 @@ template <typename problem_t>
 void BuildHotMask(amrex::MultiFab const &state, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc, amrex::iMultiFab &hotMask,
 		  amrex::Real min_density_allowed)
 {
+	static_assert(detail::CheckISMNetwork<problem_t>());
 	const BL_PROFILE("PhotoChemistry::BuildHotMask()");
 	for (amrex::MFIter iter(state); iter.isValid(); ++iter) {
 		const amrex::Box &indexRange = iter.validbox();
@@ -176,7 +169,7 @@ void BuildHotMask(amrex::MultiFab const &state, std::array<amrex::MultiFab const
 				return;
 			}
 			const amrex::Real Eint = detail::CellInternalEnergy<problem_t>(s, i, j, k, cons_fc);
-			const amrex::Real T = detail::PhotochemistryTemperature(rho, Eint, detail::CellNumberDensities<problem_t>(s, i, j, k));
+			const amrex::Real T = detail::PhotochemistryTemperature<problem_t>(rho, Eint, detail::CellNumberDensities<problem_t>(s, i, j, k));
 			mask(i, j, k) = (T >= hot_gas_threshold_temperature) ? 1 : 0;
 		});
 	}
@@ -197,18 +190,21 @@ template <typename problem_t>
 void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc, amrex::iMultiFab const &hotMask,
 			  amrex::Real dt_hydro, quokka::ResampledCooling::ExternalHeatingRate const &G0Rate, amrex::Real tempFloor)
 {
+	static_assert(detail::CheckISMNetwork<problem_t>());
+	using Network = detail::ISMNetwork<problem_t>;
 	const BL_PROFILE("PhotoChemistry::ComputeHotGasCooling()");
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(quokka::ISMCooling::GetGrackleNTTable() != nullptr,
 					 "ComputeHotGasCooling: the Grackle (nH, T) table is not registered (ism_cooling.grackle_nT_table)");
 
 	constexpr amrex::Real rtol = 1.0e-4;	   // as ResampledCooling::computeCooling
 	constexpr amrex::Real reltol_floor = 0.01; // absolute tolerance, relative to the energy at tempFloor
-	const amrex::Real Zp = network_rp::ism_metallicity;
-	const amrex::Real zetaHI = network_rp::cr_ionization_rate_HI;
-	const bool pe_heating = (network_rp::pe_heating_switch != 0);
-	const bool cr_heating = (network_rp::cr_heating_switch != 0);
-	const bool energy_on = (network_rp::energy_switch != 0);
-	const bool alphaB_T_dependent = (network_rp::recombination_temperature_dependent != 0);
+	const auto &params = Network::Parameters();
+	const amrex::Real Zp = params.ism_metallicity;
+	const amrex::Real zetaHI = params.cr_ionization_rate_HI;
+	const bool pe_heating = (params.pe_heating_switch != 0);
+	const bool cr_heating = (params.cr_heating_switch != 0);
+	const bool energy_on = (params.energy_switch != 0);
+	const bool alphaB_T_dependent = (params.recombination_temperature_dependent != 0);
 	const amrex::Real T_table_min = std::exp(quokka::ISMCooling::GetGrackleNTTable()->table.coord_min[1]);
 	const amrex::Real T_cool_min = amrex::max(tempFloor, T_table_min);
 
@@ -233,14 +229,15 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 			const amrex::Real rho = s(i, j, k, RadSystem<problem_t>::gasDensity_index);
 
 			// 1. fully ionized, conserving the number of H nuclei; E_int is not touched
+			constexpr auto mass = Network::SpeciesMass();
 			const auto xn_old = detail::CellNumberDensities<problem_t>(s, i, j, k);
-			const amrex::Real nH = xn_old[Species::H] + xn_old[Species::H_p];
-			amrex::GpuArray<amrex::Real, NumSpec> xn{};
-			xn[Species::H] = 0.0;
-			xn[Species::H_p] = nH;
-			xn[Species::e] = nH;
-			for (int nn = 0; nn < NumSpec; ++nn) {
-				s(i, j, k, RadSystem<problem_t>::scalar0_index + nn) = xn[nn] * spmasses[nn];
+			const amrex::Real nH = xn_old[Network::H] + xn_old[Network::H_p];
+			detail::NumberDensities<problem_t> xn{};
+			xn[Network::H] = 0.0;
+			xn[Network::H_p] = nH;
+			xn[Network::e] = nH;
+			for (int nn = 0; nn < Network::NumSpec; ++nn) {
+				s(i, j, k, RadSystem<problem_t>::scalar0_index + nn) = xn[nn] * mass[nn];
 			}
 
 			// 2. integrate the internal energy over the hydro step (skipped if network.energy_switch = 0)
@@ -249,7 +246,7 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 			}
 			const amrex::Real Eint = detail::CellInternalEnergy<problem_t>(s, i, j, k, cons_fc);
 			const amrex::Real G0 = amrex::max(G0Rate(i, j, k), 0.0);
-			const detail::HotGasCoolingRHS rhs{.rho = rho,
+			const detail::HotGasCoolingRHS<problem_t> rhs{.rho = rho,
 							   .nH = nH,
 							   .xn = xn,
 							   .G0 = G0,
@@ -269,7 +266,7 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
 				printf("ComputeHotGasCooling: max substeps exceeded! rho = %.17e, n_H = %.17e, Eint = %.17e, T = %.17e, G0 = %.17e, dt = "
 				       "%.17e\n", // NOLINT
-				       rho, nH, Eint, detail::PhotochemistryTemperature(rho, Eint, xn), rhs.G0, dt_hydro);
+				       rho, nH, Eint, detail::PhotochemistryTemperature<problem_t>(rho, Eint, xn), rhs.G0, dt_hydro);
 				amrex::Abort("ComputeHotGasCooling: the hot-cell cooling integration failed.");
 			}
 
@@ -289,6 +286,5 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 }
 
 } // namespace quokka::photochemistry
-#endif // PHOTOCHEM_ISM_COOLING
 
 #endif // PHOTOCHEMISTRY_HOT_GAS_HPP_

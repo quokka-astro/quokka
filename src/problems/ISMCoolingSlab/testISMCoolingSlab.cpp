@@ -14,10 +14,10 @@
 /// dustHeatingSource write in photochemistry.hpp, which only matters with thermal groups and is verified by reading the code (its only consumer is the
 /// thermal-group IMEX step).
 ///
-/// In the hot slab (ISMCoolingSlabHot.toml, slab.compare_without_dust = 1) the gas is at T = 1e6 K, half ionized, with the switches on. Every cell is
-/// hot, so the burn is skipped, H does not absorb, and E_int changes only by the hot-cell cooling: it must equal E_int of a second run with
-/// network.dust_kappa = 0. One cell (slab.dark_cell) starts with almost no photons (E_r = 1e-100 erg cm^-3); after every step its photon density must be finite
-/// and >= small_x.
+/// In the hot slab (ISMCoolingSlabHot.toml, slab.compare_without_photons = 1) the gas is at T = 1e6 K, half ionized, with the switches on. Every cell
+/// is hot, so the burn is skipped, H does not absorb, the energy the dust absorbs is discarded, and E_int changes only by the hot-cell cooling: it must
+/// equal E_int of a second run without photons (slab.flux_ion = 0). One cell (slab.dark_cell) starts with almost no photons (E_r = 1e-100 erg cm^-3);
+/// after every step its photon density must be finite and >= small_x.
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
@@ -25,22 +25,29 @@
 #include "AMReX_ParmParse.H"
 #include "AMReX_REAL.H"
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
+#include "hydro/EOS.hpp"
+#include "microphysics/burn_state.hpp"
+#include "microphysics/microphysics_traits.hpp"
+#include "networks/thermophotochemistry_ism_handwritten/network.hpp"
 #include "physics_info.hpp"
+#include "radiation/photochemistry.hpp"
 #include "radiation/radiation_system.hpp"
 #include "util/fextract.hpp"
+#include "util/fundamental_constants.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <vector>
 
-#include "actual_eos_data.H"
-#include "burn_type.H"
-#include "eos.H"
-#include "extern_parameters.H"
-#include "network.H"
-
 struct ISMCoolingSlab {};
+
+template <> struct Microphysics_Traits<ISMCoolingSlab> : DefaultMicrophysicsTraits {
+	using Network = quokka::networks::ThermophotochemistryISMHandwrittenNoFlux;
+	static constexpr bool photochemistry = true;
+};
+
+using Network = Microphysics_Traits<ISMCoolingSlab>::Network;
+using amrex::literals::operator""_rt;
 
 constexpr double c_hat = C::c_light;
 constexpr double Erad_floor_ = 1.0e-60; // erg cm^-3
@@ -55,9 +62,9 @@ template <> struct quokka::EOS_Traits<ISMCoolingSlab> {
 template <> struct Physics_Traits<ISMCoolingSlab> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr bool is_radiation_enabled = true;
-	static constexpr int numMassScalars = NumSpec;
+	static constexpr int numMassScalars = Network::NumSpec;
 	static constexpr int numPassiveScalars = numMassScalars + 0;
-	static constexpr int nGroups = NumThermalBands + NumChemBands;
+	static constexpr int nGroups = Network::NumThermalBands + Network::NumChemBands;
 	static constexpr UnitSystem unit_system = UnitSystem::CGS;
 };
 
@@ -65,8 +72,6 @@ template <> struct RadSystem_Traits<ISMCoolingSlab> {
 	static constexpr double c_hat_over_c = c_hat / C::c_light;
 	static constexpr double Erad_floor = Erad_floor_;
 	static constexpr int beta_order = 1;
-	static constexpr auto ChemBandsPowerLawIndex() { return ChemBandsPowerLawIndex_; }
-	static constexpr auto ChemBands() { return ChemBandsHeader(); }
 };
 
 // Dust absorbs ionizing photons, but there are no thermal groups and no gas-dust coupling: the absorbed energy leaves the simulation.
@@ -74,15 +79,11 @@ template <> struct ISM_Traits<ISMCoolingSlab> {
 	static constexpr bool enable_dust_gas_thermal_coupling_model = false;
 	static constexpr double gas_dust_coupling_threshold = 1.0e-6;
 	static constexpr bool enable_photoelectric_heating = false;
-	static constexpr bool thermal_band_photochemistry = false;
-	static constexpr bool dust_chemical_band_absorption = true;
 };
 
-static_assert(NumThermalBands == 0, "ISMCoolingSlab has no thermal radiation groups");
+static_assert(Network::NumThermalBands == 0, "ISMCoolingSlab has no thermal radiation groups");
 
 template <> struct SimulationData<ISMCoolingSlab> {
-	amrex::Real small_temp{};
-	amrex::Real small_dens{};
 	amrex::Real temperature{};
 	amrex::Real n_H{};
 	amrex::Real n_HI_init{};
@@ -98,18 +99,11 @@ template <> struct SimulationData<ISMCoolingSlab> {
 
 template <> void QuokkaSimulation<ISMCoolingSlab>::preCalculateInitialConditions()
 {
-	// initialize microphysics routines
-	init_extern_parameters();
-
 	amrex::ParmParse const pp("slab");
-	userData_.small_temp = 1e-2;
-	userData_.small_dens = 1e-60;
 	userData_.temperature = 1.0e4;
 	userData_.n_H = 1.0_rt;
 	userData_.n_HI_init = 1.0e-12_rt;
 	userData_.flux_ion = 1.0e3_rt;
-	pp.query("small_temp", userData_.small_temp);
-	pp.query("small_dens", userData_.small_dens);
 	pp.query("temperature", userData_.temperature);
 	pp.query("n_H", userData_.n_H);
 	pp.query("n_HI_init", userData_.n_HI_init);
@@ -117,9 +111,6 @@ template <> void QuokkaSimulation<ISMCoolingSlab>::preCalculateInitialConditions
 	pp.query("dark_cell", userData_.dark_cell);
 
 	userData_.eps_ion = RadSystem<ISMCoolingSlab>::GetChemBandQuanta(0);
-
-	eos_init(userData_.small_temp, userData_.small_dens);
-	network_init();
 }
 
 // The chemical band couples to the gas only through photochemistry, so its Planck and flux-mean opacities are zero.
@@ -165,24 +156,24 @@ template <> void QuokkaSimulation<ISMCoolingSlab>::setInitialConditionsOnGrid(qu
 	const amrex::Box &indexRange = grid_elem.indexRange_;
 	const amrex::Array4<double> &state_cc = grid_elem.array_;
 
-	burn_t state;
-	std::array<Real, NumSpec> numdens = {-1.0};
-	numdens[Species::H] = userData_.n_HI_init;
-	numdens[Species::H_p] = userData_.n_H - userData_.n_HI_init;
-	numdens[Species::e] = numdens[Species::H_p];
+	quokka::microphysics::BurnState<Network::NumSpec> state;
+	std::array<Real, Network::NumSpec> numdens = {-1.0};
+	numdens[Network::H] = userData_.n_HI_init;
+	numdens[Network::H_p] = userData_.n_H - userData_.n_HI_init;
+	numdens[Network::e] = numdens[Network::H_p];
 
 	state.T = userData_.temperature;
 	Real rhotot = 0.0_rt;
-	for (int n = 0; n < NumSpec; ++n) {
+	for (int n = 0; n < Network::NumSpec; ++n) {
 		state.xn[n] = numdens[n];
-		rhotot += state.xn[n] * spmasses[n];
+		rhotot += state.xn[n] * Network::SpeciesMass()[n];
 	}
 	state.rho = rhotot;
 
-	eos(eos_input_rt, state);
+	state.e = quokka::EOS<ISMCoolingSlab>::EnergyFromTemperature(state.T, state.xn);
 	const auto Egas0 = state.e * rhotot;
 	userData_.Eint_init = Egas0;
-	userData_.kappa_rho = network_rp::dust_kappa * rhotot;
+	userData_.kappa_rho = Network::Parameters().dust_kappa * rhotot;
 	const int dark_cell = userData_.dark_cell;
 
 	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
@@ -196,8 +187,8 @@ template <> void QuokkaSimulation<ISMCoolingSlab>::setInitialConditionsOnGrid(qu
 		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::x1GasMomentum_index) = 0.0_rt;
 		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::x2GasMomentum_index) = 0.0_rt;
 		state_cc(i, j, k, RadSystem<ISMCoolingSlab>::x3GasMomentum_index) = 0.0_rt;
-		for (int nn = 0; nn < NumSpec; ++nn) {
-			state_cc(i, j, k, HydroSystem<ISMCoolingSlab>::scalar0_index + nn) = state.xn[nn] * spmasses[nn];
+		for (int nn = 0; nn < Network::NumSpec; ++nn) {
+			state_cc(i, j, k, HydroSystem<ISMCoolingSlab>::scalar0_index + nn) = state.xn[nn] * Network::SpeciesMass()[nn];
 		}
 	});
 }
@@ -205,7 +196,7 @@ template <> void QuokkaSimulation<ISMCoolingSlab>::setInitialConditionsOnGrid(qu
 template <> void QuokkaSimulation<ISMCoolingSlab>::computeAfterTimestep()
 {
 	// the momentum the dust absorbs from the beam: integral of kappa rho F / c over the volume and the step, per unit cross-section
-	const amrex::Real kappa = network_rp::dust_kappa;
+	const amrex::Real kappa = Network::Parameters().dust_kappa;
 	const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> prob_lo = geom[0].ProbLoArray();
 	const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> prob_hi = geom[0].ProbHiArray();
 	const amrex::Real transverse_area = AMREX_D_TERM(1.0_rt, *(prob_hi[1] - prob_lo[1]), *(prob_hi[2] - prob_lo[2]));
@@ -304,7 +295,7 @@ auto RunSlab() -> SlabRun
 	}
 	amrex::ParallelDescriptor::ReduceRealMax(run.max_profile_error);
 
-	// a run without dust absorbs nothing (budget 0); its ratio is not checked
+	// a run without photons absorbs nothing (budget 0); its ratio is not checked
 	const amrex::Real budget = sim.userData_.momentum_budget;
 	run.momentum_ratio = (budget > 0.0) ? (momentum / transverse_area) / budget : 0.0;
 
@@ -320,17 +311,16 @@ auto problem_main() -> int
 {
 	const SlabRun run = RunSlab();
 
-	// the internal energy the gas must have without the absorption: the initial one (cold slab), or that of a run without dust (hot slab)
-	amrex::ParmParse const pp_slab("slab");
-	int compare_without_dust = 0;
-	pp_slab.query("compare_without_dust", compare_without_dust);
+	// the internal energy the gas must have without the absorption: the initial one (cold slab), or that of a run without photons (hot slab)
+	amrex::ParmParse pp_slab("slab");
+	int compare_without_photons = 0;
+	pp_slab.query("compare_without_photons", compare_without_photons);
 	std::vector<amrex::Real> Eint_expected(run.Eint.size(), run.Eint_init);
-	if (compare_without_dust != 0) {
-		amrex::ParmParse pp_network("network");
-		pp_network.add("dust_kappa", 0.0_rt); // the last definition wins
-		const SlabRun run_without_dust = RunSlab();
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(run_without_dust.kappa_rho_L == 0.0, "ISMCoolingSlab: the run without dust has dust");
-		Eint_expected = run_without_dust.Eint;
+	if (compare_without_photons != 0) {
+		// AddRadSource reads slab.flux_ion on every call; the network parameters (dust_kappa) are read once and cannot be changed here
+		pp_slab.add("flux_ion", 0.0_rt); // the last definition wins
+		const SlabRun run_without_photons = RunSlab();
+		Eint_expected = run_without_photons.Eint;
 	}
 
 	amrex::Real max_Eint_error = 0.0;
@@ -350,8 +340,8 @@ auto problem_main() -> int
 	amrex::Print() << "Max |N(x)/N(0) - exp(-kappa rho x)| = " << run.max_profile_error << " (tolerance " << profile_tol << ")\n";
 	amrex::Print() << "Max relative change of the gas internal energy from its initial value = " << max_Eint_change << '\n';
 	amrex::Print() << "Max relative difference of the gas internal energy from "
-		       << (compare_without_dust != 0 ? "the run without dust" : "its initial value") << " = " << max_Eint_error << " (tolerance " << Eint_tol
-		       << ")\n";
+		       << (compare_without_photons != 0 ? "the run without photons" : "its initial value") << " = " << max_Eint_error << " (tolerance "
+		       << Eint_tol << ")\n";
 	amrex::Print() << "Gas momentum / integral of rho kappa F / c dt = " << run.momentum_ratio << " (allowed [" << momentum_lo << ", " << momentum_hi
 		       << "])\n";
 
@@ -369,8 +359,9 @@ auto problem_main() -> int
 	}
 	if (run.dark_cell >= 0) {
 		// the photon density is stored as an energy density, E = N eps_ion, so allow the roundoff of that product
-		const amrex::Real N_floor = network_rp::small_x * (1.0 - 1.0e-12);
-		amrex::Print() << "Smallest photon density of the cell that started dark = " << run.dark_N_min << " cm^-3 (small_x = " << network_rp::small_x
+		const amrex::Real small_x = Network::Parameters().small_x;
+		const amrex::Real N_floor = small_x * (1.0 - 1.0e-12);
+		amrex::Print() << "Smallest photon density of the cell that started dark = " << run.dark_N_min << " cm^-3 (small_x = " << small_x
 			       << "), finite after every step: " << (run.dark_N_finite ? "yes" : "no") << '\n';
 		if (!run.dark_N_finite || !(run.dark_N_min >= N_floor)) {
 			amrex::Print() << "Test failed: the photon density of the dark cell fell below small_x or is not finite.\n";

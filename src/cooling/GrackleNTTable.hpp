@@ -70,6 +70,18 @@ void RegisterGrackleNTTable(GrackleNTGpuConst host, GrackleNTGpuConst device);
 /// Free the registry, so that GetGrackleNTTable() returns null again. Does nothing if nothing is registered.
 void UnregisterGrackleNTTable();
 
+/// Deletes a registered table: unregisters its handles first, so that none outlives it.
+struct GrackleNTTableDeleter {
+	void operator()(quokka::DataTable<2, 2> *table) const
+	{
+		UnregisterGrackleNTTable();
+		delete table; // NOLINT(cppcoreguidelines-owning-memory)
+	}
+};
+
+/// The owner of the table whose handles are registered.
+using GrackleNTTableOwner = std::unique_ptr<quokka::DataTable<2, 2>, GrackleNTTableDeleter>;
+
 /// The registered table: the device handles in device code, the host handles in host code. Null if nothing is registered (also once the
 /// simulation that registered it is destroyed).
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto GetGrackleNTTable() -> GrackleNTGpuConst const *
