@@ -60,10 +60,9 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 	static_assert(!(ism_cooling && RadSystem<problem_t>::chem_band_dust_heating_), "An ISM cooling network does not heat the dust (Q_dust).");
 	using PhotochemState = std::conditional_t<
 	    ism_cooling, quokka::microphysics::ISMPhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>,
-	    std::conditional_t<
-		RadSystem<problem_t>::chem_band_dust_heating_,
-		quokka::microphysics::DustyPhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>,
-		quokka::microphysics::PhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>>>;
+	    std::conditional_t<RadSystem<problem_t>::chem_band_dust_heating_,
+			       quokka::microphysics::DustyPhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>,
+			       quokka::microphysics::PhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>>>;
 	// the burn's EOS (quokka::EOS<problem_t>); naming it through BurnSystem checks it is one a burn can use
 	using BurnEOS = typename quokka::microphysics::BurnSystem<problem_t, PhotochemState>::EOS;
 

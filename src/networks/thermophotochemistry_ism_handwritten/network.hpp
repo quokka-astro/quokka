@@ -210,8 +210,8 @@ struct ThermophotochemistryISMHandwritten {
 			return {.val = 0.0_rt, .dT = 0.0_rt, .dne = 0.0_rt, .dnHI = 0.0_rt, .dnHp = 0.0_rt};
 		}
 		const auto *table = ISM::GetGrackleNTTable();
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(table != nullptr,
-						 "thermophotochemistry_ism_handwritten: the Grackle (nH, T) table is not registered (ism_cooling.grackle_nT_table)");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+		    table != nullptr, "thermophotochemistry_ism_handwritten: the Grackle (nH, T) table is not registered (ism_cooling.grackle_nT_table)");
 
 		const amrex::Real T = state.T;
 		const amrex::Real n_HI = amrex::max(state.xn[iH], 0.0_rt);
@@ -277,8 +277,7 @@ struct ThermophotochemistryISMHandwritten {
 
 		const amrex::Real photoionization_term = chat_sigma_photo * n_HI * n_gamma;
 		const amrex::Real collisional_ionization_term = (p.collisional_ionization_switch != 0) ? n_e * n_HI * sigma_coll : 0.0_rt;
-		const amrex::Real recombination_term =
-		    (p.recombination_switch != 0) ? get_recombination_coefficient(state.T, p) * n_e * n_HII : 0.0_rt;
+		const amrex::Real recombination_term = (p.recombination_switch != 0) ? get_recombination_coefficient(state.T, p) * n_e * n_HII : 0.0_rt;
 
 		ydot[ie] = photoionization_term + collisional_ionization_term - recombination_term;
 		ydot[iH] = -ydot[ie];
@@ -341,8 +340,7 @@ struct ThermophotochemistryISMHandwritten {
 		const amrex::Real d_Lambda_rec_dT =
 		    ((energy_switch != 0) && (recombination_cooling_switch != 0)) ? dRecombination_cooling_coefficient_dT(state.T) : 0.0_rt;
 		const amrex::Real Lambda_ff = ((energy_switch != 0) && (ion_ff_cooling_switch != 0)) ? get_ion_ff_cooling_coefficient(state.T) : 0.0_rt;
-		const amrex::Real d_Lambda_ff_dT =
-		    ((energy_switch != 0) && (ion_ff_cooling_switch != 0)) ? d_ion_ff_cooling_coefficient_dT(state.T) : 0.0_rt;
+		const amrex::Real d_Lambda_ff_dT = ((energy_switch != 0) && (ion_ff_cooling_switch != 0)) ? d_ion_ff_cooling_coefficient_dT(state.T) : 0.0_rt;
 
 		const amrex::Real n_e = state.xn[ie];
 		const amrex::Real n_HI = state.xn[iH];

@@ -118,8 +118,7 @@ struct BurnIndexMap<DustyPhotochemBurnState<NumSpec, NumChemBands, VarsPerGroup,
 /// The entries of an ISM photochemistry burn: those of the photochemistry (G0 is a parameter of the burn, not integrated).
 template <int NumSpec, int NumChemBands, int VarsPerGroup, int NumThermalBands>
 struct BurnIndexMap<ISMPhotochemBurnState<NumSpec, NumChemBands, VarsPerGroup, NumThermalBands>>
-    : BurnIndexMap<PhotochemBurnState<NumSpec, NumChemBands, VarsPerGroup, NumThermalBands>> {
-};
+    : BurnIndexMap<PhotochemBurnState<NumSpec, NumChemBands, VarsPerGroup, NumThermalBands>> {};
 
 /// An EOS a burn can use: the specific internal energy and the temperature from each other, and the energy's
 /// temperature derivative, given the species number densities Species; and the lowest valid temperature.

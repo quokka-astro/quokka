@@ -17,7 +17,8 @@ struct None {};
 
 /// A network that runs Quokka's ISM cooling (Network::ism_cooling = true): the hot-cell step, the FUV field G0 in the burn state and the
 /// Grackle (nH, T) table (src/radiation/photochemistry_hot_gas.hpp, src/cooling/ISMCooling.hpp).
-template <typename Network> concept ISMCoolingNetwork = requires { Network::ism_cooling; } && Network::ism_cooling;
+template <typename Network> concept ISMCoolingNetwork = requires { Network::ism_cooling; }
+&&Network::ism_cooling;
 } // namespace quokka::networks
 
 /// Default values for all Microphysics_Traits fields. A problem derives its Microphysics_Traits from this struct and
