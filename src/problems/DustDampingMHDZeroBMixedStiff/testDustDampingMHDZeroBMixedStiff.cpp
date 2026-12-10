@@ -27,7 +27,6 @@ constexpr double P_INITIAL = 1.0;
 constexpr double OMEGA_DRAG = 1.0;
 constexpr double STOP_TIME = 2.0;
 constexpr double gas_gamma = 1.4;
-constexpr int numDustVars = Physics_NumVars::numDustVarsPerGroup;
 
 constexpr double gas_velocity_initial = 1.0;
 constexpr double dust1_velocity_initial = 2.0;
@@ -180,6 +179,8 @@ template <> struct Physics_Traits<DustDampingMHDZeroBMixedStiff> : DefaultPhysic
 	static constexpr double c_light = 1.0;
 	static constexpr double radiation_constant = 1.0;
 };
+
+constexpr int numDustVars = Physics_Indices<DustDampingMHDZeroBMixedStiff>::numDustVarsPerGroup;
 
 template <>
 AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingMHDZeroBMixedStiff>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/)

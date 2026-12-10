@@ -65,22 +65,35 @@ namespace filesystem = experimental::filesystem;
 #include "AMReX_SPACE.H"
 
 #include "SimulationData.hpp"
-#include "chemistry/Chemistry.hpp"
 #include "conduction/AnisoConduction.hpp"
 #include "conduction/IsoConduction.hpp"
 #include "cooling/ResampledCooling.hpp"
+#include "dust/DustGsdSources.hpp"
 #include "dust/DustSources.hpp"
 #include "dust/dust_system.hpp"
-#include "eos.H"
 #include "hydro/hydro_system.hpp"
 #include "hydro/mhd_system.hpp"
 #include "hyperbolic_system.hpp"
+#include "microphysics/microphysics_traits.hpp"
 #include "physics_info.hpp"
 #include "physics_numVars.hpp"
-#include "radiation/photochemistry.hpp"
 #include "radiation/radiation_system.hpp"
 #include "simulation.hpp"
 #include "turbulence/TurbulentDriving.hpp"
+
+namespace quokka::chemistry
+{
+template <typename problem_t>
+auto computeChemistry(amrex::MultiFab &mf, amrex::Real dt, amrex::Real max_density_allowed, amrex::Real min_density_allowed) -> bool;
+} // namespace quokka::chemistry
+
+namespace quokka::photochemistry
+{
+template <typename problem_t>
+auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, amrex::Real dt,
+			   amrex::Real max_density_allowed, amrex::Real min_density_allowed, amrex::MultiFab &dustHeatingSource,
+			   amrex::MultiFab &radEnergySource) -> bool;
+} // namespace quokka::photochemistry
 
 // Simulation class should be initialized only once per program (i.e., is a singleton)
 template <typename problem_t> class QuokkaSimulation : public AMRSimulation<problem_t>
@@ -163,8 +176,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	int enableCooling_ = 1; // only takes effect when quokka::EOS<problem_t>::is_tabulated; lets tests disable the cooling integrator while still
 				// using the tabulated EOS to compute temperature
-	int enableChemistry_ = 0;
-	int enablePhotoChemistry_ = 0;
+	amrex::Real massScalarFloor_ =
+	    1.0e-30; // network.small_x: a negative mass scalar is reset to this fraction of the density; a problem with a network uses its default
 	int enableTurbulence_ = 0;
 	int removeMeanFlow_ = 0;
 	amrex::Real turbulenceStopTime_ = std::numeric_limits<amrex::Real>::max();
@@ -186,8 +199,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	static constexpr int nvars_ = HydroSystem<problem_t>::nvar_;
 	static constexpr int ncompHyperbolic_ = RadSystem<problem_t>::nvarHyperbolic_;
 	static constexpr int nstartHyperbolic_ = RadSystem<problem_t>::nstartHyperbolic_;
-	static constexpr int n_mhd_vars_per_dim_ = MHDSystem<problem_t>::nvar_per_dim_; // mhd
-	static constexpr int numDustVars_ = Physics_NumVars::numDustVarsPerGroup;	// number of dust variables for each dust group
+	static constexpr int n_mhd_vars_per_dim_ = MHDSystem<problem_t>::nvar_per_dim_;	     // mhd
+	static constexpr int numDustVars_ = Physics_Indices<problem_t>::numDustVarsPerGroup; // number of dust variables for each dust group
 
 	// IMEX PD-ARS Butcher tableau
 	// Explicit tableau (strictly lower triangular): Aex_ij, i > j
@@ -202,6 +215,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	// Guard: IMEX_Aim_22 must be > 0 for the Shu-Osher form to be valid
 	static_assert(IMEX_Aim_22 > 0.0, "IMEX_Aim_22 must be > 0 for the IMEX PD-ARS scheme");
 	static constexpr double IMEX_alpha = IMEX_Aim_32 / IMEX_Aim_22; // = 0.5
+
+	static_assert(PhotochemistrySanityChecks<problem_t>());
 
 	static constexpr bool is_particle_enabled = Particle_Traits<problem_t>::particle_switch != ParticleSwitch::None;
 
@@ -271,19 +286,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		defineDefaultPlotfileVariables();
 		// read in runtime parameters
 		readParmParse();
-		// set gamma
-		amrex::ParmParse eos("eos");
-		eos.add("eos_gamma", ::quokka::EOS_Traits<problem_t>::gamma);
-		// initialize Microphysics params
-		init_extern_parameters();
-#if defined(PHOTOCHEMISTRY) || defined(CHEMISTRY)
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!integrator_rp::subtract_internal_energy,
-						 "integrator.subtract_internal_energy must be 0: Quokka reads total energy from burn_t::e, not the delta");
-#endif
-		// initialize Microphysics EOS
-		amrex::Real small_temp = 1e-10;
-		amrex::Real small_dens = 1e-100;
-		eos_init(small_temp, small_dens);
 		if constexpr (Physics_Traits<problem_t>::resistivity_model != ResistivityModel::none) {
 			const bool resistivity_active =
 			    (Physics_Traits<problem_t>::resistivity_model == ResistivityModel::problem_defined) || (mhdResistivity_ != 0.0);
@@ -321,6 +323,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void defineComponentNames();
 	void defineDefaultPlotfileVariables();
 	void readParmParse();
+	void prepareGsdState() override;
+	void prepareRestartMetadata(YAML::Node &metadata) override;
+	DustGsdSources<problem_t> gsd_;
+	int gsdReconstructionOrder_ = 2;
+	typename DustSystem<problem_t>::GrainMassBounds gsdMassBounds_{};
 	void rereadRuntimeParameters(); // Re-read parameters to ensure runtime values override compile-time settings
 
 	void checkHydroStates(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> &mf_fc, char const *file, int line);
@@ -512,6 +519,9 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::defineComponentN
 			dustNames.push_back("x-DustMomentum-Group" + std::to_string(i));
 			dustNames.push_back("y-DustMomentum-Group" + std::to_string(i));
 			dustNames.push_back("z-DustMomentum-Group" + std::to_string(i));
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				dustNames.push_back("dustNumberDensity-Group" + std::to_string(i));
+			}
 		}
 		componentNames_cc_.insert(componentNames_cc_.end(), dustNames.begin(), dustNames.end());
 	}
@@ -658,6 +668,15 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 	}
 
+	// mass-scalar floor (network.small_x); a problem with a network takes the network's value, whose default it sets (1e-100 for
+	// primordial_chem), so the hydro floor matches the burner
+	if constexpr (Microphysics_Traits<problem_t>::chemistry || Microphysics_Traits<problem_t>::photochemistry) {
+		massScalarFloor_ = Microphysics_Traits<problem_t>::Network::Parameters().small_x;
+	} else {
+		amrex::ParmParse const npp("network");
+		npp.query("small_x", massScalarFloor_);
+	}
+
 	// set MHD runtime parameters
 	{
 		amrex::ParmParse const hpp("mhd");
@@ -686,15 +705,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 	}
 
-#ifdef PHOTOCHEMISTRY
-	// set photochemistry runtime parameters
-	{
+	// set photochemistry runtime parameters. A problem with photochemistry (Microphysics_Traits) always runs it.
+	if constexpr (Microphysics_Traits<problem_t>::photochemistry) {
 		amrex::ParmParse const hpp("photochemistry");
-		hpp.query("enabled", enablePhotoChemistry_);
 		hpp.query("max_density_allowed", max_density_allowed);
 		hpp.query("min_density_allowed", min_density_allowed); // don't do photochemistry in cells with densities below the minimum density specified
 	}
-#endif
 
 	// set cooling runtime parameters
 	bool cooling_table_include_pe = false;
@@ -707,17 +723,15 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		if (coolingTableType_.empty()) {
 			coolingTableType_ = "resampled";
 		}
-		if constexpr (quokka::EOS<problem_t>::is_tabulated) {
-#ifdef PHOTOCHEMISTRY
+		if constexpr (quokka::EOS<problem_t>::is_tabulated && Microphysics_Traits<problem_t>::photochemistry) {
 			// Resampled cooling and photoionization chemistry both model H thermochemistry
 			// (heating, recombination cooling, collisional ionization cooling). Enabling both
 			// simultaneously double-counts these terms. See docs/markdown/photoionization.md §4.1.
-			if ((enablePhotoChemistry_ == 1) && (enableCooling_ == 1)) {
-				amrex::Abort("photochemistry.enabled = 1 and cooling.enabled = 1 cannot be used together with the EOSTabulated EOS backend. "
+			if (enableCooling_ == 1) {
+				amrex::Abort("cooling.enabled = 1 cannot be used with photochemistry and the EOSTabulated EOS backend. "
 					     "Photoionization handles its own H thermochemistry; the resampled cooling table "
 					     "would double-count those terms. See docs/markdown/photoionization.md.");
 			}
-#endif
 		}
 		if (quokka::EOS<problem_t>::is_tabulated || (alwaysReadTables == 1)) {
 			hpp.query("hdf5_data_file", coolingTableFilename_);
@@ -889,15 +903,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		quokka::g_pe_heating_tables_ptr<> = &peHeatingTables_;
 	}
 
-#ifdef CHEMISTRY
-	// set chemistry runtime parameters
-	{
+	// set chemistry runtime parameters. A problem with chemistry (Microphysics_Traits) always runs it.
+	if constexpr (Microphysics_Traits<problem_t>::chemistry) {
 		amrex::ParmParse const hpp("chemistry");
-		hpp.query("enabled", enableChemistry_);
 		hpp.query("max_density_allowed", max_density_allowed); // chemistry is not accurate for densities > 3e-6
 		hpp.query("min_density_allowed", min_density_allowed); // don't do chemistry in cells with densities below the minimum density specified
 	}
-#endif
 
 	// set dust runtime parameters
 	{
@@ -927,6 +938,21 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 		dpp.query("print_iteration_counts", print_dust_counter_);
 		dpp.query("density_floor", dustDensityFloor_);
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(dustDensityFloor_ == 0, "GSD requires dust.density_floor = 0.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0, "GSD currently requires max_level = 0.");
+			amrex::ParmParse const gpp("dust.gsd");
+			gpp.query("reconstruction_order", gsdReconstructionOrder_);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gsdReconstructionOrder_ == 1 || gsdReconstructionOrder_ == 2,
+							 "dust.gsd.reconstruction_order must be 1 (donor cell) or 2 (PLM).");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(abortOnFofcFailure_ != 0, "GSD requires failed flux corrections to reject the step.");
+			auto &config = gsd_.config_;
+			gsd_.ReadEvolutionParameters();
+			std::array<std::string, DustGsdTraits<problem_t>::nMaterials> labels;
+			quokka::dust::readGsdMaterialParams(config, labels);
+			gsdMassBounds_ = quokka::dust::ComputeGsdMassBounds(config);
+			this->simulationMetadata_["dust_gsd"] = quokka::dust::BuildGsdMetadata(config, labels, componentNames_cc_);
+		}
 	}
 
 	// set radiation runtime parameters
@@ -1268,12 +1294,39 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 								   std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time,
 								   amrex::Real dt) -> bool
 {
+	auto const applyGsd = [&]() -> bool {
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			Real cellVolume = 1;
+			for (auto dx : geom[lev].CellSizeArray()) {
+				cellVolume *= dx;
+			}
+			return gsd_.AdvanceCollisions(state, dt, cellVolume);
+		}
+		return true;
+	};
+	if constexpr (Order == SourceOrder::forward) {
+		if (!applyGsd()) {
+			return false;
+		}
+	}
+	bool dust_success = true;
 	auto const applyDust = [&]() {
+		amrex::MultiFab properties;
+		amrex::MultiFab const *gsdProperties = nullptr;
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			properties.define(state.boxArray(), state.DistributionMap(), 2 * Physics_Traits<problem_t>::nDustGroups, 0);
+			dust_success = gsd_.PrepareDragProperties(state, properties);
+			if (!dust_success) {
+				return;
+			}
+			gsdProperties = &properties;
+		}
 		if constexpr (Physics_Traits<problem_t>::is_dust_enabled && Physics_Traits<problem_t>::is_mhd_enabled) {
 			DustSources<problem_t>::computeDustDragAndLorentz(state, state_fc, dt, dust_omega_drag_, dust_omega_gyro_res_, dustResolvedRkScheme_,
-									  dustCoefficientIteration_, print_dust_counter_);
+									  dustCoefficientIteration_, print_dust_counter_, gsdProperties);
 		} else if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
-			DustSources<problem_t>::computeDustDrag(state, state_fc, dt, dust_omega_drag_, dustCoefficientIteration_, print_dust_counter_);
+			DustSources<problem_t>::computeDustDrag(state, state_fc, dt, dust_omega_drag_, dustCoefficientIteration_, print_dust_counter_,
+								gsdProperties);
 		}
 	};
 
@@ -1294,12 +1347,9 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	// start by assuming chemistry burn is successful.
 	bool burn_success = true; // NOLINT
 	auto const applyChemistry = [&]() {
-#ifdef CHEMISTRY
-		if (enableChemistry_ == 1) {
-			// compute chemistry
+		if constexpr (Microphysics_Traits<problem_t>::chemistry) {
 			burn_success = quokka::chemistry::computeChemistry<problem_t>(state, dt, max_density_allowed, min_density_allowed);
 		}
-#endif
 	};
 
 	auto const applyTurbulence = [&]() {
@@ -1371,7 +1421,13 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 
 	callInOrder<Order>(applyDust, applyCooling, applyChemistry, applyTurbulence, applyConduction, applyUserSources);
 
-	return (burn_success && cool_success);
+	if (!(burn_success && cool_success && dust_success)) {
+		return false;
+	}
+	if constexpr (Order == SourceOrder::reverse) {
+		return applyGsd();
+	}
+	return true;
 }
 
 template <typename problem_t>
@@ -2162,6 +2218,28 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::updateInitialMag
 #endif
 }
 
+template <typename problem_t> void QuokkaSimulation<problem_t>::prepareRestartMetadata(YAML::Node &metadata)
+{
+	YAML::Node const currentGsd = static_cast<YAML::Node const &>(this->simulationMetadata_)["dust_gsd"];
+	quokka::dust::ValidateGsdRestartMetadata(static_cast<YAML::Node const &>(metadata)["dust_gsd"], currentGsd);
+	if (currentGsd.IsDefined()) {
+		metadata["dust_gsd"] = YAML::Clone(currentGsd);
+	}
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::prepareGsdState()
+{
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		gsd_.PrepareEvolutionMetadata(this->simulationMetadata_);
+		for (int lev = 0; lev <= finestLevel(); ++lev) {
+			amrex::iMultiFab flags(state_new_cc_[lev].boxArray(), state_new_cc_[lev].DistributionMap(), 1, 0);
+			flags.setVal(0);
+			DustSystem<problem_t>::FlagInvalidGsdCells(state_new_cc_[lev], flags, gsdMassBounds_);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(flags.sum(0) == 0, "Invalid GSD state after initialization or restart.");
+		}
+	}
+}
+
 template <typename problem_t> void QuokkaSimulation<problem_t>::postInitialization()
 {
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -2191,10 +2269,12 @@ void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc
 									  amrex::Real base_density_floor) -> amrex::Real {
 			return density_floor_parser(x, y, z, base_density_floor);
 		};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
+						      density_floor_func);
 	} else {
 		auto const density_floor_func = QuokkaDensityFloorFunctor<problem_t>{};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
+						      density_floor_func);
 	}
 
 	if (useDualEnergy_ == 1) {
@@ -2429,6 +2509,9 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			}
 
 			const amrex::Real current_substep_time = time + static_cast<amrex::Real>(substep_index) * dt_substep;
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				gsd_.pendingBudget_ = {};
+			}
 			const bool substep_success = advanceHydroAtLevel(state_old_cc_tmp, state_old_fc_tmp, fr_as_crse, fr_as_fine, emf_as_crse, emf_as_fine,
 									 lev, current_substep_time, dt_substep);
 			if (!substep_success) {
@@ -2439,6 +2522,9 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			completed_units += units_per_substep;
 			completed_units = std::min(completed_units, max_total_substeps);
 
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				gsd_.CommitPendingBudget(this->simulationMetadata_);
+			}
 			updateAcceptedHydroState();
 		}
 
@@ -2656,7 +2742,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 			// LOW LEVEL DEBUGGING: output rhs
 			if (lowLevelDebuggingOutput_ == 1) {
@@ -2709,7 +2795,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = static_cast<int>(redoFlag.sum(0));
@@ -2800,7 +2886,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 			// do first-order flux correction (FOFC)
 			amrex::Gpu::streamSynchronizeAll(); // just in case
@@ -2826,7 +2912,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = redoFlag.sum(0);
@@ -3189,30 +3275,33 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 						    amrex::MultiFab const &x2Flat, amrex::MultiFab const &x3Flat, const int ng_reconstruct, const int nvars,
 						    const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx)
 {
+	// GSD dust variables are reconstructed separately.
+	int const nVarsToReconstruct = Physics_Traits<problem_t>::is_dust_gsd_enabled ? Physics_Indices<problem_t>::dustFirstIndex : nvars;
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		QuokkaSimulation<problem_t>::template computeCCPerpBfieldComps<DIR>(cc_bfield_perp_comps_mf, consVar_fc);
 	}
 
 	if (reconstructionOrder_ == 5) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											   ng_reconstruct, 2);
 		}
 	} else if (reconstructionOrder_ == 3) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											ng_reconstruct, 2);
 		}
 	} else if (reconstructionOrder_ == 2) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars, plmLimiter_);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct,
+										plmLimiter_);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											ng_reconstruct, 2, plmLimiter_);
 		}
 	} else if (reconstructionOrder_ == 1) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											     ng_reconstruct, 2);
@@ -3222,7 +3311,12 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 	}
 
 	// cell-centered kernel
-	HydroSystem<problem_t>::template FlattenShocks<DIR>(primVar_mf, x1Flat, x2Flat, x3Flat, leftState, rightState, ng_reconstruct, nvars);
+	HydroSystem<problem_t>::template FlattenShocks<DIR>(primVar_mf, x1Flat, x2Flat, x3Flat, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
+
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		DustSystem<problem_t>::template ReconstructGsdInterfaces<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, gsdReconstructionOrder_,
+									      gsdMassBounds_);
+	}
 
 	// interface-centered kernel
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -3374,15 +3468,11 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 	// PD-ARS stages cover all groups.
 	constexpr int nGroups = Physics_Traits<problem_t>::nGroups;
 	constexpr int nGroupsThermal = RadSystem<problem_t>::nGroupsThermal_;
-#ifdef PHOTOCHEMISTRY
-	const bool chemBandsFirst = (nGroupsThermal < nGroups) && (enablePhotoChemistry_ == 1);
-#else
-	const bool chemBandsFirst = false;
-#endif
+	const bool chemBandsFirst = Microphysics_Traits<problem_t>::photochemistry && (nGroupsThermal < nGroups);
 	const int imexGroupEnd = chemBandsFirst ? nGroupsThermal : nGroups;
 
 	amrex::MultiFab dustHeatingSource;
-	if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+	if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 		dustHeatingSource.define(grids[lev], dmap[lev], 1, 0);
 		dustHeatingSource.setVal(0.0);
 	}
@@ -3442,15 +3532,14 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 			RadSystem<problem_t>::MergeUserRadSource(radEnergySource_arr, radFluxSource_arr, userEnergySource_arr, userReducedFlux_arr, indexRange);
 		}
 
-#ifdef PHOTOCHEMISTRY
-		if (enablePhotoChemistry_ == 1) {
+		if constexpr (Microphysics_Traits<problem_t>::photochemistry) {
 			if (chemBandsFirst) {
 				// === Step 1: RK2-SSP on chemical bands (transport + emission) ===
 
-				// The thermal groups are not touched here. Chemical bands do not couple to the thermal gas-radiation energy exchange, so their
-				// only implicit term is the emission, which does not depend on the state and is simply added with the implicit weights Aim_22
-				// and Aim_33. The freshly emitted photons are thereby transported for part of the substep, as in the thermal groups, rather
-				// than waiting for the next substep.
+				// The thermal groups are not touched here. Chemical bands do not couple to the thermal gas-radiation energy exchange,
+				// so their only implicit term is the emission, which does not depend on the state and is simply added with the implicit
+				// weights Aim_22 and Aim_33. The freshly emitted photons are thereby transported for part of the substep, as in the
+				// thermal groups, rather than waiting for the next substep.
 
 				// stage 2: explicit forward Euler, then emission, on state_tmp1
 				amrex::MultiFab::Copy(state_tmp1_cc, state_new_cc_[lev], 0, 0, state_new_cc_[lev].nComp(), 0);
@@ -3479,7 +3568,6 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 			quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
 										 min_density_allowed, dustHeatingSource, radEnergySource);
 		}
-#endif
 
 		// === Step 3: IMEX PD-ARS on groups [0, imexGroupEnd) ===
 		// With chemBandsFirst these are the thermal groups only; skip entirely if there are none.
@@ -3519,7 +3607,7 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 					auto const &radEnergySource_arr = radEnergySource.array(iter);
 					auto const &radFluxSource_arr = radFluxSource.array(iter);
 					amrex::Array4<const amrex::Real> dustHeatingSource_arr{};
-					if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+					if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 						dustHeatingSource_arr = dustHeatingSource.const_array(iter);
 					}
 
@@ -3617,7 +3705,7 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 				auto const &radEnergySource_arr = radEnergySource.array(iter);
 				auto const &radFluxSource_arr = radFluxSource.array(iter);
 				amrex::Array4<const amrex::Real> dustHeatingSource_arr{};
-				if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+				if constexpr (RadSystem<problem_t>::chem_band_dust_heating_) {
 					dustHeatingSource_arr = dustHeatingSource.const_array(iter);
 				}
 
