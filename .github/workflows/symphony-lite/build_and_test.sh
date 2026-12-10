@@ -75,8 +75,11 @@ if [ "$STAGE" != test ]; then
                 continue
             fi
             TARGETS+=("$p")
-            sed -nE 's/^add_test\(([A-Za-z0-9_.-]+) .*/\1/p' "$BUILD/src/problems/$p/CTestTestfile.cmake" \
-                2>/dev/null >> "$QUICK_TESTS" || true
+            if [ -d "$BUILD/src/problems/$p" ]; then
+                (cd "$BUILD/src/problems/$p" && ctest --show-only=json-v1) \
+                    | python3 -c 'import json, sys; sys.stdout.writelines(t["name"] + "\n" for t in json.load(sys.stdin)["tests"])' \
+                    >> "$QUICK_TESTS"
+            fi
         done
         if [ ${#TARGETS[@]} -eq 0 ]; then
             echo "== none of the changed problems builds in 3D; nothing to do"
@@ -101,6 +104,7 @@ if [ "$STAGE" != build ]; then
     else
         TESTS=()
         while read -r t; do
+            [ -n "$t" ] || continue
             [[ " ${SKIP[*]} " == *" $t "* ]] && { echo "== $t: skipped"; continue; }
             TESTS+=("$t")
         done < <(sort -u "$QUICK_TESTS" 2>/dev/null)

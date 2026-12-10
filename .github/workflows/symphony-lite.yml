@@ -43,6 +43,7 @@ jobs:
     uses: ./.github/workflows/check_changes.yml
     with:
       workflow_file: '.github/workflows/symphony-lite.yml'
+      additional_workflow_paths: '[".github/workflows/symphony-lite/**"]'
 
   plan:
     name: plan
