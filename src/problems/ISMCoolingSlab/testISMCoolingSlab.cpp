@@ -22,6 +22,7 @@
 #include "AMReX.H"
 #include "AMReX_Array.H"
 #include "AMReX_GpuQualifiers.H"
+#include "AMReX_ParallelDescriptor.H"
 #include "AMReX_ParmParse.H"
 #include "AMReX_REAL.H"
 #include "QuokkaSimulation.hpp"
@@ -309,6 +310,10 @@ auto RunSlab() -> SlabRun
 
 auto problem_main() -> int
 {
+	// the checks read fextract, which gathers all cells on the IO rank only, so the other ranks would see a partial set
+	if (amrex::ParallelDescriptor::NProcs() > 1) {
+		amrex::Abort("ISMCoolingSlab must run on a single MPI rank");
+	}
 	const SlabRun run = RunSlab();
 
 	// the internal energy the gas must have without the absorption: the initial one (cold slab), or that of a run without photons (hot slab)
