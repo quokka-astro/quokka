@@ -149,4 +149,6 @@ endif()
 
 set (QuokkaObjSources "${QuokkaSourcesNoEOS}")
 
+add_subdirectory(io/frame_tests)
+
 add_subdirectory(problems)
