@@ -1012,6 +1012,21 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 
 	// Default poisson_supercycle_interval = 1
 	pp.query("poisson_supercycle_interval", poissonSupercycleInterval_);
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(poissonSupercycleInterval_ >= 1, "poisson_supercycle_interval must be >= 1");
+#if AMREX_SPACEDIM == 3
+	// Sink and Star particles accrete gas, and Star particles also form from it. Between solves, the reused potential
+	// still contains the gas they have since taken in, while the particle mass now includes it too, so the particle is
+	// pulled toward its own former mass. This cannot be avoided without a new solve, so supercycling is disabled.
+	if constexpr ((Particle_Traits<problem_t>::particle_switch & ParticleSwitch::Sink) ||
+		      (Particle_Traits<problem_t>::particle_switch & ParticleSwitch::Star)) {
+		if (poissonSupercycleInterval_ > 1) {
+			amrex::Print() << std::format("[WARNING] poisson_supercycle_interval = {} is ignored with Sink or Star particles (they "
+						      "accrete gas, which a reused potential still contains). Solving every step.\n",
+						      poissonSupercycleInterval_);
+			poissonSupercycleInterval_ = 1;
+		}
+	}
+#endif
 
 	// Default Poisson solver tolerances
 	pp.query("poisson_reltol", reltolPoisson_);
@@ -1254,6 +1269,15 @@ template <typename problem_t> void AMRSimulation<problem_t>::setInitialCondition
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(useLuminosityTable_ && luminosityTableFilename_.empty()),
 							 "When use_luminosity_table is set to true, rad_table must be specified");
 		}
+	}
+
+	// When Poisson solves are skipped, the reused potential includes the mass the particles deposited at their
+	// positions at the last solve, so each particle is pulled toward where it was. On a static mesh this is accepted
+	// (e.g., TallBoxSf); with a regridding AMR mesh it is not allowed.
+	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
+		const bool regrids = (regrid_int > 0) && (max_level > 0);
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!(poissonSupercycleInterval_ > 1 && regrids && particleRegister_.HasMassiveParticles()),
+						 "poisson_supercycle_interval > 1 is not allowed with massive particles on a regridding AMR mesh");
 	}
 
 	calculateGpotAllLevels();
@@ -2080,11 +2104,19 @@ template <typename problem_t> void AMRSimulation<problem_t>::ellipticSolveAllLev
 {
 #if AMREX_SPACEDIM == 3
 	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
-		if (poissonSupercycleInterval_ > 1) {
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(regrid_int <= 0, "Poisson supercycling is only allowed for static meshes!");
-		}
-		if (istep[0] % poissonSupercycleInterval_ == 0) {
-			// do Poisson solve every poissonSupercycleInterval_ coarse steps
+		// With synchronized time steps, regridIfNeeded(0) regrids at the start of the next step if istep[0] is a
+		// multiple of regrid_int, and then solves for the potential on the new grids. A solve here would be
+		// replaced by that one before the gas has moved.
+		const bool regridAtStartOfNextStep = (do_subcycle == 0) && (regrid_int > 0) && (max_level > 0) && (istep[0] % regrid_int == 0);
+		const bool skipSolveBeforeRegrid = (poissonSupercycleInterval_ > 1) && regridAtStartOfNextStep;
+
+		if ((istep[0] % poissonSupercycleInterval_ == 0) && !skipSolveBeforeRegrid) {
+			// Do the Poisson solve every poissonSupercycleInterval_ coarse steps. In between, the potential of the last
+			// solve is reused. This is also valid with AMR: regridIfNeeded() solves again after every regrid, so the
+			// potential is always defined on the current grids. When supercycling, a solve that falls on a step
+			// followed by a regrid is skipped (see above), so the potential of the gravity kicks of this step is then
+			// poissonSupercycleInterval_ steps old instead of at most poissonSupercycleInterval_ - 1. Without
+			// supercycling, the solve is kept so that the potential of these kicks is always current.
 			calculateGpotAllLevels();
 		}
 		// this must be done every step
