@@ -22,6 +22,7 @@ temperature_floor = 0               # avoid interfaces with internal energy
 # *****************************************************************
 cosmology.a_init          = 1e-3   # CMB time
 cosmology.a_final         = 10     # in the future
+cosmology.a_max           = 10     # table coverage: must be >= a_final
 
 
 # *****************************************************************

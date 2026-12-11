@@ -138,7 +138,7 @@ auto problem_main() -> int
 	sim.readParameters();
 
 	// Assert EdS cosmology
-	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sim.cosmology_params_.Omega_m == 1.0 && sim.cosmology_params_.Omega_L == 0.0 && sim.cosmology_params_.Omega_r == 0.0,
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sim.cosmologyParams_.Omega_m == 1.0 && sim.cosmologyParams_.Omega_L == 0.0 && sim.cosmologyParams_.Omega_r == 0.0,
 					 "CosmologicalExpansion assumes an Einstein-de Sitter universe (t(a) = 2/(3 H0) a^1.5).");
 
 	// Simulation stop time based on target scale factors
@@ -146,7 +146,7 @@ auto problem_main() -> int
 	amrex::ParmParse const pp_cosmo("cosmology");
 	pp_cosmo.query("a_final", a_final);
 	const amrex::Real a_init = sim.a_now_;
-	const amrex::Real H0 = sim.cosmology_params_.H0;
+	const amrex::Real H0 = sim.cosmologyParams_.H0;
 
 	// EdS analytical
 	const amrex::Real t_init = (2.0 / 3.0) * (1.0 / H0) * std::pow(a_init, 1.5);
