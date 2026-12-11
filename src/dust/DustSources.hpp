@@ -176,23 +176,51 @@ template <typename problem_t> class DustSources
 	    -> DustStageAffineOperators;
 	AMREX_GPU_HOST_DEVICE static auto SolveGasStageRates(amrex::GpuArray<DustStageAffineOperators, nDustGroups_> const &ops,
 							     amrex::GpuArray<Vec3, nDustGroups_> const &q_n, Vec3 const &b_hat) -> GasStageRates;
-	AMREX_GPU_HOST_DEVICE static auto SelectGirkCoefficients(bool resolved_branch, quokka::dust::ResolvedRkScheme resolved_rk_scheme) -> GirkCoefficients;
-	AMREX_GPU_HOST_DEVICE static auto ComputeMaximumDustSourceTimescale(amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d,
-									    amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1,
-									    amrex::GpuArray<amrex::Real, nDustGroups_> const &omega_L1,
-									    amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2,
-									    amrex::GpuArray<amrex::Real, nDustGroups_> const &omega_L2) -> amrex::Real;
-	// Update conserved variables. GSD calls require radius/density properties prepared from the current spectrum.
-	static void computeDustDrag(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
-				    amrex::Real dust_omega_drag_, quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_,
-				    amrex::MultiFab const *gsd_properties = nullptr);
-	static void computeDustDragAndLorentz(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
-					      amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_,
-					      quokka::dust::ResolvedRkScheme resolved_rk_scheme_, quokka::dust::CoefficientIterationConfig iteration_config,
-					      bool print_dust_counter_, amrex::MultiFab const *gsd_properties = nullptr);
+	struct EnergyDecomposition {
+		amrex::Real dragHeating;
+		amrex::Real dragResidual;
+		amrex::Real OmegaResidual;
+	};
+	// Drag heating rates and stage-rate inner products in the kinetic-energy metric.
+	// Symmetric Gram matrices are stored in the order (11, 12, 22).
+	// Used for RK stage and final energy reconstruction.
+	struct EnergyProducts {
+		amrex::GpuArray<amrex::Real, 2> dragHeatingRates{};
+		amrex::GpuArray<amrex::Real, 3> fullGram{};
+		amrex::GpuArray<amrex::Real, 3> dragGram{};
+		AMREX_GPU_HOST_DEVICE auto evaluate(GirkCoefficients const &c, amrex::Real weight1, amrex::Real weight2,
+						    amrex::Real h) const -> EnergyDecomposition
+		{
+			amrex::Real const m11 = 2.0 * weight1 * c.gamma1 - weight1 * weight1;
+			amrex::Real const m12 = weight1 * c.beta1 + weight2 * c.beta2 - weight1 * weight2;
+			amrex::Real const m22 = 2.0 * weight2 * c.gamma2 - weight2 * weight2;
+			amrex::Real const residual = 0.5 * h * h * (m11 * fullGram[0] + 2.0 * m12 * fullGram[1] + m22 * fullGram[2]);
+			amrex::Real const drag_residual = 0.5 * h * h * (m11 * dragGram[0] + 2.0 * m12 * dragGram[1] + m22 * dragGram[2]);
+			return {h * (weight1 * dragHeatingRates[0] + weight2 * dragHeatingRates[1]), drag_residual, residual - drag_residual};
+		}
+	};
+	AMREX_GPU_HOST_DEVICE static auto ComputeEnergyProducts(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d, Vec3 const &pg1,
+								Vec3 const &pg2, amrex::GpuArray<Vec3, nDustGroups_> const &pd1,
+								amrex::GpuArray<Vec3, nDustGroups_> const &pd2,
+								amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1,
+								amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2, Vec3 const &kg1, Vec3 const &kg2,
+								amrex::GpuArray<Vec3, nDustGroups_> const &kd1,
+								amrex::GpuArray<Vec3, nDustGroups_> const &kd2) -> EnergyProducts;
+	struct SourceTimescales {
+		amrex::Real fast;
+		amrex::Real slow;
+	};
+	AMREX_GPU_HOST_DEVICE static auto SelectGirkCoefficients(quokka::dust::GirkScheme scheme, amrex::Real mixed_q = 0.5) -> GirkCoefficients;
+	AMREX_GPU_HOST_DEVICE static auto SelectGirkScheme(amrex::Real dt_lev, SourceTimescales const &timescales) -> quokka::dust::GirkScheme;
+	AMREX_GPU_HOST_DEVICE static auto ComputeSourceTimescales(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d,
+								  amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1,
+								  amrex::GpuArray<amrex::Real, nDustGroups_> const &omega1,
+								  amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2,
+								  amrex::GpuArray<amrex::Real, nDustGroups_> const &omega2) -> SourceTimescales;
+	// Update conserved variables. GSD properties are prepared from the current spectrum.
 	static void computeDustSource(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
-				      amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_, quokka::dust::ResolvedRkScheme resolved_rk_scheme_,
-				      quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_, bool include_lorentz_force,
+				      quokka::dust::GirkScheme requested_scheme, quokka::dust::CoefficientIterationConfig iteration_config,
+				      bool print_dust_counter_, bool include_lorentz_force, quokka::dust::EnergyWeights energy_weights,
 				      amrex::MultiFab const *gsd_properties = nullptr);
 };
 
@@ -214,10 +242,8 @@ AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::BuildDustCoefficientState(amr
     -> DustCoefficientState
 {
 	DustCoefficientState state{rho_g, rho_d, {}, sound_speed, drag_radius, grain_density};
-	Vec3 v_g = Vec3::Zero();
-	if (rho_g > 0.0) {
-		v_g = (1.0 / rho_g) * p_g;
-	}
+	AMREX_ASSERT(rho_g > 0.0);
+	Vec3 const v_g = (1.0 / rho_g) * p_g;
 	for (int g = 0; g < nDustGroups_; ++g) {
 		Vec3 v_d = Vec3::Zero();
 		if (rho_d[g] > 0.0) {
@@ -240,8 +266,10 @@ AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::ComputeReciprocalStoppingTime
 {
 	amrex::GpuArray<amrex::Real, nDustGroups_> alpha{};
 
+	AMREX_ASSERT(rho_g > 0.0);
+
 	for (int g = 0; g < nDustGroups_; ++g) {
-		if (rho_g <= 0.0 || rho_d[g] <= 0.0 || cs <= 0.0) {
+		if (rho_d[g] <= 0.0 || cs <= 0.0) {
 			alpha[g] = 0.0;
 			continue;
 		}
@@ -373,69 +401,117 @@ AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::SolveGasStageRates(amrex::Gpu
 }
 
 template <typename problem_t>
-AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::SelectGirkCoefficients(bool resolved_branch, quokka::dust::ResolvedRkScheme resolved_rk_scheme)
-    -> GirkCoefficients
+AMREX_GPU_HOST_DEVICE auto
+DustSources<problem_t>::ComputeEnergyProducts(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d, Vec3 const &pg1, Vec3 const &pg2,
+					      amrex::GpuArray<Vec3, nDustGroups_> const &pd1, amrex::GpuArray<Vec3, nDustGroups_> const &pd2,
+					      amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1,
+					      amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2, Vec3 const &kg1, Vec3 const &kg2,
+					      amrex::GpuArray<Vec3, nDustGroups_> const &kd1, amrex::GpuArray<Vec3, nDustGroups_> const &kd2) -> EnergyProducts
 {
-	if (!resolved_branch) {
-		return {.gamma1 = 1.0, .gamma2 = 1.0, .beta1 = 1.0, .beta2 = -1.0, .b = 0.0};
+	AMREX_ASSERT(rho_g > 0.0);
+	EnergyProducts result;
+	Vec3 kg1_drag = Vec3::Zero();
+	Vec3 kg2_drag = Vec3::Zero();
+	for (int g = 0; g < nDustGroups_; ++g) {
+		if (rho_d[g] > 0.0) {
+			Vec3 const q1 = pd1[g] - (rho_d[g] / rho_g) * pg1;
+			Vec3 const q2 = pd2[g] - (rho_d[g] / rho_g) * pg2;
+			Vec3 const kd1_drag = -alpha1[g] * q1;
+			Vec3 const kd2_drag = -alpha2[g] * q2;
+			kg1_drag -= kd1_drag;
+			kg2_drag -= kd2_drag;
+			result.dragHeatingRates[0] += alpha1[g] * q1.dot(q1) / rho_d[g];
+			result.dragHeatingRates[1] += alpha2[g] * q2.dot(q2) / rho_d[g];
+			result.fullGram[0] += kd1[g].dot(kd1[g]) / rho_d[g];
+			result.fullGram[1] += kd1[g].dot(kd2[g]) / rho_d[g];
+			result.fullGram[2] += kd2[g].dot(kd2[g]) / rho_d[g];
+			result.dragGram[0] += kd1_drag.dot(kd1_drag) / rho_d[g];
+			result.dragGram[1] += kd1_drag.dot(kd2_drag) / rho_d[g];
+			result.dragGram[2] += kd2_drag.dot(kd2_drag) / rho_d[g];
+		}
 	}
-	switch (resolved_rk_scheme) {
-		case quokka::dust::ResolvedRkScheme::TP2025:
+	result.fullGram[0] += kg1.dot(kg1) / rho_g;
+	result.fullGram[1] += kg1.dot(kg2) / rho_g;
+	result.fullGram[2] += kg2.dot(kg2) / rho_g;
+	result.dragGram[0] += kg1_drag.dot(kg1_drag) / rho_g;
+	result.dragGram[1] += kg1_drag.dot(kg2_drag) / rho_g;
+	result.dragGram[2] += kg2_drag.dot(kg2_drag) / rho_g;
+	return result;
+}
+
+template <typename problem_t>
+AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::SelectGirkCoefficients(quokka::dust::GirkScheme scheme, amrex::Real mixed_q) -> GirkCoefficients
+{
+	using quokka::dust::GirkScheme;
+	switch (scheme) {
+		case GirkScheme::TP25Resolved:
 			return {.gamma1 = 1.0, .gamma2 = 0.0, .beta1 = -0.5, .beta2 = 2.0 / 3.0, .b = 1.0};
-		case quokka::dust::ResolvedRkScheme::GL4:
-			return {.gamma1 = 0.25, .gamma2 = 0.25, .beta1 = 0.25 - std::numbers::sqrt3 / 6.0, .beta2 = 0.25 + std::numbers::sqrt3 / 6.0, .b = 0.5};
-		case quokka::dust::ResolvedRkScheme::Midpoint:
+		case GirkScheme::Midpoint:
 			return {.gamma1 = 0.25, .gamma2 = 0.25, .beta1 = 0.25, .beta2 = 0.25, .b = 0.5};
+		case GirkScheme::GL4:
+			return {.gamma1 = 0.25, .gamma2 = 0.25, .beta1 = 0.25 - std::numbers::sqrt3 / 6.0, .beta2 = 0.25 + std::numbers::sqrt3 / 6.0, .b = 0.5};
+		case GirkScheme::T2A1:
+			return {.gamma1 = mixed_q + 0.5, .gamma2 = 1.0 - mixed_q, .beta1 = 0.5 - mixed_q - 0.5 / mixed_q, .beta2 = mixed_q, .b = mixed_q};
+		case GirkScheme::T1A2:
+			return {.gamma1 = 0.0, .gamma2 = 2.0, .beta1 = 2.0, .beta2 = -1.0, .b = -1.0};
+		case GirkScheme::Automatic:
+			break;
 	}
+	amrex::Abort("Select a GIRK branch before evaluating its coefficients.");
 	return {};
 }
 
 template <typename problem_t>
-AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::ComputeMaximumDustSourceTimescale(amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d,
-										     amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1,
-										     amrex::GpuArray<amrex::Real, nDustGroups_> const &omega_L1,
-										     amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2,
-										     amrex::GpuArray<amrex::Real, nDustGroups_> const &omega_L2) -> amrex::Real
+AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::SelectGirkScheme(amrex::Real dt_lev, SourceTimescales const &timescales) -> quokka::dust::GirkScheme
 {
-	amrex::Real maximum_timescale = 0.0;
+	using quokka::dust::GirkScheme;
+	if (dt_lev < timescales.fast) {
+		return GirkScheme::GL4;
+	}
+	if (dt_lev < timescales.slow) {
+		return GirkScheme::T2A1;
+	}
+	return GirkScheme::T1A2;
+}
+
+template <typename problem_t>
+AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::ComputeSourceTimescales(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d,
+									   amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1,
+									   amrex::GpuArray<amrex::Real, nDustGroups_> const &omega1,
+									   amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2,
+									   amrex::GpuArray<amrex::Real, nDustGroups_> const &omega2) -> SourceTimescales
+{
+	AMREX_ASSERT(rho_g > 0.0);
+	amrex::Real maximum_rate1 = 0.0;
+	amrex::Real maximum_rate2 = 0.0;
+	amrex::Real weighted_rate1 = 0.0;
+	amrex::Real weighted_rate2 = 0.0;
+	amrex::Real minimum_rate = std::numeric_limits<amrex::Real>::infinity();
 	for (int g = 0; g < nDustGroups_; ++g) {
 		if (rho_d[g] <= 0.0) {
 			continue;
 		}
-		amrex::Real const rate_magnitude1 = std::sqrt(alpha1[g] * alpha1[g] + omega_L1[g] * omega_L1[g]);
-		amrex::Real const rate_magnitude2 = std::sqrt(alpha2[g] * alpha2[g] + omega_L2[g] * omega_L2[g]);
-		amrex::Real const timescale1 = (rate_magnitude1 > 0.0) ? 1.0 / rate_magnitude1 : std::numeric_limits<amrex::Real>::max();
-		amrex::Real const timescale2 = (rate_magnitude2 > 0.0) ? 1.0 / rate_magnitude2 : std::numeric_limits<amrex::Real>::max();
-		maximum_timescale = amrex::max(maximum_timescale, amrex::max(timescale1, timescale2));
+		amrex::Real const r1 = std::hypot(alpha1[g], omega1[g]);
+		amrex::Real const r2 = std::hypot(alpha2[g], omega2[g]);
+		if (r1 == 0.0 && r2 == 0.0) {
+			continue;
+		}
+		maximum_rate1 = amrex::max(maximum_rate1, r1);
+		maximum_rate2 = amrex::max(maximum_rate2, r2);
+		weighted_rate1 += (rho_d[g] / rho_g) * r1;
+		weighted_rate2 += (rho_d[g] / rho_g) * r2;
+		minimum_rate = amrex::min(minimum_rate, amrex::min(r1, r2));
 	}
-	return maximum_timescale;
-}
-
-template <typename problem_t>
-void DustSources<problem_t>::computeDustDrag(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
-					     amrex::Real dust_omega_drag_, quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_,
-					     amrex::MultiFab const *gsd_properties)
-{
-	computeDustSource(consVar_cc_mf, consVar_fc_mf, dt, dust_omega_drag_, 0.0, quokka::dust::ResolvedRkScheme::TP2025, iteration_config,
-			  print_dust_counter_, false, gsd_properties);
-}
-
-template <typename problem_t>
-void DustSources<problem_t>::computeDustDragAndLorentz(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf,
-						       amrex::Real dt, amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_,
-						       quokka::dust::ResolvedRkScheme resolved_rk_scheme_,
-						       quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_,
-						       amrex::MultiFab const *gsd_properties)
-{
-	computeDustSource(consVar_cc_mf, consVar_fc_mf, dt, dust_omega_drag_, dust_omega_gyro_res_, resolved_rk_scheme_, iteration_config, print_dust_counter_,
-			  true, gsd_properties);
+	amrex::Real const upper_rate = amrex::max(maximum_rate1 + weighted_rate1, maximum_rate2 + weighted_rate2);
+	amrex::Real const infinity = std::numeric_limits<amrex::Real>::infinity();
+	return {.fast = upper_rate > 0.0 ? 1.0 / upper_rate : infinity, .slow = minimum_rate > 0.0 && upper_rate > 0.0 ? 1.0 / minimum_rate : infinity};
 }
 
 template <typename problem_t>
 void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
-					       amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_,
-					       quokka::dust::ResolvedRkScheme resolved_rk_scheme_, quokka::dust::CoefficientIterationConfig iteration_config,
-					       bool print_dust_counter_, bool include_lorentz_force, amrex::MultiFab const *gsd_properties)
+					       quokka::dust::GirkScheme requested_scheme, quokka::dust::CoefficientIterationConfig iteration_config,
+					       bool print_dust_counter_, bool include_lorentz_force, quokka::dust::EnergyWeights energy_weights,
+					       amrex::MultiFab const *gsd_properties)
 {
 	amrex::Gpu::Buffer<int> iteration_counter({0, 0, 0, 0}); // [sum of iterations, number of cells, max iterations in any cell, unconverged cells]
 	int *p_iteration_counter = iteration_counter.data();
@@ -454,8 +530,6 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 #endif
 
 	int const numDustVars = Physics_Indices<problem_t>::numDustVarsPerGroup;
-	amrex::Real const omega_drag = dust_omega_drag_;
-	amrex::Real const omega_gyro_res = dust_omega_gyro_res_;
 	bool const iteration_enabled = iteration_config.enabled;
 	amrex::Real const alpha_relative_tolerance = iteration_config.alphaRelativeTolerance;
 	amrex::Real const charge_absolute_tolerance = iteration_config.chargeAbsoluteTolerance;
@@ -483,6 +557,7 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 		}
 
 		amrex::Real const rho_g = consVar_cc[bx](i, j, k, density_index);
+		AMREX_ALWAYS_ASSERT(rho_g > 0.0);
 		amrex::Real const E_tot = consVar_cc[bx](i, j, k, energy_index);
 		amrex::Real const E_int = consVar_cc[bx](i, j, k, internalEnergy_index);
 
@@ -490,7 +565,7 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 		amrex::GpuArray<amrex::Real, nDustGroups_> epsilon{};
 		for (int g = 0; g < nDustGroups_; ++g) {
 			rho_d[g] = consVar_cc[bx](i, j, k, dustDensity_index + g * numDustVars);
-			epsilon[g] = (rho_g > 0.0) ? rho_d[g] / rho_g : 0.0;
+			epsilon[g] = rho_d[g] / rho_g;
 		}
 
 		Vec3 p_g_old = Vec3::Zero();
@@ -562,9 +637,10 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 				omega_L2[g] = charge2[g] * B_mag;
 			}
 
-			amrex::Real const maximum_source_timescale = ComputeMaximumDustSourceTimescale(rho_d, alpha1, omega_L1, alpha2, omega_L2);
-			bool const resolved_branch = dt_lev < maximum_source_timescale;
-			GirkCoefficients const coefficients = SelectGirkCoefficients(resolved_branch, resolved_rk_scheme_);
+			auto const scheme = requested_scheme == quokka::dust::GirkScheme::Automatic
+						? SelectGirkScheme(dt_lev, ComputeSourceTimescales(rho_g, rho_d, alpha1, omega_L1, alpha2, omega_L2))
+						: requested_scheme;
+			GirkCoefficients const coefficients = SelectGirkCoefficients(scheme);
 
 			amrex::GpuArray<DustStageAffineOperators, nDustGroups_> ops{};
 			for (int g = 0; g < nDustGroups_; ++g) {
@@ -578,16 +654,9 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 
 			amrex::GpuArray<Vec3, nDustGroups_> k1_d{};
 			amrex::GpuArray<Vec3, nDustGroups_> k2_d{};
-			amrex::GpuArray<Vec3, nDustGroups_> q1{};
-			amrex::GpuArray<Vec3, nDustGroups_> q2{};
 			for (int g = 0; g < nDustGroups_; ++g) {
 				k1_d[g] = ops[g].P1.apply(q_n[g], b_hat) + ops[g].X1.apply(k1_g, b_hat) + ops[g].Y1.apply(k2_g, b_hat);
 				k2_d[g] = ops[g].P2.apply(q_n[g], b_hat) + ops[g].X2.apply(k1_g, b_hat) + ops[g].Y2.apply(k2_g, b_hat);
-
-				Vec3 const k_rel1 = k1_d[g] - epsilon[g] * k1_g;
-				Vec3 const k_rel2 = k2_d[g] - epsilon[g] * k2_g;
-				q1[g] = q_n[g] + dt * (coefficients.gamma1 * k_rel1 + coefficients.beta1 * k_rel2);
-				q2[g] = q_n[g] + dt * (coefficients.beta2 * k_rel1 + coefficients.gamma2 * k_rel2);
 			}
 
 			Vec3 const p_g_stage1_new = p_g_old + dt * (coefficients.gamma1 * k1_g + coefficients.beta1 * k2_g);
@@ -601,77 +670,55 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 				p_d_iter_new[g] = p_d_old[g] + dt * (coefficients.b * k1_d[g] + (1.0 - coefficients.b) * k2_d[g]);
 			}
 
-			amrex::Real stage_heat_rate1 = 0.0;
-			amrex::Real stage_heat_rate2 = 0.0;
-			for (int g = 0; g < nDustGroups_; ++g) {
-				if (rho_d[g] > 0.0) {
-					stage_heat_rate1 += alpha1[g] * q1[g].dot(q1[g]) / rho_d[g];
-					stage_heat_rate2 += alpha2[g] * q2[g].dot(q2[g]) / rho_d[g];
+			// During C, densities and magnetic energy are fixed.
+			// Reconstruct stage and final energies, except for the T2A1 stage-1 internal energy interpolation.
+			EnergyProducts energy_products;
+			if constexpr (!HydroSystem<problem_t>::is_eos_isothermal()) {
+				if (energy_weights.drag != 1.0 || energy_weights.Omega != 1.0) {
+					energy_products = ComputeEnergyProducts(rho_g, rho_d, p_g_stage1_new, p_g_stage2_new, p_d_stage1_new, p_d_stage2_new,
+										alpha1, alpha2, k1_g, k2_g, k1_d, k2_d);
 				}
 			}
-			amrex::Real gas_energy_rate1 = omega_drag * stage_heat_rate1;
-			amrex::Real gas_energy_rate2 = omega_drag * stage_heat_rate2;
-			if (rho_g > 0.0) {
-				gas_energy_rate1 += p_g_stage1_new.dot(k1_g) / rho_g;
-				gas_energy_rate2 += p_g_stage2_new.dot(k2_g) / rho_g;
-			}
-			amrex::Real const E_g_stage1_new = E_tot + dt * (coefficients.gamma1 * gas_energy_rate1 + coefficients.beta1 * gas_energy_rate2);
-			amrex::Real const E_g_stage2_new = E_tot + dt * (coefficients.beta2 * gas_energy_rate1 + coefficients.gamma2 * gas_energy_rate2);
-
-			amrex::Real delta_E_g_work = 0.0;
-			if (rho_g > 0.0) {
-				delta_E_g_work = (p_g_iter_new.dot(p_g_iter_new) - p_g_old.dot(p_g_old)) / (2.0 * rho_g);
-			}
-
-			amrex::Real delta_E_d_work_sum = 0.0;
-			for (int g = 0; g < nDustGroups_; ++g) {
-				if (rho_d[g] > 0.0) {
-					delta_E_d_work_sum += (p_d_iter_new[g].dot(p_d_iter_new[g]) - p_d_old[g].dot(p_d_old[g])) / (2.0 * rho_d[g]);
-				}
-			}
-
-			amrex::Real const delta_E_cons = -(delta_E_g_work + delta_E_d_work_sum);
-			amrex::Real delta_E_res_gyro = 0.0;
-			if (include_lorentz_force) {
-				amrex::Real delta_E_heat_drag = 0.0;
-				Vec3 k1_g_drag = Vec3::Zero();
-				Vec3 k2_g_drag = Vec3::Zero();
-				amrex::Real inner_drag_11 = 0.0;
-				amrex::Real inner_drag_12 = 0.0;
-				amrex::Real inner_drag_22 = 0.0;
-				for (int g = 0; g < nDustGroups_; ++g) {
-					if (rho_d[g] > 0.0) {
-						delta_E_heat_drag +=
-						    dt / rho_d[g] *
-						    (coefficients.b * alpha1[g] * q1[g].dot(q1[g]) + (1.0 - coefficients.b) * alpha2[g] * q2[g].dot(q2[g]));
-
-						Vec3 const k1_d_drag = -alpha1[g] * q1[g];
-						Vec3 const k2_d_drag = -alpha2[g] * q2[g];
-						k1_g_drag -= k1_d_drag;
-						k2_g_drag -= k2_d_drag;
-						inner_drag_11 += k1_d_drag.dot(k1_d_drag) / rho_d[g];
-						inner_drag_12 += k1_d_drag.dot(k2_d_drag) / rho_d[g];
-						inner_drag_22 += k2_d_drag.dot(k2_d_drag) / rho_d[g];
+			auto const gasEnergyChange = [&](amrex::GpuArray<Vec3, nDustGroups_> const &dust_momenta, Vec3 const &gas_momentum, amrex::Real weight1,
+							 amrex::Real weight2) -> amrex::Real {
+				if constexpr (HydroSystem<problem_t>::is_eos_isothermal()) {
+					return (gas_momentum - p_g_old).dot(gas_momentum + p_g_old) / (2.0 * rho_g);
+				} else {
+					amrex::Real energy_change = 0.0;
+					for (int g = 0; g < nDustGroups_; ++g) {
+						if (rho_d[g] > 0.0) {
+							energy_change += (p_d_old[g] - dust_momenta[g]).dot(p_d_old[g] + dust_momenta[g]) / (2.0 * rho_d[g]);
+						}
 					}
+					if (energy_weights.drag != 1.0 || energy_weights.Omega != 1.0) {
+						auto const e = energy_products.evaluate(coefficients, weight1, weight2, dt);
+						energy_change -= (1.0 - energy_weights.drag) * (e.dragHeating + e.dragResidual) +
+								 (1.0 - energy_weights.Omega) * e.OmegaResidual;
+					}
+					return energy_change;
 				}
-				if (rho_g > 0.0) {
-					inner_drag_11 += k1_g_drag.dot(k1_g_drag) / rho_g;
-					inner_drag_12 += k1_g_drag.dot(k2_g_drag) / rho_g;
-					inner_drag_22 += k2_g_drag.dot(k2_g_drag) / rho_g;
-				}
-
-				amrex::Real const delta_E_res = delta_E_cons - delta_E_heat_drag;
-				amrex::Real const b1 = coefficients.b;
-				amrex::Real const b2 = 1.0 - coefficients.b;
-				amrex::Real const m11 = 2.0 * b1 * coefficients.gamma1 - b1 * b1;
-				amrex::Real const m22 = 2.0 * b2 * coefficients.gamma2 - b2 * b2;
-				amrex::Real const m12 = b1 * coefficients.beta1 + b2 * coefficients.beta2 - b1 * b2;
-				amrex::Real const delta_E_res_drag_only =
-				    0.5 * dt * dt * (m11 * inner_drag_11 + 2.0 * m12 * inner_drag_12 + m22 * inner_drag_22);
-				delta_E_res_gyro = delta_E_res - delta_E_res_drag_only;
+			};
+			amrex::Real const stage2_energy_change = gasEnergyChange(p_d_stage2_new, p_g_stage2_new, coefficients.beta2, coefficients.gamma2);
+			amrex::Real stage1_energy_change = NAN;
+			if (scheme == quokka::dust::GirkScheme::T2A1) {
+				// Interpolate internal energy at c1; at q = 1/2, stage 1 retains its initial value.
+				amrex::Real const c1 = coefficients.gamma1 + coefficients.beta1;
+				amrex::Real const kinetic_change1 = (p_g_stage1_new - p_g_old).dot(p_g_stage1_new + p_g_old) / (2.0 * rho_g);
+				amrex::Real const kinetic_change2 = (p_g_stage2_new - p_g_old).dot(p_g_stage2_new + p_g_old) / (2.0 * rho_g);
+				stage1_energy_change = kinetic_change1 + c1 * (stage2_energy_change - kinetic_change2);
+			} else {
+				stage1_energy_change = gasEnergyChange(p_d_stage1_new, p_g_stage1_new, coefficients.gamma1, coefficients.beta1);
 			}
-			E_tot_iter_new = E_tot + delta_E_g_work + omega_drag * (delta_E_cons - delta_E_res_gyro) + omega_gyro_res * delta_E_res_gyro;
-			E_int_iter_new = E_int + omega_drag * (delta_E_cons - delta_E_res_gyro) + omega_gyro_res * delta_E_res_gyro;
+			amrex::Real const E_g_stage1_new = E_tot + stage1_energy_change;
+			amrex::Real const E_g_stage2_new = E_tot + stage2_energy_change;
+			bool const stiffly_accurate = coefficients.beta2 == coefficients.b && coefficients.gamma2 == 1.0 - coefficients.b;
+			amrex::Real const gas_energy_change =
+			    stiffly_accurate ? stage2_energy_change : gasEnergyChange(p_d_iter_new, p_g_iter_new, coefficients.b, 1.0 - coefficients.b);
+			E_tot_iter_new = E_tot + gas_energy_change;
+			if constexpr (!HydroSystem<problem_t>::is_eos_isothermal()) {
+				amrex::Real const gas_kinetic_change = (p_g_iter_new - p_g_old).dot(p_g_iter_new + p_g_old) / (2.0 * rho_g);
+				E_int_iter_new = E_int + (gas_energy_change - gas_kinetic_change);
+			}
 
 			if (!iteration_enabled) {
 				break;
@@ -713,9 +760,9 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 							    charge_absolute_tolerance + charge_relative_tolerance * std::abs(charge2[g]));
 				}
 			}
-			amrex::Real const maximum_source_timescale_new =
-			    ComputeMaximumDustSourceTimescale(rho_d, alpha1_new, omega_L1_new, alpha2_new, omega_L2_new);
-			bool const branch_converged = (dt_lev < maximum_source_timescale_new) == resolved_branch;
+			bool const branch_converged =
+			    requested_scheme != quokka::dust::GirkScheme::Automatic ||
+			    SelectGirkScheme(dt_lev, ComputeSourceTimescales(rho_g, rho_d, alpha1_new, omega_L1_new, alpha2_new, omega_L2_new)) == scheme;
 			iteration_converged = alpha_converged && charge_converged && branch_converged;
 			if (iteration_converged) {
 				break;

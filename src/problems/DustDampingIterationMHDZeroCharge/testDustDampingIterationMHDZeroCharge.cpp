@@ -264,7 +264,7 @@ auto run_mhd_zero_charge_simulation() -> SimulationData<DustDampingMHDZeroCharge
 	sim.cflNumber_ = 0.3;
 	sim.constantDt_ = -1.0;
 	sim.dustCoefficientIteration_.enabled = true;
-	sim.dustResolvedRkScheme_ = quokka::dust::ResolvedRkScheme::TP2025;
+	sim.dustGirkScheme_ = quokka::dust::GirkScheme::Automatic;
 	sim.print_dust_counter_ = true;
 
 	sim.setInitialConditions();

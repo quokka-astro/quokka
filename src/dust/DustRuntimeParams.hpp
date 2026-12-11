@@ -18,7 +18,12 @@
 namespace quokka::dust
 {
 
-enum class ResolvedRkScheme { TP2025, GL4, Midpoint };
+enum class GirkScheme { Automatic, GL4, T2A1, T1A2, TP25Resolved, Midpoint };
+
+struct EnergyWeights {
+	amrex::Real drag = 1.0;
+	amrex::Real Omega = 1.0;
+};
 
 struct CoefficientIterationConfig {
 	bool enabled = false;
@@ -28,34 +33,34 @@ struct CoefficientIterationConfig {
 	int maxIterations = 20;
 };
 
-inline auto resolvedRkSchemeName(ResolvedRkScheme scheme) -> char const *
+inline auto girkSchemeName(GirkScheme scheme) -> char const *
 {
 	switch (scheme) {
-		case ResolvedRkScheme::TP2025:
-			return "TP2025";
-		case ResolvedRkScheme::GL4:
+		case GirkScheme::Automatic:
+			return "automatic";
+		case GirkScheme::GL4:
 			return "GL4";
-		case ResolvedRkScheme::Midpoint:
+		case GirkScheme::T2A1:
+			return "T2A1";
+		case GirkScheme::T1A2:
+			return "T1A2";
+		case GirkScheme::TP25Resolved:
+			return "TP25-R";
+		case GirkScheme::Midpoint:
 			return "Midpoint";
 	}
-
 	return "unknown";
 }
 
-inline auto parseResolvedRkScheme(std::string const &scheme_name) -> ResolvedRkScheme
+inline auto parseGirkScheme(std::string const &name) -> GirkScheme
 {
-	if (scheme_name == "TP2025") {
-		return ResolvedRkScheme::TP2025;
+	for (auto scheme : {GirkScheme::Automatic, GirkScheme::GL4, GirkScheme::T2A1, GirkScheme::T1A2, GirkScheme::TP25Resolved, GirkScheme::Midpoint}) {
+		if (name == girkSchemeName(scheme)) {
+			return scheme;
+		}
 	}
-	if (scheme_name == "GL4") {
-		return ResolvedRkScheme::GL4;
-	}
-	if (scheme_name == "Midpoint") {
-		return ResolvedRkScheme::Midpoint;
-	}
-
-	amrex::Abort("dust.resolved_rk_scheme must be one of: TP2025, GL4, Midpoint.");
-	return ResolvedRkScheme::GL4;
+	amrex::Abort("dust.girk_scheme must be automatic, GL4, T2A1, T1A2, TP25-R, or Midpoint.");
+	return GirkScheme::Automatic;
 }
 
 template <unsigned int nDustGroups> void queryPositiveArray(amrex::ParmParse const &pp, char const *name, amrex::GpuArray<amrex::Real, nDustGroups> &values)
