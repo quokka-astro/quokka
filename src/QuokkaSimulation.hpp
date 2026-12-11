@@ -69,6 +69,7 @@ namespace filesystem = experimental::filesystem;
 #include "conduction/IsoConduction.hpp"
 #include "cooling/ResampledCooling.hpp"
 #include "cosmology/Cosmology.hpp"
+#include "cosmology/ScaleFactorTable.hpp"
 #include "dust/DustGsdSources.hpp"
 #include "dust/DustSources.hpp"
 #include "dust/dust_system.hpp"
@@ -264,7 +265,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	enum class SourceOrder { forward, reverse };
 
 	// cosmological members
-	quokka::cosmology::CosmologyParams cosmology_params_;
+	quokka::cosmology::CosmologyParams cosmologyParams_;
+	quokka::cosmology::ScaleFactorTable scaleFactorTable_;
 	amrex::Real a_now_ = 1.0;
 	amrex::Real comoving_mean_density_ = 0.0;
 	amrex::Real cosmology_dt_limit_ = Physics_Traits<problem_t>::cosmology_dt_limit;
@@ -290,7 +292,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void particleCosmologyComputeHalfStep(amrex::Real dt) override
 	{
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			a_half_ = quokka::cosmology::evolveScaleFactor(a_now_, 0.5 * dt, cosmology_params_);
+			a_half_ = quokka::cosmology::evolveScaleFactor(a_now_, 0.5 * dt, cosmologyParams_);
 		}
 	}
 
@@ -1043,7 +1045,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 						 "Cosmology requires amr.max_level = 0: a_now_ is global and is advanced once per level update.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(this->restart_chkfile.empty(),
 						 "Restart is not supported with cosmology: the scale factor is not read back from the checkpoint.");
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Thermal conduction is not supported with cosmology.");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Conduction is not supported with cosmology.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableTurbulence_ == 0, "Turbulence driving is not supported with cosmology.");
 		if constexpr (quokka::EOS<problem_t>::is_tabulated) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableCooling_ == 0, "Cooling is not supported with cosmology: rates need physical densities.");
@@ -1088,12 +1090,21 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 
 		// fill the struct of cosmological params defined in Cosmology.hpp and member of
 		// the class accounting for user inputs
-		cosmology_params_ = {.H0 = H0_cgs, .Omega_m = omega_m, .Omega_r = omega_r, .Omega_L = omega_lambda, .Omega_b = omega_b, .Omega_dm = omega_dm};
+		cosmologyParams_ = {.H0 = H0_cgs, .Omega_m = omega_m, .Omega_r = omega_r, .Omega_L = omega_lambda, .Omega_b = omega_b, .Omega_dm = omega_dm};
 
-		// Assertion with the validate method of the Cosmology.hpp struct cosmology_params
+		// Assertion with the validate method CosmologyParams::validate() (from Cosmology.hpp)
 		if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
-			cosmology_params_.validate(); // assert if (omega_b + omega_dm - omega_m) < 1e-6
+			cosmologyParams_.validate(); // assert if (omega_b + omega_dm - omega_m) < 1e-6
 		}
+
+		// Scale factor table: a(t), tau(t) from the parameters only; a_max bounds the table, not the run
+		amrex::Real dlna = 1.0e-3; // log spacing in the table
+		amrex::Real a_max = 1.0;   // must cover the whole run: a query beyond a_max aborts
+		cpp.query("dlna", dlna);
+		cpp.query("a_max", a_max);
+		scaleFactorTable_.Build(cosmologyParams_, a_now_, a_max, dlna);
+		amrex::Print() << std::format("ScaleFactorTable: a in [{:.3e}, {:.3e}], dlna = {:.1e}, H0 t_max = {:.10e}\n", a_now_, a_max, dlna,
+					      cosmologyParams_.H0 * scaleFactorTable_.TimeMax());
 
 		cpp.query("comoving_mean_density", comoving_mean_density_);
 		if (comoving_mean_density_ == 0) { // as from member initialization
@@ -1114,9 +1125,11 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		this->simulationMetadata_["cosmology"]["Omega_Lambda"] = omega_lambda;
 		this->simulationMetadata_["cosmology"]["Omega_k"] = 1.0 - omega_m - omega_r - omega_lambda;
 		this->simulationMetadata_["cosmology"]["a_init"] = a_now_;
+		this->simulationMetadata_["cosmology"]["a_max"] = a_max;
+		this->simulationMetadata_["cosmology"]["dlna"] = dlna;
 
 		// informative print on the logs
-		quokka::cosmology::printCosmologyInfo(cosmology_params_, a_now_);
+		quokka::cosmology::printCosmologyInfo(cosmologyParams_, a_now_);
 	}
 }
 
@@ -1238,7 +1251,7 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::computeTimestepA
 
 	if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
 		const amrex::Real a = a_now_;
-		const amrex::Real H = quokka::cosmology::HubbleFactor(a, cosmology_params_) * cosmology_params_.H0;
+		const amrex::Real H = quokka::cosmology::HubbleFactor(a, cosmologyParams_) * cosmologyParams_.H0;
 		if (H > 0) {
 			dt_loc.value = std::min(dt_loc.value, cosmology_dt_limit_ / H);
 		}
@@ -1589,7 +1602,7 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	// cosmology: Strang splitting for a_half and consequently hydro Hubble drag and adiabatic cooling
 	auto const applyCosmology = [&]() {
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			amrex::Real a_end = quokka::cosmology::applyCosmologyHalfStep<problem_t>(state, a_now_, dt, cosmology_params_);
+			amrex::Real a_end = quokka::cosmology::applyCosmologyHalfStep<problem_t>(state, a_now_, dt, cosmologyParams_);
 			a_now_ = a_end;
 			// N.B.: a_end as intermediate for not touching the member a_now_, since
 			// AMR still to be implemented for cosmology!
@@ -4288,8 +4301,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::WritePlotFile()
 {
 	if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
 		// Calculate the current dimensionless factors E(a) and H(a)
-		const amrex::Real E_a = quokka::cosmology::HubbleFactor(a_now_, cosmology_params_);
-		const amrex::Real H_cgs = cosmology_params_.H0 * E_a;
+		const amrex::Real E_a = quokka::cosmology::HubbleFactor(a_now_, cosmologyParams_);
+		const amrex::Real H_cgs = cosmologyParams_.H0 * E_a;
 		const amrex::Real H_km_s_Mpc = H_cgs * (C::parsec * 1.0e6) / 1.0e5; // convert to (km/s) / Mpc
 		const amrex::Real E2 = E_a * E_a;
 		const amrex::Real a2 = a_now_ * a_now_;
@@ -4297,12 +4310,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::WritePlotFile()
 		const amrex::Real a4 = a2 * a2;
 
 		// Scale the densities according to the cosmic epoch
-		const amrex::Real Omega_m_a = cosmology_params_.Omega_m / (a3 * E2);
-		const amrex::Real Omega_b_a = cosmology_params_.Omega_b / (a3 * E2);
-		const amrex::Real Omega_dm_a = cosmology_params_.Omega_dm / (a3 * E2);
-		const amrex::Real Omega_r_a = cosmology_params_.Omega_r / (a4 * E2);
-		const amrex::Real Omega_L_a = cosmology_params_.Omega_L / E2;
-		const amrex::Real Omega_k_a = (1.0 - cosmology_params_.Omega_m - cosmology_params_.Omega_r - cosmology_params_.Omega_L) / (a2 * E2);
+		const amrex::Real Omega_m_a = cosmologyParams_.Omega_m / (a3 * E2);
+		const amrex::Real Omega_b_a = cosmologyParams_.Omega_b / (a3 * E2);
+		const amrex::Real Omega_dm_a = cosmologyParams_.Omega_dm / (a3 * E2);
+		const amrex::Real Omega_r_a = cosmologyParams_.Omega_r / (a4 * E2);
+		const amrex::Real Omega_L_a = cosmologyParams_.Omega_L / E2;
+		const amrex::Real Omega_k_a = (1.0 - cosmologyParams_.Omega_m - cosmologyParams_.Omega_r - cosmologyParams_.Omega_L) / (a2 * E2);
 
 		// update dynamic cosmological state for this output
 		this->simulationMetadata_["cosmology"]["a"] = a_now_;
