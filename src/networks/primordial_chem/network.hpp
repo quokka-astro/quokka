@@ -24,9 +24,10 @@
 
 // The table lookups the expressions call (functions named *interp*, and their derivatives
 // *_partial_N, the derivative with respect to argument N) are written by hand in tables.hpp next
-// to this file, in namespace quokka::networks. jaff does not write or overwrite tables.hpp.
+// to this file, in namespace quokka::networks. jaff does not write or overwrite tables.hpp. The
+// condition below is a constant once generated, so clang-tidy's check for constant conditions is off on it.
 // $$JAFF SUB ninterp
-#if 1 > 0
+#if 1 > 0 // NOLINT(readability-avoid-unconditional-preprocessor-if)
 #include "tables.hpp"
 #endif
 // $$JAFF END
