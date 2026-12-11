@@ -29,6 +29,7 @@ namespace filesystem = experimental::filesystem;
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <tuple>
@@ -41,6 +42,7 @@ namespace filesystem = experimental::filesystem;
 #include "AMReX_Array.H"
 #include "AMReX_Array4.H"
 #include "AMReX_BCRec.H"
+#include "AMReX_BCUtil.H"
 #include "AMReX_BC_TYPES.H"
 #include "AMReX_BLassert.H"
 #include "AMReX_Box.H"
@@ -256,6 +258,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	EMFComputeScheme emfComputingScheme_ = EMFComputeScheme::FelkerStone2018;
 	EMFAvgScheme emfAveragingScheme_ = EMFAvgScheme::LondrilloDelZanna2004; // method to use to average EMF at edges
 	amrex::Real mhdResistivity_ = 0.0;					// Ohmic resistivity eta; parabolic limit: dt < dx^2 / (2*eta)
+	quokka::boris::Params borisParams_;					// (adaptive) Boris correction; see hydro/boris.hpp
+	amrex::Vector<amrex::Real> borisSTarget_;				// signal-speed budget of the level step (adaptive mode)
+	amrex::Vector<amrex::MultiFab> borisInertia_;				// extra inertia rho_A on each level, frozen during a step
 
 	amrex::Long radiationCellUpdates_ = 0; // total number of radiation cell-updates
 	std::unique_ptr<quokka::turbulence::turbulentDriving<problem_t>> td;
@@ -420,7 +425,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void addStrangSplitSources(amrex::MultiFab &state, int lev, amrex::Real time, amrex::Real dt_lev);
 	template <SourceOrder Order>
 	auto addStrangSplitSourcesWithBuiltin(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc,
-					      std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time, amrex::Real dt_lev) -> bool;
+					      std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time, amrex::Real dt_lev,
+					      amrex::MultiFab const *rhoA = nullptr) -> bool;
 	template <SourceOrder Order, typename... Fs> static auto callInOrder(Fs &&...fs) -> void
 	{
 		auto funcs = std::forward_as_tuple(std::forward<Fs>(fs)...);
@@ -437,6 +443,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	[[nodiscard]] auto makeExternalHeatingRate(int lev, Real current_time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
 
 	auto isCflViolated(int lev, amrex::Real time, amrex::Real dt_actual) -> bool;
+
+	// Boris correction: the flux registers hold fluxes of (rho + rho_A) u and E + rho_A u^2 / 2
+	auto borisInertiaIsValid(int lev) -> bool;
+	void preRefluxHook(int lev) override;
+	void postRefluxHook(int lev) override;
 
 	// radiation subcycle
 	void copyRadiationState(amrex::MultiFab &dest_cc, amrex::MultiFab const &src_cc);
@@ -459,11 +470,12 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	    -> std::tuple<std::array<amrex::FArrayBox, AMREX_SPACEDIM>, std::array<amrex::FArrayBox, AMREX_SPACEDIM>>;
 
 	auto computeHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, int nvars, int nghost_Riemann,
-				int lev) -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>,
-						       std::array<amrex::MultiFab, AMREX_SPACEDIM>>;
+				int lev, amrex::MultiFab const *rhoA = nullptr)
+	    -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>,
+			  std::array<amrex::MultiFab, AMREX_SPACEDIM>>;
 
 	auto computeFOHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, int nvars,
-				  int nghost_Riemann, int lev)
+				  int nghost_Riemann, int lev, amrex::MultiFab const *rhoA = nullptr)
 	    -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>,
 			  std::array<amrex::MultiFab, AMREX_SPACEDIM>>;
 
@@ -481,13 +493,13 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 			       amrex::MultiFab &leftState_bfield, amrex::MultiFab &rightState_bfield, amrex::MultiFab &x1Flux, amrex::MultiFab &x1FaceVel,
 			       amrex::MultiFab &x1FSpds, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, amrex::MultiFab const &x1Flat,
 			       amrex::MultiFab const &x2Flat, amrex::MultiFab const &x3Flat, int ng_reconstruct_total, int nvars, int nghost_Riemann,
-			       amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx);
+			       amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::MultiFab const *rhoA = nullptr);
 
 	template <FluxDir DIR>
 	void hydroFOFluxFunction(amrex::MultiFab &primVar, amrex::MultiFab &cc_bfield_perp_comps_mf, amrex::MultiFab &leftState, amrex::MultiFab &rightState,
 				 amrex::MultiFab &leftState_bfield, amrex::MultiFab &rightState_bfield, amrex::MultiFab &x1Flux, amrex::MultiFab &x1FaceVel,
 				 amrex::MultiFab &x1FSpds, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &x1ConsVar_fc_mf, int ng_reconstruct_total,
-				 int nvars, int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx);
+				 int nvars, int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::MultiFab const *rhoA = nullptr);
 
 	void replaceFluxes(std::array<amrex::MultiFab, AMREX_SPACEDIM> &fluxes, std::array<amrex::MultiFab, AMREX_SPACEDIM> &FOfluxes,
 			   amrex::iMultiFab &redoFlag);
@@ -685,6 +697,34 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		hpp.query("plm_limiter", mhdPlmLimiter_);
 		hpp.query("project_initial_b_field", projectInitialBField_);
 		hpp.query("update_initial_b_energy", updateInitialMagneticEnergy_);
+		// Boris correction: mhd.boris_correction = none | global | adaptive | rempel
+		std::string boris_mode = "none";
+		hpp.query("boris_correction", boris_mode);
+		if (boris_mode == "global") {
+			borisParams_.mode = quokka::boris::Mode::global;
+		} else if (boris_mode == "adaptive") {
+			borisParams_.mode = quokka::boris::Mode::adaptive;
+		} else if (boris_mode == "rempel") {
+			borisParams_.mode = quokka::boris::Mode::rempel;
+		} else {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(boris_mode == "none", "mhd.boris_correction must be none, global, adaptive or rempel.");
+		}
+		hpp.query("boris_speed", borisParams_.speed);		  // c_B0, the reduced speed of light at the floor
+		hpp.query("boris_flow_factor", borisParams_.flow_factor); // the floor is max(c_B0, flow_factor * |u|)
+		hpp.query("boris_safety", borisParams_.safety);		  // fraction of the CFL budget an adaptive cell may use
+		if (borisParams_.mode != quokka::boris::Mode::none) {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Physics_Traits<problem_t>::is_mhd_enabled, "The Boris correction requires MHD.");
+			// The correction supports MHD with self-gravity and Strang-split momentum sources. The radiation force
+			// and the gas-dust drag on a gas with extra inertia are not part of the method.
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!Physics_Traits<problem_t>::is_radiation_enabled,
+							 "The Boris correction cannot be used with radiation.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!Physics_Traits<problem_t>::is_dust_enabled && !Physics_Traits<problem_t>::is_dust_gsd_enabled,
+							 "The Boris correction cannot be used with dust.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.speed > 0.0 && std::isfinite(borisParams_.speed),
+							 "mhd.boris_speed must be set to a positive value when the Boris correction is on.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.safety > 0.0 && borisParams_.safety <= 1.0, "mhd.boris_safety must be in (0, 1].");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.flow_factor >= 0.0, "mhd.boris_flow_factor must be >= 0.");
+		}
 		if constexpr (Physics_Traits<problem_t>::resistivity_model == ResistivityModel::constant) {
 			hpp.query("resistivity", mhdResistivity_);
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(mhdResistivity_ >= 0.0, "mhd.resistivity must be >= 0.");
@@ -709,6 +749,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::ParmParse const hpp("photochemistry");
 		hpp.query("max_density_allowed", max_density_allowed);
 		hpp.query("min_density_allowed", min_density_allowed); // don't do photochemistry in cells with densities below the minimum density specified
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enablePhotoChemistry_ == 0 || borisParams_.mode == quokka::boris::Mode::none,
+						 "The Boris correction cannot be used with photoionization (photochemistry.enabled = 1).");
 	}
 
 	// set cooling runtime parameters
@@ -1010,14 +1052,14 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::computeMaxSignal
 
 		if constexpr (Physics_Traits<problem_t>::is_hydro_enabled && !(Physics_Traits<problem_t>::is_radiation_enabled)) {
 			// hydro/mhd
-			HydroSystem<problem_t>::ComputeMaxSignalSpeed(stateNew_cc, stateNew_fc, maxSignal, indexRange);
+			HydroSystem<problem_t>::ComputeMaxSignalSpeed(stateNew_cc, stateNew_fc, maxSignal, indexRange, borisParams_);
 		} else if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
 			// radiation hydro/mhd, or radiation only
 			RadSystem<problem_t>::ComputeMaxSignalSpeed(stateNew_cc, maxSignal, indexRange);
 			if constexpr (Physics_Traits<problem_t>::is_hydro_enabled) {
 				auto maxSignalHydroFAB = amrex::FArrayBox(indexRange);
 				auto const &maxSignalHydro = maxSignalHydroFAB.array();
-				HydroSystem<problem_t>::ComputeMaxSignalSpeed(stateNew_cc, stateNew_fc, maxSignalHydro, indexRange);
+				HydroSystem<problem_t>::ComputeMaxSignalSpeed(stateNew_cc, stateNew_fc, maxSignalHydro, indexRange, borisParams_);
 				const int maxSubsteps = maxSubsteps_;
 				// ensure that we use the smaller of the two timesteps
 				amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
@@ -1291,8 +1333,17 @@ template <typename problem_t>
 template <typename QuokkaSimulation<problem_t>::SourceOrder Order>
 auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc,
 								   std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time,
-								   amrex::Real dt) -> bool
+								   amrex::Real dt, amrex::MultiFab const *rhoA) -> bool
 {
+	// Boris correction: keep the hydro state before the sources, so that their momentum change can be taken as an
+	// impulse on (rho + rho_A) u afterwards (HydroSystem::ApplyBorisToSource)
+	std::optional<amrex::MultiFab> state_before_sources;
+	if (rhoA != nullptr) {
+		constexpr int nhydro = HydroSystem<problem_t>::energy_index - HydroSystem<problem_t>::density_index + 1;
+		state_before_sources.emplace(state.boxArray(), state.DistributionMap(), HydroSystem<problem_t>::energy_index + 1, 0);
+		amrex::Copy(*state_before_sources, state, HydroSystem<problem_t>::density_index, HydroSystem<problem_t>::density_index, nhydro, 0);
+	}
+
 	auto const applyGsd = [&]() -> bool {
 		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
 			Real cellVolume = 1;
@@ -1419,6 +1470,10 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	};
 
 	callInOrder<Order>(applyDust, applyCooling, applyChemistry, applyTurbulence, applyConduction, applyUserSources);
+
+	if (rhoA != nullptr) {
+		HydroSystem<problem_t>::ApplyBorisToSource(state, *state_before_sources, *rhoA);
+	}
 
 	if (!(burn_success && cool_success && dust_success)) {
 		return false;
@@ -1901,6 +1956,18 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::applyPoissonGrav
 	auto const &phi = phi_mf.const_arrays();
 	auto state = state_new_cc_[lev].arrays();
 
+	// Boris correction: the impulse rho g dt goes to (rho + rho_A) u, with the rho_A of the step just taken, so a
+	// corrected cell is accelerated by g / gamma_A, as by the pressure gradient (see quokka::boris::SourceVelocity)
+	const bool use_boris = borisInertiaIsValid(lev);
+	if (borisParams_.mode != quokka::boris::Mode::none) {
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(use_boris && phi_mf.boxArray() == grids[lev] && phi_mf.DistributionMap() == dmap[lev],
+						 "Boris correction: no extra inertia of the step for the gravity kick on this level.");
+	}
+	amrex::MultiArray4<const amrex::Real> rhoA;
+	if (use_boris) {
+		rhoA = borisInertia_[lev].const_arrays();
+	}
+
 	amrex::ParallelFor(phi_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 		// add operator-split gravitational acceleration
 		const amrex::Real rho = state[bx](i, j, k, HydroSystem<problem_t>::density_index);
@@ -1913,6 +1980,13 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::applyPoissonGrav
 		amrex::Real gx = -0.5 * (phi[bx](i + 1, j, k) - phi[bx](i - 1, j, k)) / dx[0];
 		amrex::Real gy = -0.5 * (phi[bx](i, j + 1, k) - phi[bx](i, j - 1, k)) / dx[1];
 		amrex::Real gz = -0.5 * (phi[bx](i, j, k + 1) - phi[bx](i, j, k - 1)) / dx[2];
+
+		if (use_boris && rhoA[bx](i, j, k) > 0.0) {
+			const amrex::Real inv_gamma_A = rho / (rho + rhoA[bx](i, j, k));
+			gx *= inv_gamma_A;
+			gy *= inv_gamma_A;
+			gz *= inv_gamma_A;
+		}
 
 		px += dt * rho * gx;
 		py += dt * rho * gy;
@@ -2448,6 +2522,27 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 		}
 	};
 
+	// Boris correction: choose the extra inertia rho_A of every valid cell once per level step, from the state at its
+	// start, before the first Strang half-step and with the full level step dt_lev. It is frozen for the whole step: every
+	// retried substep (both Strang half-steps, both RK stages, the first-order fallback), the reflux and the gravity kick
+	// use it, so every momentum source acts on (rho + rho_A) u as the fluxes do. A smaller retried substep only adds
+	// margin to the stability limit of this inertia. The state variables rho, rho u, E are kept when rho_A changes
+	// between steps.
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		if (borisParams_.mode != quokka::boris::Mode::none) {
+			if (borisInertia_.size() <= lev) {
+				borisInertia_.resize(lev + 1);
+				borisSTarget_.resize(lev + 1);
+			}
+			borisInertia_[lev].define(grids[lev], dmap[lev], 1, nghost_cc_);
+			auto const dx = geom[lev].CellSizeArray();
+			const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
+			borisSTarget_[lev] = borisParams_.safety * cflNumber_ * dx_min / dt_lev;
+			HydroSystem<problem_t>::ComputeBorisInertia(borisInertia_[lev], accepted_state_cc, accepted_state_fc, borisParams_, borisSTarget_[lev],
+								    amrex::IntVect(0));
+		}
+	}
+
 	const int max_total_substeps = static_cast<int>(1U << static_cast<unsigned>(max_retries));
 	int completed_units = 0;
 	int cur_retry_level = 0;
@@ -2540,8 +2635,9 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(in
 {
 	// check whether dt_actual would violate CFL condition using the post-update hydro state
 
-	// compute max signal speed
-	amrex::Real max_signal = HydroSystem<problem_t>::maxSignalSpeedLocal(state_new_cc_[lev], state_new_fc_[lev]);
+	// compute max signal speed (Boris correction: with the frozen inertia of the step just taken, not the floor inertia)
+	amrex::Real max_signal = HydroSystem<problem_t>::maxSignalSpeedLocal(state_new_cc_[lev], state_new_fc_[lev], borisParams_,
+									     borisInertiaIsValid(lev) ? &borisInertia_[lev] : nullptr);
 	amrex::ParallelDescriptor::ReduceRealMax(max_signal);
 
 	// compute dt_cfl
@@ -2557,6 +2653,26 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(in
 			       << "\t   max_signal = " << max_signal << "\n";
 	}
 	return cflViolation;
+}
+
+template <typename problem_t> auto QuokkaSimulation<problem_t>::borisInertiaIsValid(int lev) -> bool
+{
+	return (borisParams_.mode != quokka::boris::Mode::none) && (borisInertia_.size() > lev) && borisInertia_[lev].ok() &&
+	       (borisInertia_[lev].boxArray() == grids[lev]) && (borisInertia_[lev].DistributionMap() == dmap[lev]);
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::preRefluxHook(int lev)
+{
+	if (borisInertiaIsValid(lev)) {
+		HydroSystem<problem_t>::ConvertBorisVariables(state_new_cc_[lev], borisInertia_[lev], true);
+	}
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::postRefluxHook(int lev)
+{
+	if (borisInertiaIsValid(lev)) {
+		HydroSystem<problem_t>::ConvertBorisVariables(state_new_cc_[lev], borisInertia_[lev], false);
+	}
 }
 
 template <typename problem_t> void QuokkaSimulation<problem_t>::printCoordinates(int lev, const amrex::IntVect &cell_idx)
@@ -2609,9 +2725,18 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 	auto dm = dmap[lev];
 	auto dx = geom[lev].CellSizeArray();
 
+	// Boris correction: the extra inertia of the level step, chosen in advanceHydroAtLevelWithRetries (valid cells)
+	amrex::MultiFab const *rhoA = nullptr;
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		if (borisParams_.mode != quokka::boris::Mode::none) {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisInertiaIsValid(lev), "Boris correction: no extra inertia for this level step.");
+			rhoA = &borisInertia_[lev];
+		}
+	}
+
 	// do Strang split source terms (first half-step)
 	auto burn_success_first =
-	    addStrangSplitSourcesWithBuiltin<SourceOrder::forward>(state_old_cc_tmp, state_old_fc_tmp, recal_fluxes_ptr, lev, time, 0.5 * dt_lev);
+	    addStrangSplitSourcesWithBuiltin<SourceOrder::forward>(state_old_cc_tmp, state_old_fc_tmp, recal_fluxes_ptr, lev, time, 0.5 * dt_lev, rhoA);
 
 	// check if reactions failed for source terms. If it failed, return false.
 	if (!burn_success_first) {
@@ -2681,7 +2806,37 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 		AMREX_ASSERT(!state_old_cc_tmp.contains_nan(0, state_old_cc_tmp.nComp()));
 		AMREX_ASSERT(!state_old_cc_tmp.contains_nan()); // check ghost cells
 
-		auto [FOfluxArrays, FOfaceVel, FOfast_mhd_wavespeeds] = computeFOHydroFluxes(state_old_cc_tmp, state_old_fc_tmp, nvars_, nghost_Riemann, lev);
+		// Boris correction: rho_A of the ghost cells. A ghost cell that is a valid cell of another box (or its periodic
+		// image) takes the rho_A of that cell, so that both boxes compute the same flux at their common face. A ghost cell
+		// outside a non-periodic domain boundary takes rho_A from the valid cells by the boundary rule of the density
+		// (mirrored at a reflecting boundary, copied at an outflow boundary), so a mirrored state has the inertia of the
+		// cell it mirrors. The other ghost cells (at a coarse-fine boundary, or a user-defined domain boundary) get rho_A
+		// from their filled state.
+		if (rhoA != nullptr) {
+			amrex::MultiFab rhoA_filled(ba_cc, dm, 1, nghost_cc_);
+			HydroSystem<problem_t>::ComputeBorisInertia(rhoA_filled, state_old_cc_tmp, state_old_fc_tmp, borisParams_, borisSTarget_[lev],
+								    rhoA_filled.nGrowVect());
+			amrex::Copy(rhoA_filled, borisInertia_[lev], 0, 0, 1, 0);
+			rhoA_filled.FillBoundary(geom[lev].periodicity());
+			amrex::BCRec bc_rhoA = BCs_cc_[HydroSystem<problem_t>::density_index];
+			for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+				for (auto const side : {amrex::Orientation::low, amrex::Orientation::high}) {
+					const int type = (side == amrex::Orientation::low) ? bc_rhoA.lo(idim) : bc_rhoA.hi(idim);
+					if (type == amrex::BCType::hoextrap || type == amrex::BCType::hoextrapcc) {
+						if (side == amrex::Orientation::low) {
+							bc_rhoA.setLo(idim, amrex::BCType::foextrap);
+						} else {
+							bc_rhoA.setHi(idim, amrex::BCType::foextrap);
+						}
+					}
+				}
+			}
+			amrex::FillDomainBoundary(rhoA_filled, geom[lev], {bc_rhoA});
+			std::swap(borisInertia_[lev], rhoA_filled);
+		}
+
+		auto [FOfluxArrays, FOfaceVel, FOfast_mhd_wavespeeds] =
+		    computeFOHydroFluxes(state_old_cc_tmp, state_old_fc_tmp, nvars_, nghost_Riemann, lev, rhoA);
 
 		std::array<amrex::MultiFab, AMREX_SPACEDIM> ec_emf_components_fo;
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -2704,7 +2859,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 			auto const &stateOld_fc = state_old_fc_tmp;
 			auto &stateNew_fc = state_inter_fc_;
 
-			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] = computeHydroFluxes(stateOld_cc, stateOld_fc, nvars_, nghost_Riemann, lev);
+			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] = computeHydroFluxes(stateOld_cc, stateOld_fc, nvars_, nghost_Riemann, lev, rhoA);
 
 			std::array<amrex::MultiFab, AMREX_SPACEDIM> ec_emf_components_rk_stage1;
 			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -2724,7 +2879,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_, rhoA);
 
 			// LOW LEVEL DEBUGGING: output rhs
 			if (lowLevelDebuggingOutput_ == 1) {
@@ -2777,7 +2932,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_, rhoA);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = static_cast<int>(redoFlag.sum(0));
@@ -2840,7 +2995,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 			auto const &stateInter_fc = state_inter_fc_;
 			auto &stateFinal_fc = state_new_fc_[lev];
 
-			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] = computeHydroFluxes(stateInter_cc, stateInter_fc, nvars_, nghost_Riemann, lev);
+			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] = computeHydroFluxes(stateInter_cc, stateInter_fc, nvars_, nghost_Riemann, lev, rhoA);
 
 			std::array<amrex::MultiFab, AMREX_SPACEDIM> ec_emf_components_rk_stage2;
 			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -2868,7 +3023,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_, rhoA);
 
 			// do first-order flux correction (FOFC)
 			amrex::Gpu::streamSynchronizeAll(); // just in case
@@ -2894,7 +3049,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_, rhoA);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = redoFlag.sum(0);
@@ -2942,8 +3097,8 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 	amrex::Gpu::streamSynchronizeAll();
 
 	// do Strang split source terms (second half-step)
-	auto burn_success_second =
-	    addStrangSplitSourcesWithBuiltin<SourceOrder::reverse>(state_new_cc_[lev], state_new_fc_[lev], recal_fluxes_ptr, lev, time + dt_lev, 0.5 * dt_lev);
+	auto burn_success_second = addStrangSplitSourcesWithBuiltin<SourceOrder::reverse>(state_new_cc_[lev], state_new_fc_[lev], recal_fluxes_ptr, lev,
+											  time + dt_lev, 0.5 * dt_lev, rhoA);
 	if (burn_success_second) {
 		ApplyHydroStateFixup(state_new_cc_[lev], state_new_fc_[lev], lev);
 	}
@@ -3095,7 +3250,7 @@ void QuokkaSimulation<problem_t>::addFluxArrays(std::array<amrex::MultiFab, AMRE
 
 template <typename problem_t>
 auto QuokkaSimulation<problem_t>::computeHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc,
-						     const int nvars, const int nghost_Riemann, const int lev)
+						     const int nvars, const int nghost_Riemann, const int lev, amrex::MultiFab const *rhoA)
     -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>>
 {
 	const BL_PROFILE("QuokkaSimulation::computeHydroFluxes()");
@@ -3152,13 +3307,13 @@ auto QuokkaSimulation<problem_t>::computeHydroFluxes(amrex::MultiFab const &cons
 	const auto &dx = geom[lev].CellSizeArray();
 	AMREX_D_TERM(hydroFluxFunction<FluxDir::X1>(primVar, cc_bfield_perp_comps, leftState[0], rightState[0], leftState_bfield[0], rightState_bfield[0],
 						    flux[0], facevel[0], fast_mhd_wavespeeds[0], consVar_fc, flatCoefs[0], flatCoefs[1], flatCoefs[2],
-						    reconstructGhost, nvars, nghost_Riemann, dx);
+						    reconstructGhost, nvars, nghost_Riemann, dx, rhoA);
 		     , hydroFluxFunction<FluxDir::X2>(primVar, cc_bfield_perp_comps, leftState[1], rightState[1], leftState_bfield[1], rightState_bfield[1],
 						      flux[1], facevel[1], fast_mhd_wavespeeds[1], consVar_fc, flatCoefs[0], flatCoefs[1], flatCoefs[2],
-						      reconstructGhost, nvars, nghost_Riemann, dx);
+						      reconstructGhost, nvars, nghost_Riemann, dx, rhoA);
 		     , hydroFluxFunction<FluxDir::X3>(primVar, cc_bfield_perp_comps, leftState[2], rightState[2], leftState_bfield[2], rightState_bfield[2],
 						      flux[2], facevel[2], fast_mhd_wavespeeds[2], consVar_fc, flatCoefs[0], flatCoefs[1], flatCoefs[2],
-						      reconstructGhost, nvars, nghost_Riemann, dx);)
+						      reconstructGhost, nvars, nghost_Riemann, dx, rhoA);)
 
 	// synchronization point to prevent MultiFabs from going out of scope
 	amrex::Gpu::streamSynchronizeAll();
@@ -3255,8 +3410,9 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 						    amrex::MultiFab &flux, amrex::MultiFab &faceVel, amrex::MultiFab &x1FSpds,
 						    std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, amrex::MultiFab const &x1Flat,
 						    amrex::MultiFab const &x2Flat, amrex::MultiFab const &x3Flat, const int ng_reconstruct, const int nvars,
-						    const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx)
+						    const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::MultiFab const *rhoA)
 {
+	amrex::ignore_unused(rhoA); // only used for MHD
 	// GSD dust variables are reconstructed separately.
 	int const nVarsToReconstruct = Physics_Traits<problem_t>::is_dust_gsd_enabled ? Physics_Indices<problem_t>::dustFirstIndex : nvars;
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -3304,7 +3460,7 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		HydroSystem<problem_t>::template ComputeFluxes<RiemannSolver::HLLD, DIR>(
 		    flux, faceVel, leftState, rightState, leftState_bfield, rightState_bfield, primVar_mf, artificialViscosityK_, dx, shearViscosity_,
-		    bulkViscosity_, &x1FSpds, &consVar_fc[static_cast<int>(DIR)], nghost_Riemann);
+		    bulkViscosity_, &x1FSpds, &consVar_fc[static_cast<int>(DIR)], nghost_Riemann, rhoA);
 	} else {
 		HydroSystem<problem_t>::template ComputeFluxes<RiemannSolver::HLLC, DIR>(flux, faceVel, leftState, rightState, leftState_bfield,
 											 rightState_bfield, primVar_mf, artificialViscosityK_, dx,
@@ -3314,7 +3470,7 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 
 template <typename problem_t>
 auto QuokkaSimulation<problem_t>::computeFOHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc,
-						       const int nvars, const int nghost_Riemann, const int lev)
+						       const int nvars, const int nghost_Riemann, const int lev, amrex::MultiFab const *rhoA)
     -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>>
 {
 	const BL_PROFILE("QuokkaSimulation::computeFOHydroFluxes()");
@@ -3355,12 +3511,13 @@ auto QuokkaSimulation<problem_t>::computeFOHydroFluxes(amrex::MultiFab const &co
 
 	// compute flux functions
 	const auto &dx = geom[lev].CellSizeArray();
-	AMREX_D_TERM(hydroFOFluxFunction<FluxDir::X1>(primVar, cc_bfield_perp_comps, leftState[0], rightState[0], leftState_bfield[0], rightState_bfield[0],
-						      flux[0], facevel[0], fast_mhd_wavespeeds[0], consVar_fc, reconstructRange, nvars, nghost_Riemann, dx);
-		     , hydroFOFluxFunction<FluxDir::X2>(primVar, cc_bfield_perp_comps, leftState[1], rightState[1], leftState_bfield[1], rightState_bfield[1],
-							flux[1], facevel[1], fast_mhd_wavespeeds[1], consVar_fc, reconstructRange, nvars, nghost_Riemann, dx);
-		     , hydroFOFluxFunction<FluxDir::X3>(primVar, cc_bfield_perp_comps, leftState[2], rightState[2], leftState_bfield[2], rightState_bfield[2],
-							flux[2], facevel[2], fast_mhd_wavespeeds[2], consVar_fc, reconstructRange, nvars, nghost_Riemann, dx);)
+	AMREX_D_TERM(
+	    hydroFOFluxFunction<FluxDir::X1>(primVar, cc_bfield_perp_comps, leftState[0], rightState[0], leftState_bfield[0], rightState_bfield[0], flux[0],
+					     facevel[0], fast_mhd_wavespeeds[0], consVar_fc, reconstructRange, nvars, nghost_Riemann, dx, rhoA);
+	    , hydroFOFluxFunction<FluxDir::X2>(primVar, cc_bfield_perp_comps, leftState[1], rightState[1], leftState_bfield[1], rightState_bfield[1], flux[1],
+					       facevel[1], fast_mhd_wavespeeds[1], consVar_fc, reconstructRange, nvars, nghost_Riemann, dx, rhoA);
+	    , hydroFOFluxFunction<FluxDir::X3>(primVar, cc_bfield_perp_comps, leftState[2], rightState[2], leftState_bfield[2], rightState_bfield[2], flux[2],
+					       facevel[2], fast_mhd_wavespeeds[2], consVar_fc, reconstructRange, nvars, nghost_Riemann, dx, rhoA);)
 
 	// synchronization point to prevent MultiFabs from going out of scope
 	amrex::Gpu::streamSynchronizeAll();
@@ -3375,8 +3532,10 @@ void QuokkaSimulation<problem_t>::hydroFOFluxFunction(amrex::MultiFab &primVar_m
 						      amrex::MultiFab &rightState, amrex::MultiFab &leftState_bfield, amrex::MultiFab &rightState_bfield,
 						      amrex::MultiFab &flux, amrex::MultiFab &faceVel, amrex::MultiFab &x1FSpds,
 						      std::array<amrex::MultiFab, AMREX_SPACEDIM> const &x1ConsVar_fc_mf, const int ng_reconstruct,
-						      const int nvars, const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx)
+						      const int nvars, const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
+						      amrex::MultiFab const *rhoA)
 {
+	amrex::ignore_unused(rhoA); // only used for MHD
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		QuokkaSimulation<problem_t>::template computeCCPerpBfieldComps<DIR>(cc_bfield_perp_comps_mf, x1ConsVar_fc_mf);
 	}
@@ -3392,7 +3551,7 @@ void QuokkaSimulation<problem_t>::hydroFOFluxFunction(amrex::MultiFab &primVar_m
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		HydroSystem<problem_t>::template ComputeFluxes<RiemannSolver::LLF_MHD, DIR>(
 		    flux, faceVel, leftState, rightState, leftState_bfield, rightState_bfield, primVar_mf, artificialViscosityK_, dx, shearViscosity_,
-		    bulkViscosity_, &x1FSpds, &x1ConsVar_fc_mf[static_cast<int>(DIR)], nghost_Riemann);
+		    bulkViscosity_, &x1FSpds, &x1ConsVar_fc_mf[static_cast<int>(DIR)], nghost_Riemann, rhoA);
 	} else {
 		HydroSystem<problem_t>::template ComputeFluxes<RiemannSolver::LLF, DIR>(flux, faceVel, leftState, rightState, leftState_bfield,
 											rightState_bfield, primVar_mf, artificialViscosityK_, dx,

@@ -1,0 +1,37 @@
+# Coronal loop: two dense layers (z = 0 and z = 0.5, periodic) connected by a low-density corona along a uniform Bz.
+# Layer A starts with a vortex that twists the corona. The corona (v_A = 10) sets the ideal time step.
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 1.0, 1.0]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v = 0
+amr.n_cell = [64, 64, 64]
+amr.max_level = 0
+amr.max_grid_size = 32
+amr.blocking_factor = 8
+
+do_reflux = 1
+do_subcycle = 1
+plotfile_interval = -1
+checkpoint_interval = -1
+cfl = 0.3
+stop_time = 1.0
+max_timesteps = 1000000
+
+hydro.rk_integrator_order = 2
+hydro.reconstruction_order = 3
+hydro.use_dual_energy = 0
+
+mhd.boris_correction = "adaptive"
+mhd.boris_speed = 2.0
+
+problem.setup = "loop"
+problem.B0 = 1.0
+problem.cs = 0.25
+problem.u0 = 0.1
+problem.r0 = 0.1
+problem.rho_low = 0.01
+problem.layer_h = 0.1
+problem.layer_w = 0.015
+problem.ts_interval = 1
+problem.label = "loop"
