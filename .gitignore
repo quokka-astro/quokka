@@ -28,6 +28,9 @@ Backtrace.*
 /extern/agora_data/vcirc.dat
 /extern/agora_data/AgoraGalaxy_particles_LOW.txt
 
+# ISM cooling reference values (extracted from extern/cooling/ism_cooling_reference.csv.zip at configure time)
+/extern/cooling/ism_cooling_reference.csv
+
 # Local source data for chemical yield preprocessing
 /extern/mist_tracks/
 
