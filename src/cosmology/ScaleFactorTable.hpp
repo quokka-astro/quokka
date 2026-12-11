@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 
 #include "AMReX_Algorithm.H"
 #include "AMReX_BLassert.H"
@@ -126,6 +127,15 @@ class ScaleFactorTable
 			return 0.0;
 		}
 		return cosmo_.H0 * HubbleFactor(ScaleFactorAt(t), cosmo_);
+	}
+
+	/// Last tabulated time [s]: queries must satisfy t <= TimeMax(). A static table (H0 = 0) covers every t.
+	[[nodiscard]] auto TimeMax() const -> amrex::Real
+	{
+		if (is_static_) {
+			return std::numeric_limits<amrex::Real>::max(); // static: largest numerically allowed value for the time
+		}
+		return t_.back(); // last element
 	}
 
       private:
