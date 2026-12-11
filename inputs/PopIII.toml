@@ -58,22 +58,20 @@ chemistry.min_density_allowed = 5e-21
 
 primordial_chem.temperature = 0.26415744e+003
 
-#format in krome fort22_wD.dat file: E H- D- H HE H2 HD D H+ HE+ H2+ D+ HD+ HE++
-#format in quokka: E H+ H H- D+ D H2+ D- H2 HD+ HD HE++ HE+ HE
-primordial_chem.primary_species_1 = 0.88499253e-006
-primordial_chem.primary_species_2 = 0.88498062e-006
-primordial_chem.primary_species_3 = 0.99932238e+000
-primordial_chem.primary_species_4 = 0.54719550e-013
-primordial_chem.primary_species_5 = 0.21957612e-010
-primordial_chem.primary_species_6 = 0.29920413e-004
-primordial_chem.primary_species_7 = 0.58304958e-015
-primordial_chem.primary_species_8 = 0.22122496e-017
-primordial_chem.primary_species_9 = 0.38932607e-003
-primordial_chem.primary_species_10 = 0.36774691e-019
-primordial_chem.primary_species_11 = 0.79574711e-007
-primordial_chem.primary_species_12 = 0.39651766e-050
-primordial_chem.primary_species_13 = 0.24136647e-043
-primordial_chem.primary_species_14 = 0.77500001e-001
+primordial_chem.primary_species_e = 0.88499253e-006
+primordial_chem.primary_species_H_p = 0.88498062e-006
+primordial_chem.primary_species_H = 0.99932238e+000
+primordial_chem.primary_species_H_m = 0.54719550e-013
+primordial_chem.primary_species_D_p = 0.21957612e-010
+primordial_chem.primary_species_D = 0.29920413e-004
+primordial_chem.primary_species_H2_p = 0.58304958e-015
+primordial_chem.primary_species_D_m = 0.22122496e-017
+primordial_chem.primary_species_H2 = 0.38932607e-003
+primordial_chem.primary_species_HD_p = 0.36774691e-019
+primordial_chem.primary_species_HD = 0.79574711e-007
+primordial_chem.primary_species_He_p_p = 0.39651766e-050
+primordial_chem.primary_species_He_p = 0.24136647e-043
+primordial_chem.primary_species_He = 0.77500001e-001
 
 
 # integrator runtime parameters

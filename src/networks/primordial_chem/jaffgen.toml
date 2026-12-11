@@ -1,0 +1,16 @@
+[network]
+# the network's type name in Quokka (quokka::networks::PrimordialChem)
+label = "PrimordialChem"
+# No [network.radiation]: a chemistry-only network (NumChemBands = 0).
+
+# The molecules are diatomic (γ = 7/5), everything else monatomic (γ = 5/3), as in the
+# legacy network.
+[network.eos]
+type = "multi_gamma"
+default_gamma = 1.6666666666666667 # exactly the double of 5/3
+gamma_map = { "H2" = 1.4, "HD" = 1.4, "H2+" = 1.4, "HD+" = 1.4 }
+
+# The redshift of the CMB that the .jfunc's Compton and HD cooling use, read from network.redshift
+# in the inputs; 30 if they don't set it, as in the legacy network.
+[network.parameters]
+redshift = 30.0

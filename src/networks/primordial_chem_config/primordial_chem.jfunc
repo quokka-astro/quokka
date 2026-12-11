@@ -1,0 +1,238 @@
+# Auxiliary functions for primordial_chem.jet
+#
+# The redshift is a network parameter (network.redshift in the inputs, 30 if unset): it sets the CMB
+# temperature, T_CMB = 2.73 (1 + z), of the Compton cooling and of the HD cooling's lower limit.
+
+@function h2_diss_ncr(tgas, n_H_nuc, n_H, n_H2)
+    # Critical density (cm^-3) of H2 collisional dissociation, equation 27 of Glover & Jappsen 2007.
+    # Critical densities from Lepp & Shull 1983 and Shapiro & Kang 1987, the H one lowered tenfold
+    # as suggested by Martin et al. 1996. Glover & Savin 2009 also include He; KROME leaves that as a TODO.
+    logT4 = log10(tgas / 1.0e4)
+    n_cr_H = 10.0**(3.0 - 0.416 * logT4 - 0.327 * logT4**2)
+    n_cr_H2 = 10.0**(4.845 - 1.3 * logT4 + 1.62 * logT4**2)
+    xH = Max(n_H / n_H_nuc, 1.0e-40)
+    xH2 = Max(n_H2 / n_H_nuc, 1.0e-40)
+    @return 1.0 / (xH / n_cr_H + xH2 / n_cr_H2)
+
+@function h2_diss_martin96_high(tgas)
+    # High-density limit of H2 + H -> 3H (cm^3 s^-1), Martin et al. 1996: collision-induced
+    # dissociation plus dissociative tunnelling
+    logT = log10(tgas)
+    log_cid = -178.4239 - 68.42243 * logT + 43.20243 * logT**2 - 4.633167 * logT**3 \
+        + 69.70086 * log10(1.0 + 40870.38 / tgas) - 23705.70 / tgas
+    log_dt = -142.7664 + 42.70741 * logT - 2.027365 * logT**2 - 0.2582097 * logT**3 \
+        + 21.36094 * log10(1.0 + 27535.31 / tgas) - 21467.79 / tgas
+    @return 10.0**log_cid + 10.0**log_dt
+
+@function dissH2H_Hunter23(n, tgas)
+    # H2 + H -> H + H + H (cm^3 s^-1)
+    # n Unused: KROME's array of number densities, kept to match the call in the network file
+    # tgas Gas temperature in K
+    ratio = n_H_nuc / h2_diss_ncr(tgas, n_H_nuc, n_H, n_H2)
+    # low-density limit, Mac Low & Shull 1986
+    k_low = 6.67e-12 * sqrt(tgas) * exp(-(1.0 + 63590.0 / tgas))
+    k_high = h2_diss_martin96_high(tgas)
+    @return 10.0**(ratio / (1.0 + ratio) * log10(k_high) + 1.0 / (1.0 + ratio) * log10(k_low))
+
+@function dissH2H2_Hunter23(n, tgas)
+    # H2 + H2 -> H + H + H2 (cm^3 s^-1)
+    # n Unused: KROME's array of number densities, kept to match the call in the network file
+    # tgas Gas temperature in K
+    ratio = n_H_nuc / h2_diss_ncr(tgas, n_H_nuc, n_H, n_H2)
+    # low-density limit, Mac Low & Shull 1986, in the form of table 1 of Gong et al. 2017
+    k_low = 5.996e-30 * tgas**4.1881 / (1.0 + 6.761e-6 * tgas)**5.6881 * exp(-54657.4 / tgas)
+    # the H2 + H high-density limit divided by 8, as suggested by Jacobs et al. 1967 and done in Hunter et al. 2023
+    k_high = h2_diss_martin96_high(tgas) / 8.0
+    @return 10.0**(ratio / (1.0 + ratio) * log10(k_high) + 1.0 / (1.0 + ratio) * log10(k_low))
+
+@var k_B = 1.3806490000000002e-16
+@var G_const = 6.67428e-8
+@var ev2erg = 1.602176634e-12
+@var sigma_SB = 5.670374419184432e-05
+
+@function t_cmb(redshift)
+    @return 2.73 * (1.0 + redshift)
+
+#### Chemical heating and cooling
+
+@function h2_heat_fac(tgas)
+    # fraction of the H2 formation energy that heats the gas: the rest goes to H2 excitation, which
+    # radiates away below the critical density ncr (Hollenbach & McKee 1979, as in KROME)
+    ncrn = 1.0e6 * tgas**(-0.5)
+    ncrd1 = 1.6 * exp(-(4.0e2 / tgas)**2)
+    ncrd2 = 1.4 * exp(-1.2e4 / (tgas + 1.2e3))
+    yH = n_H / n_H_nuc
+    yH2 = n_H2 / n_H_nuc
+    ncr = ncrn / (ncrd1 * yH + ncrd2 * yH2)
+    @return 1.0 / (1.0 + ncr / n_H_nuc)
+
+@function deltaE9(tgas)
+    # H- + H -> H2 + e-
+    @return 3.53 * h2_heat_fac(tgas) * ev2erg
+
+@function deltaE12(tgas)
+    # H2+ + H -> H2 + H+
+    @return 1.83 * h2_heat_fac(tgas) * ev2erg
+
+@function deltaE15()
+    # H2 + e- -> H + H + e-
+    @return -4.48 * ev2erg
+
+@function deltaE16()
+    # H2 + H -> H + H + H
+    @return -4.48 * ev2erg
+
+@function deltaE24(tgas)
+    # H + H + H -> H2 + H
+    @return 4.48 * h2_heat_fac(tgas) * ev2erg
+
+@function deltaE25(tgas)
+    # H2 + H + H -> H2 + H2
+    @return 4.48 * h2_heat_fac(tgas) * ev2erg
+
+@function deltaE26()
+    # H2 + H2 -> H + H + H2
+    @return -4.48 * ev2erg
+
+#### H2 cooling (KROME cooling_H2): Glover & Abel 2008, updated to Glover 2015, ortho:para = 3:1
+
+@function sigmoid(x, x0, s)
+    @return 10.0 / (10.0 + exp(-s * (x - x0)))
+
+@function w_cool(logt, logtmin, logtmax)
+    # window that smooths the limits of the H2 cooling fits
+    x = (logt - logtmin) / (logtmax - logtmin)
+    w = 10.0**(200.0 * (sigmoid(x, -0.2, 50.0) * sigmoid(-x, -1.2, 50.0) - 1.0))
+    @return Piecewise((0.0, w < 1.0e-199), (w, True))
+
+@function h2_escape_omukai(tgas)
+    # escape probability of H2 line photons, Omukai's table (tables.hpp) at the column density of
+    # KROME's default num2col, N = 1.87e21 (n_tot / 1e3)^(2/3) cm^-2
+    ncol = 1.87e21 * (Max(ntot, 1.0e-40) * 1.0e-3)**(2.0 / 3.0)
+    @return 10.0**h2_escape_omukai_interp2d(log10(ncol), log10(tgas))
+
+@function cooling_h2(tgas)
+    t3 = tgas * 1.0e-3
+    lt3 = log10(t3)
+    logt = log10(tgas)
+    w14 = w_cool(logt, 1.0, 4.0)
+    w24 = w_cool(logt, 2.0, 4.0)
+    # H2-H
+    fH2H = Piecewise( \
+        (10.0**(-16.818342 + 37.383713 * lt3 + 58.145166 * lt3**2 + 48.656103 * lt3**3 \
+            + 20.159831 * lt3**4 + 3.8479610 * lt3**5) * n_H, tgas <= 1.0e2), \
+        (10.0**(-24.311209 + 3.5692468 * lt3 - 11.332860 * lt3**2 - 27.850082 * lt3**3 \
+            - 21.328264 * lt3**4 - 4.2519023 * lt3**5) * n_H, tgas <= 1.0e3), \
+        (10.0**(-24.311209 + 4.6450521 * lt3 - 3.7209846 * lt3**2 + 5.9369081 * lt3**3 \
+            - 5.5108049 * lt3**4 + 1.5538288 * lt3**5) * n_H, tgas <= 6.0e3), \
+        (1.862314467912518e-22 * w_cool(logt, 1.0, log10(6.0e3)) * n_H, True))
+    # H2-H+
+    fH2Hp_fit = 10.0**(-22.089523 + 1.5714711 * lt3 + 0.015391166 * lt3**2 - 0.23619985 * lt3**3 \
+        - 0.51002221 * lt3**4 + 0.32168730 * lt3**5) * n_Hj
+    fH2Hp_out = 1.182509139382060e-21 * n_Hj * w14
+    fH2Hp = Piecewise((fH2Hp_out, tgas <= 1.0e1), (fH2Hp_fit, tgas <= 1.0e4), (fH2Hp_out, True))
+    # H2-H2
+    fH2H2 = w24 * 10.0**(-23.962112 + 2.09433740 * lt3 - 0.77151436 * lt3**2 + 0.43693353 * lt3**3 \
+        - 0.14913216 * lt3**4 - 0.033638326 * lt3**5) * n_H2
+    # H2-e
+    fH2e = Piecewise( \
+        (10.0**Min(-21.928796 + 16.815730 * lt3 + 96.743155 * lt3**2 + 343.19180 * lt3**3 \
+            + 734.71651 * lt3**4 + 983.67576 * lt3**5 + 801.81247 * lt3**6 + 364.14446 * lt3**7 \
+            + 70.609154 * lt3**8, 30.0) * n_e, tgas <= 5.0e2), \
+        (10.0**(-22.921189 + 1.6802758 * lt3 + 0.93310622 * lt3**2 + 4.0406627 * lt3**3 \
+            - 4.7274036 * lt3**4 - 8.8077017 * lt3**5 + 8.9167183 * lt3**6 + 6.4380698 * lt3**7 \
+            - 6.3701156 * lt3**8) * n_e, True))
+    # H2-He
+    fH2He_fit = 10.0**(-23.689237 + 2.1892372 * lt3 - 0.81520438 * lt3**2 + 0.29036281 * lt3**3 \
+        - 0.16596184 * lt3**4 + 0.19191375 * lt3**5) * n_He
+    fH2He_out = 1.002560385050777e-22 * n_He * w14
+    fH2He = Piecewise((fH2He_out, tgas <= 1.0e1), (fH2He_fit, tgas <= 1.0e4), (fH2He_out, True))
+    # low-density limit (erg s^-1 per H2)
+    ldl = fH2H + fH2Hp + fH2H2 + fH2e * w24 + fH2He
+    # high-density (LTE) limit (erg s^-1 per H2): Hollenbach & McKee 1979 below 2000 K, Glover 2015 above
+    hdlr = 9.5e-22 * t3**3.76 / (1.0 + 0.12 * t3**2.1) * exp(-(0.13 / t3)**3) + 3.0e-24 * exp(-0.51 / t3)
+    hdlv = 6.7e-19 * exp(-5.86 / t3) + 1.6e-18 * exp(-11.7 / t3)
+    hdl = Piecewise( \
+        (hdlr + hdlv, tgas < 2.0e3), \
+        (10.0**(-20.584225 + 5.0194035 * lt3 - 1.5738805 * lt3**2 - 4.7155769 * lt3**3 \
+            + 2.4714161 * lt3**4 + 5.4710750 * lt3**5 - 3.9467356 * lt3**6 - 2.2148338 * lt3**7 \
+            + 1.8161874 * lt3**8), tgas <= 1.0e4), \
+        (5.531333679406485e-19 / (1.0 + exp(Min((tgas - 3.0e4) * 2.0e-4, 3.0e2))), True))
+    # KROME's n_H2 / (1 / hdl + 1 / ldl), written as n_H2 hdl ldl / (hdl + ldl), which is 0 at ldl = 0
+    # without dividing by zero. Like KROME, there is no guard on ldl: a negative density can make ldl
+    # negative, which gives negative cooling, and the rate blows up as ldl approaches -hdl. KROME's
+    # hdl = 0 check, which avoids its 1 / hdl, is not needed in this form: hdl = 0 gives 0.
+    @return n_H2 * hdl * ldl / (hdl + ldl) * h2_escape_omukai(tgas)
+
+#### HD cooling (KROME cooling_HD): Lipovka et al. 2005
+
+@function cooling_hd(tgas, redshift)
+    # the fit's limits are extrapolated, as in KROME: T up to 1e4 K, n_H within 1e-2 to 1e10 cm^-3
+    x = log10(Min(tgas, 1.0e4))
+    y = log10(Min(Max(n_H, 1.0e-2), 1.0e10))
+    a0 = -42.56788 + 21.93385 * x - 10.19097 * x**2 + 2.19906 * x**3 - 0.17334 * x**4
+    a1 = 0.92433 + 0.77952 * x - 0.54263 * x**2 + 0.11711 * x**3 - 0.00835 * x**4
+    a2 = 0.54962 - 1.06447 * x + 0.62343 * x**2 - 0.13768 * x**3 + 0.0106 * x**4
+    a3 = -0.07676 + 0.11864 * x - 0.07366 * x**2 + 0.01759 * x**3 - 0.001482 * x**4
+    a4 = 0.00275 - 0.00366 * x + 0.002514 * x**2 - 0.00066631 * x**3 + 0.00006192 * x**4
+    logw = a0 + a1 * y + a2 * y**2 + a3 * y**3 + a4 * y**4
+    @return Piecewise((0.0, tgas < t_cmb(redshift)), (10.0**logw * n_HD, True))
+
+#### Atomic cooling (KROME cooling_Atomic): Cen 1992
+
+@function cooling_atomic(tgas)
+    t = Max(tgas, 10.0)
+    t5 = t / 1.0e5
+    st = 1.0 + sqrt(t5)
+    # collisional ionisation of H, He, He+ and He(2S)
+    ci = 1.27e-21 * sqrt(t) / st * exp(-1.578091e5 / t) * n_e * n_H \
+        + 9.38e-22 * sqrt(t) / st * exp(-2.853354e5 / t) * n_e * n_He \
+        + 4.95e-22 * sqrt(t) / st * exp(-6.31515e5 / t) * n_e * n_Hej \
+        + 5.01e-27 * t**(-0.1687) / st * exp(-5.5338e4 / t) * n_e**2 * n_Hej
+    # recombination of H+, He+ and He++
+    rec = 8.7e-27 * sqrt(t) * (t / 1.0e3)**(-0.2) / (1.0 + (t / 1.0e6)**0.7) * n_e * n_Hj \
+        + 1.55e-26 * t**0.3647 * n_e * n_Hej \
+        + 3.48e-26 * sqrt(t) * (t / 1.0e3)**(-0.2) / (1.0 + (t / 1.0e6)**0.7) * n_e * n_Hejj
+    # dielectronic recombination of He
+    die = 1.24e-13 * t**(-1.5) * exp(-4.7e5 / t) * (1.0 + 0.3 * exp(-9.4e4 / t)) * n_e * n_Hej
+    # collisional excitation of H (all n), He (n = 2, 3, 4 triplets) and He+ (n = 2)
+    ce = 7.5e-19 / st * exp(-1.18348e5 / t) * n_e * n_H \
+        + 9.1e-27 * t**(-0.1687) / st * exp(-1.3179e4 / t) * n_e**2 * n_Hej \
+        + 5.54e-17 * t**(-0.397) / st * exp(-4.73638e5 / t) * n_e * n_Hej
+    @return Max(ci + rec + die + ce, 0.0)
+
+#### Free-free cooling (KROME cooling_ff): Cen 1992, mean Gaunt factor 1.5
+
+@function cooling_ff(tgas)
+    @return Max(1.42e-27 * 1.5 * sqrt(tgas) * (n_Hj + n_Hej + n_Dj + 4.0 * n_Hejj) * n_e, 0.0)
+
+#### Compton cooling off the CMB (KROME cooling_compton): Cen 1992
+
+@function cooling_compton(tgas, redshift)
+    @return 5.65e-36 * (1.0 + redshift)**4 * (tgas - t_cmb(redshift)) * n_e
+
+#### Continuum cooling (KROME cooling_Continuum): Omukai 2000
+
+@function kpla(tgas)
+    # Planck mean opacity (cm^2 g^-1), the Lenzuni et al. 1991 fit in density only, valid below 3000 K;
+    # zero below 1e-12 g cm^-3, and the density capped at 0.5 g cm^-3. rho is jaff's mass density,
+    # sum(n * m) over every species, electrons included
+    @return Piecewise((0.0, rho < 1.0e-12), (10.0**(1.000042 * log10(Min(rho, 0.5)) + 2.14989), True))
+
+@function jeans_length(tgas)
+    # KROME get_jeans_length (cm), sqrt(pi k T / (G rho mu m_p)), with the mean molecular weight over
+    # every species, mu = rho / (n_tot m_p), so that m_p cancels
+    rho_j = Max(rho, 1.0e-40)
+    @return sqrt(pi * k_B * tgas * Max(ntot, 1.0e-40) / G_const) / rho_j
+
+@function cooling_continuum(tgas)
+    # optically thin emission, reduced by the escape factor beta = min(1, tau^-2) across a Jeans length
+    kgas = kpla(tgas)
+    tau = jeans_length(tgas) * kgas * rho + 1.0e-40
+    beta = Min(1.0, tau**(-2))
+    @return 4.0 * sigma_SB * tgas**4 * kgas * rho * beta
+
+@function heatingCoolingRate(tgas, redshift)
+    # net heating (erg cm^-3 s^-1): the radiative cooling, negated
+    @return -(cooling_h2(tgas) + cooling_hd(tgas, redshift) + cooling_atomic(tgas) \
+        + cooling_compton(tgas, redshift) + cooling_ff(tgas) + cooling_continuum(tgas))
