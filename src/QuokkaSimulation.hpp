@@ -268,8 +268,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	quokka::cosmology::CosmologyParams cosmologyParams_;
 	quokka::cosmology::ScaleFactorTable scaleFactorTable_;
 	amrex::Real a_now_ = 1.0;
-	amrex::Real comoving_mean_density_ = 0.0;
-	amrex::Real cosmology_dt_limit_ = Physics_Traits<problem_t>::cosmology_dt_limit;
+	amrex::Real comovingMeanDensity_ = 0.0;
+	amrex::Real cosmologyDtLimit_ = Physics_Traits<problem_t>::cosmology_dt_limit;
 	// a_half_ = a(t_n + dt/2): cached by particleCosmologyComputeHalfStep() before the hydro
 	// advance so that the drift and the Strang-split post-kick drag can both use the same
 	// bitwise-identical midpoint scale factor.
@@ -1073,10 +1073,10 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		cpp.query("omega_dm", omega_dm);
 		cpp.query("hubble_constant", h);
 		cpp.query("a_init", a_now_);
-		cpp.query("dt_limit", cosmology_dt_limit_);
+		cpp.query("dt_limit", cosmologyDtLimit_);
 
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(a_now_ > 0.0, "cosmology.a_init must be positive.");
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cosmology_dt_limit_ > 0.0, "cosmology.dt_limit must be positive.");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cosmologyDtLimit_ > 0.0, "cosmology.dt_limit must be positive.");
 
 		// convert h to H0 [s^-1]
 		const amrex::Real H0_cgs = h * quokka::cosmology::H100;
@@ -1106,18 +1106,18 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::Print() << std::format("ScaleFactorTable: a in [{:.3e}, {:.3e}], dlna = {:.1e}, H0 t_max = {:.10e}\n", a_now_, a_max, dlna,
 					      cosmologyParams_.H0 * scaleFactorTable_.TimeMax());
 
-		cpp.query("comoving_mean_density", comoving_mean_density_);
-		if (comoving_mean_density_ == 0) { // as from member initialization
+		cpp.query("comoving_mean_density", comovingMeanDensity_);
+		if (comovingMeanDensity_ == 0) { // as from member initialization
 			// rho_crit = 3 H0^2 / (8 pi G)
 			const amrex::Real rho_crit_0 = 3.0 * H0_cgs * H0_cgs / (8.0 * M_PI * C::Gconst);
-			comoving_mean_density_ = omega_m * rho_crit_0;
+			comovingMeanDensity_ = omega_m * rho_crit_0;
 		}
 
 		// persisting cosmological parameters in simulation metadata, constant throughout
 		// the run and written to metadata.yaml at every plotfile/checkpoint
 		this->simulationMetadata_["cosmology"]["H0"] = H0_cgs;
 		this->simulationMetadata_["cosmology"]["hubble_constant"] = h;
-		this->simulationMetadata_["cosmology"]["comoving_mean_density"] = comoving_mean_density_;
+		this->simulationMetadata_["cosmology"]["comoving_mean_density"] = comovingMeanDensity_;
 		this->simulationMetadata_["cosmology"]["Omega_m"] = omega_m;
 		this->simulationMetadata_["cosmology"]["Omega_r"] = omega_r;
 		this->simulationMetadata_["cosmology"]["Omega_dm"] = omega_dm;
@@ -1253,7 +1253,7 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::computeTimestepA
 		const amrex::Real a = a_now_;
 		const amrex::Real H = quokka::cosmology::HubbleFactor(a, cosmologyParams_) * cosmologyParams_.H0;
 		if (H > 0) {
-			dt_loc.value = std::min(dt_loc.value, cosmology_dt_limit_ / H);
+			dt_loc.value = std::min(dt_loc.value, cosmologyDtLimit_ / H);
 		}
 	}
 	return dt_loc;
@@ -2090,7 +2090,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::fillPoissonRhsAt
 		// Comoving Poisson equation: nabla^2 phi = 4*pi*G * (rho_c - rho_bar_c) / a
 		// rho_c is the comoving density stored in the state, rho_bar_c is the mean.
 		const amrex::Real a_cosmo = a_now_;
-		const amrex::Real rho_mean_cosmo = comoving_mean_density_;
+		const amrex::Real rho_mean_cosmo = comovingMeanDensity_;
 		amrex::ParallelFor(rhs_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 			amrex::Real const rho = state[bx](i, j, k, HydroSystem<problem_t>::density_index);
 			rhs[bx](i, j, k) += 4.0 * M_PI * G * (rho - rho_mean_cosmo) / a_cosmo;
@@ -4328,7 +4328,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::WritePlotFile()
 		this->simulationMetadata_["cosmology"]["Omega_r_current"] = Omega_r_a;
 		this->simulationMetadata_["cosmology"]["Omega_Lambda_current"] = Omega_L_a;
 		this->simulationMetadata_["cosmology"]["Omega_k_current"] = Omega_k_a;
-		this->simulationMetadata_["cosmology"]["comoving_mean_density"] = comoving_mean_density_;
+		this->simulationMetadata_["cosmology"]["comoving_mean_density"] = comovingMeanDensity_;
 	}
 	AMRSimulation<problem_t>::WritePlotFile();
 }
