@@ -1,0 +1,82 @@
+name: 🎻 symphony-lite command
+
+# `/symphony-lite run`, as the first line of a pull request comment, starts the
+# full symphony-lite GPU suite (symphony-lite.yml) on the pull request's branch,
+# as `/azp run` does for Azure. Pushes to a pull request run only the quick suite.
+#
+# Allowed for people with write access, on pull requests from branches of this
+# repository (never forks: the GPU runners run steps as a shared account). This
+# job runs on a GitHub-hosted runner and doesn't check out the pull request; it
+# only starts the run, as a workflow_dispatch on that branch.
+#
+# GitHub runs issue_comment workflows from the default branch only, so this
+# works once it is on development.
+"on":
+  issue_comment:
+    types: [ created ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: symphony-lite-command-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: >-
+      github.event.issue.pull_request != null &&
+      github.event.comment.user.type != 'Bot' &&
+      startsWith(github.event.comment.body, '/symphony-lite')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write        # start symphony-lite.yml
+      contents: read
+      issues: write         # react to the comment and reply
+      pull-requests: read
+    steps:
+      - name: Start the full suite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          set -euo pipefail
+          reply() { gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$1" >/dev/null; }
+
+          # The command is the comment's whole first line.
+          first=$(jq -r '.comment.body' "$GITHUB_EVENT_PATH" | head -n 1 | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+          if [ "$first" != "/symphony-lite run" ]; then
+            reply "Unknown symphony-lite command. \`/symphony-lite run\`, as the first line of a comment, starts the full GPU test suite."
+            exit 0
+          fi
+
+          perm=$(gh api "repos/$REPO/collaborators/$COMMENTER/permission" --jq .permission 2>/dev/null || echo none)
+          case $perm in
+            admin|write) ;;
+            *) reply "\`/symphony-lite run\` needs write access to this repository."; exit 0 ;;
+          esac
+
+          pr=$(gh api "repos/$REPO/pulls/$PR")
+          state=$(jq -r .state <<<"$pr")
+          head_repo=$(jq -r '.head.repo.full_name // ""' <<<"$pr")
+          ref=$(jq -r .head.ref <<<"$pr")
+          sha=$(jq -r .head.sha <<<"$pr")
+          if [ "$state" != open ]; then
+            reply "This pull request is $state, so the full suite wasn't started."
+            exit 0
+          fi
+          if [ "$head_repo" != "$REPO" ]; then
+            reply "The symphony-lite GPU suite runs only for pull requests from branches of $REPO, and this one comes from ${head_repo:-a deleted fork}. Push the branch to $REPO to test it there."
+            exit 0
+          fi
+
+          gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=rocket >/dev/null || true
+          if ! gh workflow run symphony-lite.yml -R "$REPO" --ref "$ref" -f suite=full -f pr="$PR"; then
+            reply "Couldn't start the full suite on \`$ref\`. If the branch doesn't have \`.github/workflows/symphony-lite.yml\` yet, merge or rebase onto development."
+            exit 1
+          fi
+          url="https://github.com/$REPO/actions/workflows/symphony-lite.yml?query=$(jq -rn --arg q "branch:$ref" '$q|@uri')"
+          reply "Started the full symphony-lite GPU suite (rocm and cuda) on \`$ref\` at ${sha:0:12}: [runs]($url). It takes about 1.5 hours."
