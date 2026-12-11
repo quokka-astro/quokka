@@ -48,18 +48,19 @@
 #include "AMReX_Print.H"
 #include "AMReX_REAL.H"
 
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
 #include "math/ODEIntegrate.hpp"
 #include "physics_info.hpp"
+#include "util/fundamental_constants.hpp"
 
 namespace quokka::cosmology
 {
+/// Hubble constant for h = 1, 100 km/s/Mpc, in s^-1 (= 3.2407764868e-18)
+constexpr amrex::Real H100 = 100.0e5 / (1.0e6 * C::parsec);
 
 /// @brief Parameters for the cosmological model (LCDM by default)
 struct CosmologyParams {
-	amrex::Real H0{C::Hubble_const};  ///< Hubble constant at z=0: 32.407764868e-19 s^-1 (assuming h=1), from
-					  ///< quokka//extern/Microphysics/constants/fundamental_constants.H
+	amrex::Real H0{0.6766 * H100};	  ///< Hubble constant at z=0 [s^-1], Planck 2018 (h = 0.6766)
 	amrex::Real Omega_m{0.30966};	  ///< Matter density parameter
 	amrex::Real Omega_r{9.13896e-05}; ///< Radiation density parameter
 	amrex::Real Omega_L{0.68885};	  ///< Dark energy (Lambda) density parameter
@@ -238,7 +239,7 @@ auto applyCosmologyHalfStep(amrex::MultiFab &state, amrex::Real a_begin, amrex::
 ///                 = H0 * (parsec [cm] * 1e6) / 1e5
 inline void printCosmologyInfo(CosmologyParams const &cosmo, amrex::Real a_now)
 {
-	const amrex::Real H0_km_s_Mpc = cosmo.H0 * (C::parsec * 1.0e6) / 1.0e5;
+	const amrex::Real H0_km_s_Mpc = cosmo.H0 / H100 * 100.0;
 	const amrex::Real Omega_k = 1.0 - cosmo.Omega_r - cosmo.Omega_m - cosmo.Omega_L;
 	amrex::Print() << "\nCosmological parameters:\n";
 	amrex::Print() << "  H0      = " << H0_km_s_Mpc << " km/s/Mpc\n";

@@ -1035,14 +1035,15 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		static_assert(Particle_Traits<problem_t>::particle_switch == ParticleSwitch::None ||
 				  Particle_Traits<problem_t>::particle_switch == ParticleSwitch::CIC,
 			      "Cosmology supports only CIC (dark matter) particles: star formation, accretion and feedback are not comoving.");
+		static_assert(!Microphysics_Traits<problem_t>::chemistry && !Microphysics_Traits<problem_t>::photochemistry,
+			      "Cosmology is not supported with chemistry or photochemistry: rates need physical densities.");
 
 		// --- cosmology guards: runtime options not consistent with a single global scale factor ---
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
 						 "Cosmology requires amr.max_level = 0: a_now_ is global and is advanced once per level update.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(this->restart_chkfile.empty(),
 						 "Restart is not supported with cosmology: the scale factor is not read back from the checkpoint.");
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableElectronConduction_ == 0, "Electron conduction is not supported with cosmology.");
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableChemistry_ == 0, "Chemistry is not supported with cosmology: rates need physical densities.");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Thermal conduction is not supported with cosmology.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableTurbulence_ == 0, "Turbulence driving is not supported with cosmology.");
 		if constexpr (quokka::EOS<problem_t>::is_tabulated) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableCooling_ == 0, "Cooling is not supported with cosmology: rates need physical densities.");
@@ -1076,8 +1077,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cosmology_dt_limit_ > 0.0, "cosmology.dt_limit must be positive.");
 
 		// convert h to H0 [s^-1]
-		const amrex::Real Mpc_to_cm = C::parsec * 1.0e6;
-		const amrex::Real H0_cgs = (h * 100.0 * 1e5) / Mpc_to_cm;
+		const amrex::Real H0_cgs = h * quokka::cosmology::H100;
 
 		// Sanity check for Poisson solver consistency
 		if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
