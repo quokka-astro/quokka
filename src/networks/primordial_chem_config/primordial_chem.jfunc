@@ -6,7 +6,7 @@
 @function h2_diss_ncr(tgas, n_H_nuc, n_H, n_H2)
     # Critical density (cm^-3) of H2 collisional dissociation, equation 27 of Glover & Jappsen 2007.
     # Critical densities from Lepp & Shull 1983 and Shapiro & Kang 1987, the H one lowered tenfold
-    # as suggested by Martin et al. 1996. Glover & Savin 2009 also include He; KROME leaves that as a TODO.
+    # as suggested by Martin et al. 1996. Glover & Savin 2009 also include He; KROME leaves that as a TODO.  # codespell:ignore savin
     logT4 = log10(tgas / 1.0e4)
     n_cr_H = 10.0**(3.0 - 0.416 * logT4 - 0.327 * logT4**2)
     n_cr_H2 = 10.0**(4.845 - 1.3 * logT4 + 1.62 * logT4**2)

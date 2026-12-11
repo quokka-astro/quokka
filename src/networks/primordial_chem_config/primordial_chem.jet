@@ -28,6 +28,7 @@
 
 #Radiative+dielectronic from Cen 1992, Aldrovandi & Pequignot 1973
 5,HE+,E,,HE,g,,,NONE,.LE.9.28e3,3.92d-13*invTe**0.6353d0
+# codespell:ignore-next-line te
 6,HE+,E,,HE,g,,,>9.28e3,NONE,1.54d-9*(1.d0+0.3d0/exp(8.099328789667d0*invTe))/(exp(40.49664394833662d0*invTe)*Te**1.5d0)+3.92d-13/Te**0.6353d0
 
 #Aladdin database 1989 (see Abel et al. 1997)
@@ -61,7 +62,7 @@
 #Karpas 1979 (coefficient slightly updated from Wakelam et al. 2010)
 13,H2+,H,,H2,H+,,,NONE,NONE,6.4d-10
 
-# fit by Savin et al. 2004, see also Glover et al. 2010  !NEW!
+# fit by Savin et al. 2004, see also Glover et al. 2010  !NEW!  # codespell:ignore savin
 @var:asav = 2.1237150d4
 @var:bsav1=-3.3232183d-7
 @var:bsav2= 3.3735382d-7
@@ -84,19 +85,20 @@
 #reaction rate updated in 2025 to ensure stability at high Tgas; see the actual function for details
 #Under LTE, the self-consistent way would be to include the corresponding 3 body formation reaction
 #rate as K*dissH2H_Hunter23, where K is the equilibrium constant, given as K = 1.05e-22*(Tgas**-0.515)*exp(52d3/Tgas),
-#adopted from Floer and Harris 2007. However, Glover & Savin 2009 find that this does not make a significant difference
+#adopted from Floer and Harris 2007. However, Glover & Savin 2009 find that this does not make a significant difference  # codespell:ignore savin
 17,H2,H,,H,H,H,,NONE,NONE,dissH2H_Hunter23(n,Tgas)
 
 #Janev 1987
 18,H-,E,,H,E,E,,NONE,NONE,exp(-18.01849334273d0+2.360852208681d0*lnTe-0.2827443061704d0*lnTe**2+0.01623316639567d0*lnTe**3-0.03365012031362999d0*lnTe**4+0.01178329782711d0*lnTe**5-0.001656194699504d0*lnTe**6+0.0001068275202678d0*lnTe**7-2.631285809207d-6*lnTe**8)
 
 #Abel et al. 1997, based on Janev 1987
+# codespell:ignore-next-line te
 19,H-,H,,H,H,E,,NONE,.LE.1.16d3,2.56d-9*Te**1.78186d0
 20,H-,H,,H,H,E,,>1.16d3,NONE,exp(-20.37260896533324d0+1.139449335841631d0*lnTe-0.1421013521554148d0*lnTe**2+0.00846445538663d0*lnTe**3-0.0014327641212992d0*lnTe**4+0.0002012250284791d0*lnTe**5+0.0000866396324309d0*lnTe**6-0.00002585009680264d0*lnTe**7+2.4555011970392d-6*lnTe**8-8.06838246118d-8*lnTe**9)
 
 # Stenrup et al. 2009 !NEW!
-# Glover & Jappsen 2007 (original from Moseley 1970), and Glover & Savin 2009 (original from Croft 1999) use somewhat different rate coefficients for this reaction. The Stenrup rate used here differs from Glover+ at Tgas > 1d5
-# Piyush Sharda extended the range of this reaction to < 10 K, where the rate coefficient is almost the same as Glover & Savin 2009
+# Glover & Jappsen 2007 (original from Moseley 1970), and Glover & Savin 2009 (original from Croft 1999) use somewhat different rate coefficients for this reaction. The Stenrup rate used here differs from Glover+ at Tgas > 1d5  # codespell:ignore savin
+# Piyush Sharda extended the range of this reaction to < 10 K, where the rate coefficient is almost the same as Glover & Savin 2009  # codespell:ignore savin
 21,H-,H+,,H,H,,,NONE,.LE.1e5,(2.96d-6/sqrt(Tgas)-1.73d-9+2.50d-10*sqrt(Tgas)-7.77d-13*Tgas)
 
 #Poulart 1978
@@ -109,10 +111,10 @@
 #Dalgarno & Lepp 1987
 24,H2+,H-,,H,H2,,,NONE,NONE,5.d-7*sqrt(1.d2*invT)
 
-#Three body reaction with H from Forrey 2013 !NEW! #uncertainty as high as 2 orders of magnitude between various papers (see discussion in Glover & Savin 2009, sections 3.1.7 and 5.6) but Forrey 2013 is the most accurate
+#Three body reaction with H from Forrey 2013 !NEW! #uncertainty as high as 2 orders of magnitude between various papers (see discussion in Glover & Savin 2009, sections 3.1.7 and 5.6) but Forrey 2013 is the most accurate  # codespell:ignore savin
 25,H,H,H,H2,H,,,NONE,NONE,6.d-32*Tgas**(-0.25d0)+2.d-31*Tgas**(-0.5d0)
 
-#Three body reaction with H2 from Glover&Abel 2008 #uncertainty as high as 2 orders of magnitude between various papers, see discussion in Glover & Savin 2009, sections 3.1.7 and 5.6
+#Three body reaction with H2 from Glover&Abel 2008 #uncertainty as high as 2 orders of magnitude between various papers, see discussion in Glover & Savin 2009, sections 3.1.7 and 5.6  # codespell:ignore savin
 26,H2,H,H,H2,H2,,,NONE,NONE,(6.d-32*Tgas**(-0.25d0)+2.d-31*Tgas**(-0.5d0))/8.d0
 
 @noTabNext
@@ -153,11 +155,11 @@
 
 37,D,H-,,HD,E,,,NONE,NONE,1.5d-9*(T32)**(-0.1d0)
 
-#Rate from Glover and Jappsen 2007 (update from GP2002 and Wolf Savin 2001 for Tgas > 2d5)
+#Rate from Glover and Jappsen 2007 (update from GP2002 and Wolf Savin 2001 for Tgas > 2d5)  # codespell:ignore savin
 38,H+,D,,H,D+,,,NONE,.LE.2d5,2.00d-10*Tgas**(0.402d0)*exp(-37.1d0*invT)-3.31d-17*Tgas**(1.48d0)
 39,H+,D,,H,D+,,,.GT.2d5,NONE,3.44d-10*Tgas**(0.350d0)
 
-#Galli & Palla 2002 from Wolf Savin 2002
+#Galli & Palla 2002 from Wolf Savin 2002  # codespell:ignore savin
 40,H,D+,,H+,D,,,NONE,.LE.2d5,2.06d-10*Tgas**(0.396)*exp(-33.d0*invT)+2.03d-9*Tgas**(-0.332)
 
 @format:idx,R,R,P,P,Tmin,Tmax,rate
