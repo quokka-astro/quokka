@@ -270,7 +270,7 @@ These parameters are read in the `QuokkaSimulation<problem_t>::readParmParse()` 
 
 ## Photochemistry cooling for galaxy simulations
 
-These parameters apply to problems whose network is `quokka::networks::ThermophotochemistryISMHandwritten` (`src/networks/thermophotochemistry_ism_handwritten/network.hpp`). See [Cooling and heating for galaxy simulations](photoionization.md#5-cooling-and-heating-for-galaxy-simulations). `G0_external` is parsed in `AMRSimulation<problem_t>::readParameters()` and checked in `QuokkaSimulation<problem_t>::readISMCoolingParameters()`, which also reads `ism_cooling.grackle_nT_table`. The `network.*` parameters are read by the network's `Params::Read()`.
+These parameters apply to problems whose network is `quokka::networks::ThermophotochemistryISMHandwritten` (`src/networks/thermophotochemistry_ism_handwritten/network.hpp`). See [ISM cooling and heating](ism_cooling.md). `G0_external` is parsed in `AMRSimulation<problem_t>::readParameters()` and checked in `QuokkaSimulation<problem_t>::readISMCoolingParameters()`, which also reads `ism_cooling.grackle_nT_table`. The `network.*` parameters are read by the network's `Params::Read()`.
 
 | Parameter Name                             | Type          | Default      | Description                                                                                                                                                                                                  |
 |--------------------------------------------|---------------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

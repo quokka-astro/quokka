@@ -78,7 +78,7 @@ Available table files in `extern/cooling/`:
 
 All bundled tables are generated at solar metallicity and redshift zero. To regenerate the four Grackle-based tables, run `extern/cooling/resample_grackle_cooling_tables.sh`; to regenerate `isrf_1000Go_grains_resampled.h5`, run `extern/cooling/resample_cloudy_cooling_tables.py` directly.
 
-The photochemistry network for galaxy simulations uses a different table, `CloudyData_UVB=HM2012_shielded_nT_Z1.h5`, on Grackle's native \\((n\_{\rm H}, T)\\) grid instead of the \\((\rho, e\_{\rm int})\\) grid. It holds the net cooling function \\(\Lambda\_{\rm net}(n\_{\rm H}, T)\\), without photoelectric heating and Compton cooling, and the equilibrium electron fraction \\(x\_{e,\rm CIE}(n\_{\rm H}, T)\\). It is made by `extern/cooling/make_grackle_nT_table.py`, which takes the metallicity (`--zmet`), and it is used for hot gas in [Cooling and heating for galaxy simulations](photoionization.md#5-cooling-and-heating-for-galaxy-simulations).
+The photochemistry network for galaxy simulations uses a different table, `CloudyData_UVB=HM2012_shielded_nT_Z1.h5`, on Grackle's native \\((n\_{\rm H}, T)\\) grid instead of the \\((\rho, e\_{\rm int})\\) grid. It holds the net cooling function \\(\Lambda\_{\rm net}(n\_{\rm H}, T)\\), without photoelectric heating and Compton cooling, and the equilibrium electron fraction \\(x\_{e,\rm CIE}(n\_{\rm H}, T)\\). It is made by `extern/cooling/make_grackle_nT_table.py`, which takes the metallicity (`--zmet`), and it is used for hot gas in [ISM cooling and heating](ism_cooling.md).
 
 ### Source Grackle data files
 
