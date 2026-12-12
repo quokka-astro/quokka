@@ -9,6 +9,7 @@
 ///  - BurnState: the chemistry (density, temperature, energy, species);
 ///  - PhotochemBurnState: adds the chemical- and thermal-band radiation;
 ///  - DustyPhotochemBurnState: adds the absorption of chemical-band photons by dust.
+///  - ISMPhotochemBurnState: adds the FUV field G0, for the ISM network.
 
 #include "AMReX_Array.H"
 #include "AMReX_REAL.H"
@@ -68,6 +69,12 @@ struct DustyPhotochemBurnState : PhotochemBurnState<NumSpec, NumChemBands, VarsP
 
 	amrex::Real dust_kappa{};      ///< dust opacity to chemical-band photons
 	amrex::Real e_dust_absorbed{}; ///< energy density [erg cm^-3] of the chemical-band photons absorbed by dust during the burn
+};
+
+/// A photochemistry burn of a network with ISM cooling (Network::ism_cooling), which reads the FUV field of the cell.
+template <int NumSpec, int NumChemBands, int VarsPerGroup, int NumThermalBands>
+struct ISMPhotochemBurnState : PhotochemBurnState<NumSpec, NumChemBands, VarsPerGroup, NumThermalBands> {
+	amrex::Real G0{}; ///< FUV field [Habing units]
 };
 
 } // namespace quokka::microphysics

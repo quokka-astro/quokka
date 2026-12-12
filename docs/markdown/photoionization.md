@@ -312,3 +312,7 @@ incorrect temperatures and ionization fractions.
 
 **Correct setup:** set `cooling.enabled = 0` (it defaults to 1, and matters only with the `EOSTabulated` backend). The photoionization chemistry network handles all heating and cooling
 internally.
+
+## 5. Cooling and heating for galaxy simulations
+
+The network `thermophotochemistry_ism_handwritten` adds a cooling and heating model for galaxy and star-forming cloud simulations: hot gas, H II regions, the warm and cold neutral medium, and H\\(\_2\\)- and CO-dominated gas up to \\(n\_{\rm H}=10^5\ \mathrm{cm}^{-3}\\). It is described on its own page, [ISM cooling and heating](ism_cooling.md).

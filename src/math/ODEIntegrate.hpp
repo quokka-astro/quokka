@@ -133,7 +133,13 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void rk_adaptive_integrate(F const &rhs
 	// initial timestep
 	quokka::valarray<Real, N> ydot0{};
 	rhs(t0, y0, ydot0);
-	const Real dt_guess = 0.1 * min(abs(y0 / ydot0));
+	// (components with ydot0 = 0 are skipped: y0 / 0 would raise a divide-by-zero FPE, and the step is capped at t1 - t0 anyway)
+	Real dt_guess = t1 - t0;
+	for (int n = 0; n < N; ++n) {
+		if (ydot0[n] != 0.0) {
+			dt_guess = std::min(dt_guess, 0.1 * std::abs(y0[n] / ydot0[n]));
+		}
+	}
 	AMREX_ASSERT(dt_guess > 0.0);
 
 	// adaptive timestep controller
@@ -177,7 +183,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void rk_adaptive_integrate(F const &rhs
 
 				// compute new timestep with 'I' controller
 				// https://sundials.readthedocs.io/en/latest/arkode/Mathematics_link.html#i-controller
-				eta = std::pow(epsilon, -1.0 / static_cast<Real>(p));
+				// (a zero error would give pow(0, -1/p) = inf and a divide-by-zero FPE; inf is capped at eta_max below anyway)
+				eta = (epsilon == 0.0) ? eta_max : std::pow(epsilon, -1.0 / static_cast<Real>(p));
 
 				if (epsilon < 1.0) { // error passed
 					y = ynew;
