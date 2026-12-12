@@ -500,48 +500,50 @@ struct PrimordialChem {
 		ydot[11] = cse103 - cse104 - cse126 - cse127 + 1.9745379206285203e-6 * cse4 * state.xn[13] * state.xn[9] - cse71 - cse79 + cse84;
 		ydot[12] = cse127 + cse36 + cse82;
 		ydot[13] = cse104 - cse125 + cse68 - cse70 - cse84 - cse96;
-		ydot[14] = -std::pow(10.0, h2_escape_omukai_interp2d(cse8 * std::log(1.8700000000000004e+19 * std::pow(cse148, 0.66666666666666663)), cse29)) *
-			       cse162 * cse178 * state.xn[7] / (cse162 + cse178) -
-			   7.1777513203200001e-12 * cse121 + 7.1777513203200001e-12 * cse130 * cse3 * cse6 +
-			   8.9721891504000001e-13 * cse130 * cse46 * cse6 * state.xn[7] +
-			   7.6351727493269999e-21 * cse130 * cse98 * cse99 * state.xn[0] * state.xn[6] +
-			   1.8764692737407998e-21 * cse130 * state.xn[0] * state.xn[8] -
-			   0.00022681497676737728 * cse149 * cse40 *
-			       std::min(1.0, std::pow(4.5481987050602647e-5 * std::sqrt(M_PI) * std::sqrt(cse148) * cse149 * cse43 /
-							      std::max(9.9999999999999993e-41, cse147) +
-							  9.9999999999999993e-41,
-						      -2)) -
-			   7.1777513203200001e-12 * cse32 - 3.14385507830016e-21 * cse49 -
-			   5.6500000000000001e-36 * (-cse128 - cse63) * std::pow(redshift + 1.0, 4) * state.xn[1] -
-			   ((cse128 > state.T)
-				? (0.0)
-				: (std::pow(10.0, 21.93385 * cse132 +
-						      cse133 * std::pow(cse138, 4) *
-							  (-0.0036600000000000001 * cse132 + 6.1920000000000003e-5 * cse134 - 0.00066631000000000004 * cse136 +
-							   0.0025140000000000002 * cse137 + 0.0027499999999999998) -
-						      0.17333999999999999 * cse134 + 2.1990599999999998 * cse136 - 10.19097 * cse137 +
-						      std::pow(cse138, 3) * cse24 *
-							  (0.11864 * cse131 * cse8 - 0.001482 * cse134 + 0.017590000000000001 * cse135 * cse24 -
-							   0.073660000000000003 * cse137 - 0.076759999999999995) +
-						      std::pow(cse138, 2) * cse15 *
-							  (-1.06447 * cse132 + 0.0106 * cse134 - 0.13768 * cse136 + 0.62343000000000004 * cse137 + 0.54962) +
-						      cse138 * cse8 *
-							  (0.77951999999999999 * cse132 - 0.0083499999999999998 * cse134 + 0.11711000000000001 * cse136 -
-							   0.54262999999999995 * cse137 + 0.92432999999999998) -
-						      42.567880000000002) *
-				   state.xn[10])) -
-			   std::max(0.0, 2.1299999999999999e-27 * cse43 * (cse129 + 4.0 * state.xn[5]) * state.xn[1]) -
-			   std::max(0.0, 1.24e-13 * cse108 * std::pow(cse139, -1.5) * (1.0 + 0.29999999999999999 * std::exp(-94000.0 * cse141)) *
-						 std::exp(-470000.0 * cse141) +
-					     5.5399999999999998e-17 * cse108 * std::pow(cse139, -0.39700000000000002) * cse143 * std::exp(-473638.0 * cse141) +
-					     1.5499999999999999e-26 * cse108 * std::pow(cse139, 0.36470000000000002) +
-					     4.9500000000000001e-22 * cse108 * cse145 * std::exp(-631515.0 * cse141) +
-					     9.3799999999999993e-22 * cse111 * cse145 * std::exp(-285335.40000000002 * cse141) +
-					     3.4635323838154264e-26 * cse140 * cse90 + 1.3854129535261706e-25 * cse140 * state.xn[1] * state.xn[5] +
-					     1.2700000000000001e-21 * cse142 * cse144 * std::exp(-157809.10000000001 * cse141) +
-					     7.4999999999999996e-19 * cse144 * std::exp(-118348.0 * cse141) +
-					     5.0099999999999997e-27 * cse146 * std::exp(-55338.0 * cse141) +
-					     9.1000000000000001e-27 * cse146 * std::exp(-13179.0 * cse141));
+		ydot[14] =
+		    -7.1777513203200001e-12 * cse121 + 7.1777513203200001e-12 * cse130 * cse3 * cse6 +
+		    8.9721891504000001e-13 * cse130 * cse46 * cse6 * state.xn[7] + 7.6351727493269999e-21 * cse130 * cse98 * cse99 * state.xn[0] * state.xn[6] +
+		    1.8764692737407998e-21 * cse130 * state.xn[0] * state.xn[8] -
+		    0.00022681497676737728 * cse149 * cse40 *
+			std::min(1.0, std::pow(4.5481987050602647e-5 * std::sqrt(M_PI) * std::sqrt(cse148) * cse149 * cse43 /
+						       std::max(9.9999999999999993e-41, cse147) +
+						   9.9999999999999993e-41,
+					       -2)) -
+		    cse162 * cse178 * state.xn[7] *
+			std::min(1.0, std::pow(10.0, h2_escape_omukai_interp2d(cse8 * std::log(1.8700000000000004e+19 * std::pow(cse148, 0.66666666666666663)),
+									       cse29))) /
+			(cse162 + cse178) -
+		    7.1777513203200001e-12 * cse32 - 3.14385507830016e-21 * cse49 -
+		    5.6500000000000001e-36 * (-cse128 - cse63) * std::pow(redshift + 1.0, 4) * state.xn[1] -
+		    ((cse128 > state.T)
+			 ? (0.0)
+			 : (std::pow(10.0, 21.93385 * cse132 +
+					       cse133 * std::pow(cse138, 4) *
+						   (-0.0036600000000000001 * cse132 + 6.1920000000000003e-5 * cse134 - 0.00066631000000000004 * cse136 +
+						    0.0025140000000000002 * cse137 + 0.0027499999999999998) -
+					       0.17333999999999999 * cse134 + 2.1990599999999998 * cse136 - 10.19097 * cse137 +
+					       std::pow(cse138, 3) * cse24 *
+						   (0.11864 * cse131 * cse8 - 0.001482 * cse134 + 0.017590000000000001 * cse135 * cse24 -
+						    0.073660000000000003 * cse137 - 0.076759999999999995) +
+					       std::pow(cse138, 2) * cse15 *
+						   (-1.06447 * cse132 + 0.0106 * cse134 - 0.13768 * cse136 + 0.62343000000000004 * cse137 + 0.54962) +
+					       cse138 * cse8 *
+						   (0.77951999999999999 * cse132 - 0.0083499999999999998 * cse134 + 0.11711000000000001 * cse136 -
+						    0.54262999999999995 * cse137 + 0.92432999999999998) -
+					       42.567880000000002) *
+			    state.xn[10])) -
+		    std::max(0.0, 2.1299999999999999e-27 * cse43 * (cse129 + 4.0 * state.xn[5]) * state.xn[1]) -
+		    std::max(0.0, 1.24e-13 * cse108 * std::pow(cse139, -1.5) * (1.0 + 0.29999999999999999 * std::exp(-94000.0 * cse141)) *
+					  std::exp(-470000.0 * cse141) +
+				      5.5399999999999998e-17 * cse108 * std::pow(cse139, -0.39700000000000002) * cse143 * std::exp(-473638.0 * cse141) +
+				      1.5499999999999999e-26 * cse108 * std::pow(cse139, 0.36470000000000002) +
+				      4.9500000000000001e-22 * cse108 * cse145 * std::exp(-631515.0 * cse141) +
+				      9.3799999999999993e-22 * cse111 * cse145 * std::exp(-285335.40000000002 * cse141) +
+				      3.4635323838154264e-26 * cse140 * cse90 + 1.3854129535261706e-25 * cse140 * state.xn[1] * state.xn[5] +
+				      1.2700000000000001e-21 * cse142 * cse144 * std::exp(-157809.10000000001 * cse141) +
+				      7.4999999999999996e-19 * cse144 * std::exp(-118348.0 * cse141) +
+				      5.0099999999999997e-27 * cse146 * std::exp(-55338.0 * cse141) +
+				      9.1000000000000001e-27 * cse146 * std::exp(-13179.0 * cse141));
 		// $$JAFF END
 		// the energy's row: jaff's dE/dt, with E = rho e
 		ydot[NumSpec] /= state.rho;
@@ -1407,109 +1409,110 @@ struct PrimordialChem {
 		const amrex::Real cse711 = 1.0 / cse710;
 		const amrex::Real cse712 = cse3 * std::log(1.8700000000000004e+19 * std::pow(cse594, 0.66666666666666663));
 		const amrex::Real cse713 = std::pow(10.0, h2_escape_omukai_interp2d(cse712, cse10));
-		const amrex::Real cse714 = cse667 * cse713;
-		const amrex::Real cse715 = cse714 * state.xn[7];
-		const amrex::Real cse716 = cse711 * cse715;
-		const amrex::Real cse717 = std::pow(cse710, -2);
-		const amrex::Real cse718 = (((cse593 - 9.9999999999999993e-41 < 0) ? (0) : ((cse593 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse719 = cse35 * cse590 * cse591 * cse597 * cse600 * cse718 / cse595;
-		const amrex::Real cse720 = (((cse585 - 9.9999999999999993e-41 < 0) ? (0) : ((cse585 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse721 = std::pow(cse596, -2);
-		const amrex::Real cse722 = 9.0963974101205294e-5 * cse598;
-		const amrex::Real cse723 = std::pow(cse601, -3);
-		const amrex::Real cse724 = (((cse602 - 1.0 > 0) ? (0) : ((cse602 - 1.0 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse725 = cse585 * cse590 * cse608 * cse723 * cse724;
-		const amrex::Real cse726 = 2.73 * redshift + 2.73;
-		const amrex::Real cse727 = state.T < cse726;
-		const amrex::Real cse728 = std::min(10000.0, state.T);
-		const amrex::Real cse729 = std::log(cse728);
-		const amrex::Real cse730 = cse3 * cse729;
-		const amrex::Real cse731 = cse621 * std::pow(cse729, 4);
-		const amrex::Real cse732 = std::pow(cse729, 3);
-		const amrex::Real cse733 = cse20 * cse732;
-		const amrex::Real cse734 = std::pow(cse729, 2);
-		const amrex::Real cse735 = cse22 * cse734;
-		const amrex::Real cse736 = 0.77951999999999999 * cse730 - 0.0083499999999999998 * cse731 + 0.11711000000000001 * cse733 -
-					   0.54262999999999995 * cse735 + 0.92432999999999998;
-		const amrex::Real cse737 = std::max(0.01, state.xn[0]);
-		const amrex::Real cse738 = std::min(10000000000.0, cse737);
-		const amrex::Real cse739 = (((cse737 - 10000000000.0 > 0) ? (0) : ((cse737 - 10000000000.0 == 0) ? (1.0 / 2.0) : (1)))) *
-					   (((state.xn[0] - 0.01 < 0) ? (0) : ((state.xn[0] - 0.01 == 0) ? (1.0 / 2.0) : (1)))) / cse738;
-		const amrex::Real cse740 = std::log(cse738);
-		const amrex::Real cse741 = -1.06447 * cse730 + 0.0106 * cse731 - 0.13768 * cse733 + 0.62343000000000004 * cse735 + 0.54962;
-		const amrex::Real cse742 =
-		    0.017590000000000001 * cse20 * cse732 + 0.11864 * cse3 * cse729 - 0.001482 * cse731 - 0.073660000000000003 * cse735 - 0.076759999999999995;
-		const amrex::Real cse743 = std::pow(cse740, 2);
-		const amrex::Real cse744 = -0.0036600000000000001 * cse730 + 6.1920000000000003e-5 * cse731 - 0.00066631000000000004 * cse733 +
-					   0.0025140000000000002 * cse735 + 0.0027499999999999998;
-		const amrex::Real cse745 = std::pow(cse740, 3);
-		const amrex::Real cse746 = cse3 * cse740;
-		const amrex::Real cse747 = cse20 * cse745;
-		const amrex::Real cse748 = cse621 * std::pow(cse740, 4);
-		const amrex::Real cse749 = cse22 * cse743;
-		const amrex::Real cse750 = std::pow(10.0, 21.93385 * cse730 - 0.17333999999999999 * cse731 + 2.1990599999999998 * cse733 - 10.19097 * cse735 +
-							      cse736 * cse746 + cse741 * cse749 + cse742 * cse747 + cse744 * cse748 - 42.567880000000002);
-		const amrex::Real cse751 = cse750 * state.xn[10];
-		const amrex::Real cse752 = 5.6500000000000001e-36 * std::pow(redshift + 1.0, 4);
-		const amrex::Real cse753 = cse592 + 4.0 * state.xn[5];
-		const amrex::Real cse754 = cse35 * state.xn[1];
-		const amrex::Real cse755 = 2.1299999999999999e-27 * cse753;
-		const amrex::Real cse756 = (((cse754 * cse755 < 0) ? (0) : ((cse754 * cse755 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse757 =
+		const amrex::Real cse714 = std::min(1.0, cse713);
+		const amrex::Real cse715 = cse667 * cse714;
+		const amrex::Real cse716 = cse715 * state.xn[7];
+		const amrex::Real cse717 = cse711 * cse716;
+		const amrex::Real cse718 = std::pow(cse710, -2);
+		const amrex::Real cse719 = (((cse593 - 9.9999999999999993e-41 < 0) ? (0) : ((cse593 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse720 = cse35 * cse590 * cse591 * cse597 * cse600 * cse719 / cse595;
+		const amrex::Real cse721 = (((cse585 - 9.9999999999999993e-41 < 0) ? (0) : ((cse585 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse722 = std::pow(cse596, -2);
+		const amrex::Real cse723 = 9.0963974101205294e-5 * cse598;
+		const amrex::Real cse724 = std::pow(cse601, -3);
+		const amrex::Real cse725 = (((cse602 - 1.0 > 0) ? (0) : ((cse602 - 1.0 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse726 = cse585 * cse590 * cse608 * cse724 * cse725;
+		const amrex::Real cse727 = 2.73 * redshift + 2.73;
+		const amrex::Real cse728 = state.T < cse727;
+		const amrex::Real cse729 = std::min(10000.0, state.T);
+		const amrex::Real cse730 = std::log(cse729);
+		const amrex::Real cse731 = cse3 * cse730;
+		const amrex::Real cse732 = cse621 * std::pow(cse730, 4);
+		const amrex::Real cse733 = std::pow(cse730, 3);
+		const amrex::Real cse734 = cse20 * cse733;
+		const amrex::Real cse735 = std::pow(cse730, 2);
+		const amrex::Real cse736 = cse22 * cse735;
+		const amrex::Real cse737 = 0.77951999999999999 * cse731 - 0.0083499999999999998 * cse732 + 0.11711000000000001 * cse734 -
+					   0.54262999999999995 * cse736 + 0.92432999999999998;
+		const amrex::Real cse738 = std::max(0.01, state.xn[0]);
+		const amrex::Real cse739 = std::min(10000000000.0, cse738);
+		const amrex::Real cse740 = (((cse738 - 10000000000.0 > 0) ? (0) : ((cse738 - 10000000000.0 == 0) ? (1.0 / 2.0) : (1)))) *
+					   (((state.xn[0] - 0.01 < 0) ? (0) : ((state.xn[0] - 0.01 == 0) ? (1.0 / 2.0) : (1)))) / cse739;
+		const amrex::Real cse741 = std::log(cse739);
+		const amrex::Real cse742 = -1.06447 * cse731 + 0.0106 * cse732 - 0.13768 * cse734 + 0.62343000000000004 * cse736 + 0.54962;
+		const amrex::Real cse743 =
+		    0.017590000000000001 * cse20 * cse733 + 0.11864 * cse3 * cse730 - 0.001482 * cse732 - 0.073660000000000003 * cse736 - 0.076759999999999995;
+		const amrex::Real cse744 = std::pow(cse741, 2);
+		const amrex::Real cse745 = -0.0036600000000000001 * cse731 + 6.1920000000000003e-5 * cse732 - 0.00066631000000000004 * cse734 +
+					   0.0025140000000000002 * cse736 + 0.0027499999999999998;
+		const amrex::Real cse746 = std::pow(cse741, 3);
+		const amrex::Real cse747 = cse3 * cse741;
+		const amrex::Real cse748 = cse20 * cse746;
+		const amrex::Real cse749 = cse621 * std::pow(cse741, 4);
+		const amrex::Real cse750 = cse22 * cse744;
+		const amrex::Real cse751 = std::pow(10.0, 21.93385 * cse731 - 0.17333999999999999 * cse732 + 2.1990599999999998 * cse734 - 10.19097 * cse736 +
+							      cse737 * cse747 + cse742 * cse750 + cse743 * cse748 + cse745 * cse749 - 42.567880000000002);
+		const amrex::Real cse752 = cse751 * state.xn[10];
+		const amrex::Real cse753 = 5.6500000000000001e-36 * std::pow(redshift + 1.0, 4);
+		const amrex::Real cse754 = cse592 + 4.0 * state.xn[5];
+		const amrex::Real cse755 = cse35 * state.xn[1];
+		const amrex::Real cse756 = 2.1299999999999999e-27 * cse754;
+		const amrex::Real cse757 = (((cse755 * cse756 < 0) ? (0) : ((cse755 * cse756 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse758 =
 		    500000.0 * cse16 * cse581 - cse614 * (-16800.0 * cse49 * cse577 / std::pow(cse576, 2) - 512000.0 * cse53 * cse574 * cse650);
-		const amrex::Real cse758 = 1.0 / cse728;
-		const amrex::Real cse759 = (((state.T - 10000.0 > 0) ? (0) : ((state.T - 10000.0 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse760 = cse758 * cse759;
-		const amrex::Real cse761 = cse3 * cse760;
-		const amrex::Real cse762 = cse22 * cse729 * cse760;
-		const amrex::Real cse763 = cse621 * cse732 * cse760;
-		const amrex::Real cse764 = cse20 * cse734 * cse760;
-		const amrex::Real cse765 = (((state.T - 10.0 < 0) ? (0) : ((state.T - 10.0 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse766 = cse352 * cse765;
-		const amrex::Real cse767 = std::pow(cse530, -3.5) * cse766;
-		const amrex::Real cse768 = cse167 * cse765;
-		const amrex::Real cse769 = std::pow(cse530, -5.5511151231257827e-17) / std::pow(cse545, 2);
-		const amrex::Real cse770 = cse546 / cse544;
-		const amrex::Real cse771 = cse765 * state.xn[1];
-		const amrex::Real cse772 = cse771 * state.xn[5];
-		const amrex::Real cse773 = std::pow(cse532, -2);
-		const amrex::Real cse774 = cse771 * cse773;
-		const amrex::Real cse775 = cse540 * state.xn[0];
-		const amrex::Real cse776 = cse560 * cse766;
-		const amrex::Real cse777 = cse551 * cse766;
-		const amrex::Real cse778 = cse533 * cse777;
-		const amrex::Real cse779 = 1.0 / cse531;
-		const amrex::Real cse780 = cse536 * state.xn[0];
-		const amrex::Real cse781 = std::pow(cse530, -3.0 / 2.0);
-		const amrex::Real cse782 = cse534 * cse765;
-		const amrex::Real cse783 = cse775 * cse782;
-		const amrex::Real cse784 = cse555 * cse782;
-		const amrex::Real cse785 = cse533 * cse776;
-		const amrex::Real cse786 = cse566 * cse765;
-		const amrex::Real cse787 = std::pow(cse530, -0.66869999999999996) * cse773 * cse786 * state.xn[4];
-		const amrex::Real cse788 = cse565 * cse786;
-		const amrex::Real cse789 = std::pow(cse530, -2.1686999999999999) * cse788;
-		const amrex::Real cse790 = std::pow(cse530, -1.1687000000000001) * cse788;
-		const amrex::Real cse791 = cse709 * cse711 * cse713;
-		const amrex::Real cse792 = cse667 * cse791;
-		const amrex::Real cse793 = cse792 * state.xn[7];
-		const amrex::Real cse794 = cse616 * cse63;
-		const amrex::Real cse795 = cse1 * cse654 * cse657;
-		const amrex::Real cse796 = cse1 * cse656 * cse660;
-		const amrex::Real cse797 = cse1 * cse619 * cse659;
-		const amrex::Real cse798 = cse1 * cse618 * cse622;
-		const amrex::Real cse799 = cse1 * cse621 * cse624;
-		const amrex::Real cse800 = cse1 * cse20 * cse626;
-		const amrex::Real cse801 =
+		const amrex::Real cse759 = 1.0 / cse729;
+		const amrex::Real cse760 = (((state.T - 10000.0 > 0) ? (0) : ((state.T - 10000.0 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse761 = cse759 * cse760;
+		const amrex::Real cse762 = cse3 * cse761;
+		const amrex::Real cse763 = cse22 * cse730 * cse761;
+		const amrex::Real cse764 = cse621 * cse733 * cse761;
+		const amrex::Real cse765 = cse20 * cse735 * cse761;
+		const amrex::Real cse766 = (((state.T - 10.0 < 0) ? (0) : ((state.T - 10.0 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse767 = cse352 * cse766;
+		const amrex::Real cse768 = std::pow(cse530, -3.5) * cse767;
+		const amrex::Real cse769 = cse167 * cse766;
+		const amrex::Real cse770 = std::pow(cse530, -5.5511151231257827e-17) / std::pow(cse545, 2);
+		const amrex::Real cse771 = cse546 / cse544;
+		const amrex::Real cse772 = cse766 * state.xn[1];
+		const amrex::Real cse773 = cse772 * state.xn[5];
+		const amrex::Real cse774 = std::pow(cse532, -2);
+		const amrex::Real cse775 = cse772 * cse774;
+		const amrex::Real cse776 = cse540 * state.xn[0];
+		const amrex::Real cse777 = cse560 * cse767;
+		const amrex::Real cse778 = cse551 * cse767;
+		const amrex::Real cse779 = cse533 * cse778;
+		const amrex::Real cse780 = 1.0 / cse531;
+		const amrex::Real cse781 = cse536 * state.xn[0];
+		const amrex::Real cse782 = std::pow(cse530, -3.0 / 2.0);
+		const amrex::Real cse783 = cse534 * cse766;
+		const amrex::Real cse784 = cse776 * cse783;
+		const amrex::Real cse785 = cse555 * cse783;
+		const amrex::Real cse786 = cse533 * cse777;
+		const amrex::Real cse787 = cse566 * cse766;
+		const amrex::Real cse788 = std::pow(cse530, -0.66869999999999996) * cse774 * cse787 * state.xn[4];
+		const amrex::Real cse789 = cse565 * cse787;
+		const amrex::Real cse790 = std::pow(cse530, -2.1686999999999999) * cse789;
+		const amrex::Real cse791 = std::pow(cse530, -1.1687000000000001) * cse789;
+		const amrex::Real cse792 =
+		    cse667 * cse709 * cse711 * cse713 * state.xn[7] * (((cse713 - 1.0 > 0) ? (0) : ((cse713 - 1.0 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse793 = cse616 * cse63;
+		const amrex::Real cse794 = cse1 * cse654 * cse657;
+		const amrex::Real cse795 = cse1 * cse656 * cse660;
+		const amrex::Real cse796 = cse1 * cse619 * cse659;
+		const amrex::Real cse797 = cse1 * cse618 * cse622;
+		const amrex::Real cse798 = cse1 * cse621 * cse624;
+		const amrex::Real cse799 = cse1 * cse20 * cse626;
+		const amrex::Real cse800 =
 		    ((cse653) ? (1.8719999999999998e-14 * cse40 * cse646 + 3.9261999999999998e-15 * cse40 * cse647 + 1.53e-21 * cse40 * cse648 +
 				 3.2860556719809434e-26 * cse652 * std::pow(state.T, -0.24000000000000021) +
 				 1.8746122480121903e-32 * cse652 * std::pow(state.T, 2.7599999999999998) -
 				 6.2968615725975507e-40 * cse651 * std::pow(state.T, 4.8599999999999994) / std::pow(cse649, 2))
-			      : ((cse663) ? (cse662 * (11.55760367482214 * cse4 - 7.2479875549080308 * cse794 + 33.455408266588918 * cse795 -
-						       35.698903039375494 * cse796 - 54.526167351293466 * cse797 + 62.988078688261993 * cse798 +
-						       22.762583481781927 * cse799 - 32.574051224421225 * cse800))
+			      : ((cse663) ? (cse662 * (11.55760367482214 * cse4 - 7.2479875549080308 * cse793 + 33.455408266588918 * cse794 -
+						       35.698903039375494 * cse795 - 54.526167351293466 * cse796 + 62.988078688261993 * cse797 +
+						       22.762583481781927 * cse798 - 32.574051224421225 * cse799))
 					  : (-1.106266735881297e-22 * cse665 * (((cse664 - 306.0 > 0) ? (0) : ((cse664 - 306.0 == 0) ? (1.0 / 2.0) : (1)))) /
 					     std::pow(cse666, 2))));
+		const amrex::Real cse801 = cse709 * cse711 * cse714;
 		const amrex::Real cse802 = ((cse675) ? (0)
 						     : (cse674 * (2.7099730326467397e+23 * cse1 * cse3 * cse669 * cse673 / std::pow(cse670, 2) -
 								  1.944431659392777e-42 * cse4 * cse668 * cse671 / std::pow(cse672, 2))));
@@ -1520,31 +1523,31 @@ struct PrimordialChem {
 		const amrex::Real cse805 = 1.002560385050777e-22 * cse803 * state.xn[3];
 		const amrex::Real cse806 =
 		    cse676 * ((cse702) ? (2.3025850929940459 * cse701 *
-					  (16.815729999999999 * cse4 + 193.48631 * cse794 + 564.87323200000003 * cse795 + 2549.0112199999999 * cse796 +
-					   4810.87482 * cse797 + 4918.3787999999995 * cse798 + 2938.8660399999999 * cse799 + 1029.5753999999999 * cse800) *
+					  (16.815729999999999 * cse4 + 193.48631 * cse793 + 564.87323200000003 * cse794 + 2549.0112199999999 * cse795 +
+					   4810.87482 * cse796 + 4918.3787999999995 * cse797 + 2938.8660399999999 * cse798 + 1029.5753999999999 * cse799) *
 					  (((cse699 - 51.928795999999998 > 0) ? (0) : ((cse699 - 51.928795999999998 == 0) ? (1.0 / 2.0) : (1)))))
-				       : (cse704 * (3.8689780091986448 * cse4 + 4.297112944704045 * cse794 - 117.34186576967058 * cse795 +
-						    103.76942484394611 * cse796 + 123.18901581604325 * cse797 - 101.40241318979159 * cse798 -
-						    43.540996231705549 * cse799 + 27.91190909651122 * cse800))) +
+				       : (cse704 * (3.8689780091986448 * cse4 + 4.297112944704045 * cse793 - 117.34186576967058 * cse794 +
+						    103.76942484394611 * cse795 + 123.18901581604325 * cse796 - 101.40241318979159 * cse797 -
+						    43.540996231705549 * cse798 + 27.91190909651122 * cse799))) +
 		    cse678 * cse802 +
-		    cse679 * (3.0182298984217999 * cse1 * cse20 * cse626 + 4.8223900769399082 * cse1 * cse3 - 3.5529549287336835 * cse794 -
-			      0.3872755400043702 * cse798 - 1.3735579540080118 * cse799) +
+		    cse679 * (3.0182298984217999 * cse1 * cse20 * cse626 + 4.8223900769399082 * cse1 * cse3 - 3.5529549287336835 * cse793 -
+			      0.3872755400043702 * cse797 - 1.3735579540080118 * cse798) +
 		    cse705 * cse802 +
 		    ((cse691) ? (cse804)
-			      : ((cse663) ? (cse693 * (3.6184459289309552 * cse4 + 0.0708789387907936 * cse794 + 3.7035619079275177 * cse798 -
-						       4.6974781513675152 * cse799 - 1.6316107607322889 * cse800))
+			      : ((cse663) ? (cse693 * (3.6184459289309552 * cse4 + 0.0708789387907936 * cse793 + 3.7035619079275177 * cse797 -
+						       4.6974781513675152 * cse798 - 1.6316107607322889 * cse799))
 					  : (cse804))) +
 		    ((cse691) ? (cse805)
-			      : ((cse663) ? (cse697 * (5.0409049417480247 * cse4 - 3.7541549062629067 * cse794 + 2.2094886994529301 * cse798 -
-						       1.528565035159452 * cse799 + 2.0057552335975877 * cse800))
+			      : ((cse663) ? (cse697 * (5.0409049417480247 * cse4 - 3.7541549062629067 * cse793 + 2.2094886994529301 * cse797 -
+						       1.528565035159452 * cse798 + 2.0057552335975877 * cse799))
 					  : (cse805))) +
 		    ((cse629)
-			 ? (cse706 * (86.079180274567719 * cse4 + 267.76838492252847 * cse794 + 44.301288185112313 * cse798 + 185.67890535151699 * cse799 +
-				      336.10445235294861 * cse800))
-			 : ((cse631) ? (cse707 * (8.2184944748967013 * cse1 * cse3 - 52.189748993977005 * cse794 - 48.951834264235494 * cse798 -
-						  196.44057098336626 * cse799 - 192.38155095558542 * cse800))
-				     : ((cse633) ? (cse708 * (10.695627721640689 * cse4 - 17.135767342440825 * cse794 + 17.889115159724135 * cse798 -
-							      50.756388852554174 * cse799 + 41.010708268606813 * cse800))
+			 ? (cse706 * (86.079180274567719 * cse4 + 267.76838492252847 * cse793 + 44.301288185112313 * cse797 + 185.67890535151699 * cse798 +
+				      336.10445235294861 * cse799))
+			 : ((cse631) ? (cse707 * (8.2184944748967013 * cse1 * cse3 - 52.189748993977005 * cse793 - 48.951834264235494 * cse797 -
+						  196.44057098336626 * cse798 - 192.38155095558542 * cse799))
+				     : ((cse633) ? (cse708 * (10.695627721640689 * cse4 - 17.135767342440825 * cse793 + 17.889115159724135 * cse797 -
+							      50.756388852554174 * cse798 + 41.010708268606813 * cse799))
 						 : (1.862314467912518e-22 * state.xn[0] *
 						    ((cse643) ? (0)
 							      : (cse642 * (104.53720149407434 * cse1 * cse3 * cse634 * cse636 * cse641 / std::pow(cse637, 2) -
@@ -1552,46 +1555,46 @@ struct PrimordialChem {
 		const amrex::Real cse807 =
 		    cse0 *
 		    (-1.100349277405056e-21 * cse105 - 3.2067321798661635e-16 * cse106 + 7.1777513203200001e-12 * cse15 * cse17 * cse584 +
-		     7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse757 + 8.9721891504000001e-13 * cse17 * cse584 * cse91 * state.xn[7] +
+		     7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse758 + 8.9721891504000001e-13 * cse17 * cse584 * cse91 * state.xn[7] +
 		     7.6351727493269999e-21 * cse194 * cse196 * cse584 * state.xn[0] * state.xn[6] +
-		     7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse757 * state.xn[0] * state.xn[6] +
+		     7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse758 * state.xn[0] * state.xn[6] +
 		     7.6351727493269999e-21 * cse198 * cse199 * cse200 * cse584 * state.xn[0] * state.xn[6] +
-		     8.9721891504000001e-13 * cse218 * cse611 * cse757 * cse91 * state.xn[7] - 0.00090725990706950913 * cse30 * cse585 * cse604 -
-		     1.0649999999999999e-27 * cse36 * cse753 * cse756 * state.xn[1] -
-		     2.3025850929940459 * cse4 * cse793 * h2_escape_omukai_interp2d_partial_1(cse712, cse10) -
-		     cse572 * (-1.8600000000000002e-13 * std::pow(cse530, -2.5) * cse557 * cse766 +
-			       2.62395452e-11 * std::pow(cse530, -2.3970000000000002) * cse778 - 2.1993800000000001e-17 * std::pow(cse530, -1.397) * cse778 -
-			       8.7595091186664108e-20 * std::pow(cse530, -0.89700000000000002) * cse773 * cse777 +
-			       5.6528500000000003e-27 * std::pow(cse530, -0.63529999999999998) * cse766 - 1.4831082226189699e-24 * cse555 * cse774 +
-			       5.8280000000000003e-8 * cse557 * cse767 - 7.9215055387217896e-30 * cse563 * cse787 + 2.7724337999999999e-22 * cse563 * cse789 -
-			       8.4518699999999992e-28 * cse563 * cse790 - 1.4388363353766127e-29 * cse570 * cse787 + 1.199289e-22 * cse570 * cse789 -
-			       1.53517e-27 * cse570 * cse790 + 3.4968000000000002e-9 * cse767 * std::exp(-564000.0 * cse535) -
-			       1.5297388367893351e-30 * cse768 * cse769 + 1.0390597151446279e-26 * cse768 * cse770 - 6.1189553471573405e-30 * cse769 * cse772 +
-			       4.1562388605785114e-26 * cse770 * cse772 - 7.8266372089167394e-25 * cse773 * cse776 - 2.0080463142069211e-24 * cse774 * cse775 -
-			       1.1858541225631422e-21 * cse774 * cse779 * cse780 + 6.3500000000000003e-22 * cse779 * cse783 +
-			       4.6899999999999997e-22 * cse779 * cse784 + 2.4750000000000001e-22 * cse779 * cse785 + 2.0041755700000002e-16 * cse781 * cse783 +
-			       2.6764460520000001e-16 * cse781 * cse784 + 3.12599925e-16 * cse781 * cse785 +
-			       8.8760999999999989e-14 * cse780 * cse782 / std::pow(cse530, 2)) +
-		     1.0315995836216594e-8 * std::pow(cse585, 2) * cse591 * cse595 * cse597 * cse723 * cse724 * std::pow(state.T, 7.0 / 2.0) *
+		     8.9721891504000001e-13 * cse218 * cse611 * cse758 * cse91 * state.xn[7] - 0.00090725990706950913 * cse30 * cse585 * cse604 -
+		     1.0649999999999999e-27 * cse36 * cse754 * cse757 * state.xn[1] -
+		     2.3025850929940459 * cse4 * cse792 * h2_escape_omukai_interp2d_partial_1(cse712, cse10) -
+		     cse572 * (-1.8600000000000002e-13 * std::pow(cse530, -2.5) * cse557 * cse767 +
+			       2.62395452e-11 * std::pow(cse530, -2.3970000000000002) * cse779 - 2.1993800000000001e-17 * std::pow(cse530, -1.397) * cse779 -
+			       8.7595091186664108e-20 * std::pow(cse530, -0.89700000000000002) * cse774 * cse778 +
+			       5.6528500000000003e-27 * std::pow(cse530, -0.63529999999999998) * cse767 - 1.4831082226189699e-24 * cse555 * cse775 +
+			       5.8280000000000003e-8 * cse557 * cse768 - 7.9215055387217896e-30 * cse563 * cse788 + 2.7724337999999999e-22 * cse563 * cse790 -
+			       8.4518699999999992e-28 * cse563 * cse791 - 1.4388363353766127e-29 * cse570 * cse788 + 1.199289e-22 * cse570 * cse790 -
+			       1.53517e-27 * cse570 * cse791 + 3.4968000000000002e-9 * cse768 * std::exp(-564000.0 * cse535) -
+			       1.5297388367893351e-30 * cse769 * cse770 + 1.0390597151446279e-26 * cse769 * cse771 - 6.1189553471573405e-30 * cse770 * cse773 +
+			       4.1562388605785114e-26 * cse771 * cse773 - 7.8266372089167394e-25 * cse774 * cse777 - 2.0080463142069211e-24 * cse775 * cse776 -
+			       1.1858541225631422e-21 * cse775 * cse780 * cse781 + 6.3500000000000003e-22 * cse780 * cse784 +
+			       4.6899999999999997e-22 * cse780 * cse785 + 2.4750000000000001e-22 * cse780 * cse786 + 2.0041755700000002e-16 * cse782 * cse784 +
+			       2.6764460520000001e-16 * cse782 * cse785 + 3.12599925e-16 * cse782 * cse786 +
+			       8.8760999999999989e-14 * cse781 * cse783 / std::pow(cse530, 2)) +
+		     1.0315995836216594e-8 * std::pow(cse585, 2) * cse591 * cse595 * cse597 * cse724 * cse725 * std::pow(state.T, 7.0 / 2.0) *
 			 ((cse586) ? (0.0) : (std::pow(10.0, 2.0000840000000002 * cse588 + 4.2997800000000002))) -
-		     cse610 * cse98 + 1.8764692737407998e-21 * cse611 * cse757 * state.xn[0] * state.xn[8] - cse709 * cse715 * cse717 * (-cse801 - cse806) -
-		     cse716 * cse806 - cse752 * state.xn[1] - cse791 * cse801 * state.xn[7] - 7.1777513203200001e-12 * cse90 -
-		     ((cse727)
+		     cse610 * cse98 + 1.8764692737407998e-21 * cse611 * cse758 * state.xn[0] * state.xn[8] - cse709 * cse716 * cse718 * (-cse800 - cse806) -
+		     cse717 * cse806 - cse753 * state.xn[1] - cse800 * cse801 * state.xn[7] - 7.1777513203200001e-12 * cse90 -
+		     ((cse728)
 			  ? (0)
-			  : (cse751 *
-			     (2.3025850929940459 * cse746 *
-				  (0.35133000000000003 * cse20 * cse734 * cse758 * cse759 + 0.77951999999999999 * cse3 * cse758 * cse759 -
-				   1.0852599999999999 * cse762 - 0.033399999999999999 * cse763) +
-			      2.3025850929940459 * cse747 *
-				  (0.052770000000000004 * cse20 * cse734 * cse758 * cse759 + 0.11864 * cse3 * cse758 * cse759 - 0.14732000000000001 * cse762 -
-				   0.0059280000000000001 * cse763) +
+			  : (cse752 *
+			     (2.3025850929940459 * cse747 *
+				  (0.35133000000000003 * cse20 * cse735 * cse759 * cse760 + 0.77951999999999999 * cse3 * cse759 * cse760 -
+				   1.0852599999999999 * cse763 - 0.033399999999999999 * cse764) +
 			      2.3025850929940459 * cse748 *
-				  (-0.0036600000000000001 * cse761 + 0.0050280000000000004 * cse762 + 0.00024768000000000001 * cse763 -
-				   0.0019989300000000003 * cse764) +
-			      2.3025850929940459 * cse749 * (-1.06447 * cse761 + 1.2468600000000001 * cse762 + 0.0424 * cse763 - 0.41303999999999996 * cse764) +
-			      50.504556041967454 * cse761 - 46.931151210299063 * cse762 - 1.5965204000783517 * cse763 + 15.190568323798459 * cse764))));
+				  (0.052770000000000004 * cse20 * cse735 * cse759 * cse760 + 0.11864 * cse3 * cse759 * cse760 - 0.14732000000000001 * cse763 -
+				   0.0059280000000000001 * cse764) +
+			      2.3025850929940459 * cse749 *
+				  (-0.0036600000000000001 * cse762 + 0.0050280000000000004 * cse763 + 0.00024768000000000001 * cse764 -
+				   0.0019989300000000003 * cse765) +
+			      2.3025850929940459 * cse750 * (-1.06447 * cse762 + 1.2468600000000001 * cse763 + 0.0424 * cse764 - 0.41303999999999996 * cse765) +
+			      50.504556041967454 * cse762 - 46.931151210299063 * cse763 - 1.5965204000783517 * cse764 + 15.190568323798459 * cse765))));
 		const amrex::Real cse808 = cse807 * state.T;
-		const amrex::Real cse809 = 1.5350567286626973 * cse3 * 1.0 / cse594 * cse718 * cse793 * h2_escape_omukai_interp2d_partial_0(cse712, cse10);
+		const amrex::Real cse809 = 1.5350567286626973 * cse3 * 1.0 / cse594 * cse719 * cse792 * h2_escape_omukai_interp2d_partial_0(cse712, cse10);
 		const amrex::Real cse810 = 2.0709734999999996e-16 * cse808 + cse809;
 		const amrex::Real cse811 = cse533 * state.xn[0];
 		const amrex::Real cse812 = cse553 * cse567;
@@ -1599,11 +1602,11 @@ struct PrimordialChem {
 		const amrex::Real cse814 = ((cse586) ? (0) : (2.0976012092516549e-27 * cse606));
 		const amrex::Real cse815 = cse585 * cse609;
 		const amrex::Real cse816 = ((cse702) ? (cse700) : (cse703));
-		const amrex::Real cse817 = cse585 * cse722;
+		const amrex::Real cse817 = cse585 * cse723;
 		const amrex::Real cse818 = cse572 * state.xn[1];
 		const amrex::Real cse819 = ((cse586) ? (0) : (3.8520690258465435e-24 * cse606));
 		const amrex::Real cse820 = ((cse691) ? (cse689) : ((cse663) ? (cse692) : (cse689)));
-		const amrex::Real cse821 = cse754 * cse756;
+		const amrex::Real cse821 = cse755 * cse757;
 		const amrex::Real cse822 = cse810 + 2.1299999999999999e-27 * cse821;
 		const amrex::Real cse823 = 1000000.0 * cse216 * cse224 * cse580 - cse613 * cse614;
 		const amrex::Real cse824 = -7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse823 -
@@ -1846,79 +1849,79 @@ struct PrimordialChem {
 		    1.79443783008e-12 * cse218 * cse584 * state.xn[0] * state.xn[7] + 8.9721891504000001e-13 * cse218 * cse611 * cse615 * cse91 * state.xn[7] -
 		    cse238 * cse610 - 7.1777513203200001e-12 * cse472 - cse572 * (cse538 + cse542) - cse573 + 1.8764692737407998e-21 * cse584 * state.xn[8] -
 		    3.7963678410886333e-28 * cse605 - cse607 * cse609 + 1.8764692737407998e-21 * cse611 * cse615 * state.xn[0] * state.xn[8] +
-		    cse645 * cse667 * cse709 * cse713 * cse717 * state.xn[7] - cse645 * cse716 -
-		    cse725 * (1.5225304382329667e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 1.5225304382329667e-28 * cse599 -
-			      cse607 * cse722 - cse719) -
+		    cse645 * cse667 * cse709 * cse714 * cse718 * state.xn[7] - cse645 * cse717 -
+		    cse726 * (1.5225304382329667e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 1.5225304382329667e-28 * cse599 -
+			      cse607 * cse723 - cse720) -
 		    cse810 -
-		    ((cse727) ? (0)
-			      : (cse751 * (6.9077552789821377 * cse20 * cse739 * cse742 * cse743 + 4.6051701859880918 * cse22 * cse739 * cse740 * cse741 +
-					   2.3025850929940459 * cse3 * cse736 * cse739 + 9.2103403719761836 * cse621 * cse739 * cse744 * cse745)));
-		jac(14, 1) = -cse35 * cse755 * cse756 -
+		    ((cse728) ? (0)
+			      : (cse752 * (6.9077552789821377 * cse20 * cse740 * cse743 * cse744 + 4.6051701859880918 * cse22 * cse740 * cse741 * cse742 +
+					   2.3025850929940459 * cse3 * cse737 * cse740 + 9.2103403719761836 * cse621 * cse740 * cse745 * cse746)));
+		jac(14, 1) = -cse35 * cse756 * cse757 -
 			     cse572 * (cse531 * cse541 * cse811 + cse537 * cse811 + cse543 * state.xn[4] + cse548 * state.xn[2] + cse550 + cse552 * cse565 +
 				       cse556 * cse559 + cse558 * state.xn[4] + cse562 * state.xn[4] + 1.0019999999999999e-26 * cse563 * cse812 +
 				       1.82e-26 * cse570 * cse812) -
-			     2.0661446545487749e-31 * cse605 + cse667 * cse676 * cse709 * cse713 * cse717 * cse816 * state.xn[7] - cse676 * cse716 * cse816 -
-			     cse725 * (8.2862574387438134e-32 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 8.2862574387438134e-32 * cse599 -
-				       cse719 - cse814 * cse817) -
-			     cse752 * (-cse132 - cse726) - cse810 - cse813 * state.xn[7] - cse814 * cse815;
-		jac(14, 2) = -cse548 * cse818 - 3.7943016964340845e-28 * cse605 + cse667 * cse709 * cse713 * cse717 * cse820 * state.xn[7] - cse716 * cse820 -
-			     cse725 * (1.5217018124890923e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 1.5217018124890923e-28 * cse599 -
-				       cse719 - cse817 * cse819) -
+			     2.0661446545487749e-31 * cse605 + cse667 * cse676 * cse709 * cse714 * cse718 * cse816 * state.xn[7] - cse676 * cse717 * cse816 -
+			     cse726 * (8.2862574387438134e-32 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 8.2862574387438134e-32 * cse599 -
+				       cse720 - cse814 * cse817) -
+			     cse753 * (-cse132 - cse727) - cse810 - cse813 * state.xn[7] - cse814 * cse815;
+		jac(14, 2) = -cse548 * cse818 - 3.7943016964340845e-28 * cse605 + cse667 * cse709 * cse714 * cse718 * cse820 * state.xn[7] - cse717 * cse820 -
+			     cse726 * (1.5217018124890923e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 1.5217018124890923e-28 * cse599 -
+				       cse720 - cse817 * cse819) -
 			     cse815 * cse819 - cse822 - cse824;
 		jac(14, 3) = -9.3799999999999993e-22 * cse539 * cse554 * cse572 - 1.5075196190800003e-27 * cse605 +
-			     cse667 * cse709 * cse713 * cse717 * cse826 * state.xn[7] - cse716 * cse826 -
-			     cse725 * (6.0458959783636022e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 6.0458959783636022e-28 * cse599 -
-				       cse719 - cse817 * cse825) -
+			     cse667 * cse709 * cse714 * cse718 * cse826 * state.xn[7] - cse717 * cse826 -
+			     cse726 * (6.0458959783636022e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 6.0458959783636022e-28 * cse599 -
+				       cse720 - cse817 * cse825) -
 			     cse810 - cse815 * cse825;
 		jac(14, 4) = -cse572 * (cse534 * cse552 + cse539 * cse561 + cse543 * state.xn[1] + cse558 * state.xn[1] + cse564 * cse827 + cse571 * cse827) -
 			     1.5073130046145454e-27 * cse605 -
-			     cse725 * (6.0450673526197277e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 6.0450673526197277e-28 * cse599 -
-				       cse719 - cse817 * cse828) -
+			     cse726 * (6.0450673526197277e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 6.0450673526197277e-28 * cse599 -
+				       cse720 - cse817 * cse828) -
 			     cse815 * cse828 - cse822;
 		jac(14, 5) = -cse549 * cse818 - 1.5071063901490905e-27 * cse605 -
-			     cse725 * (6.0442387268758533e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 6.0442387268758533e-28 * cse599 -
-				       cse719 - cse817 * cse829) -
+			     cse726 * (6.0442387268758533e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 6.0442387268758533e-28 * cse599 -
+				       cse720 - cse817 * cse829) -
 			     cse810 - cse815 * cse829 - 8.5199999999999994e-27 * cse821;
 		jac(14, 6) = 7.6351727493269999e-21 * cse194 * cse200 * cse584 * state.xn[0] - 3.7984339857431822e-28 * cse605 -
-			     cse725 * (1.5233590639768411e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 1.5233590639768411e-28 * cse599 -
-				       cse719 - cse817 * cse830) -
+			     cse726 * (1.5233590639768411e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 1.5233590639768411e-28 * cse599 -
+				       cse720 - cse817 * cse830) -
 			     cse810 - cse815 * cse830 - cse824;
 		jac(14, 7) = -7.1777513203200001e-12 * cse100 + 7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse833 +
 			     7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse833 * state.xn[0] * state.xn[6] +
 			     8.9721891504000001e-13 * cse218 * cse584 * cse91 + 8.9721891504000001e-13 * cse218 * cse611 * cse833 * cse91 * state.xn[7] -
 			     1.435550264064e-11 * cse308 - 7.1777513203200001e-12 * cse316 - cse318 * cse610 - 7.5927356821772667e-28 * cse605 +
 			     1.8764692737407998e-21 * cse611 * cse833 * state.xn[0] * state.xn[8] +
-			     cse667 * cse676 * cse677 * cse709 * cse713 * cse717 * state.xn[7] - cse679 * cse711 * cse714 -
-			     cse725 * (3.0450608764659334e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0450608764659334e-28 * cse599 -
-				       cse719 - cse817 * cse831) -
-			     cse792 - cse813 * state.xn[1] - cse815 * cse831 - cse834;
+			     cse667 * cse676 * cse677 * cse709 * cse714 * cse718 * state.xn[7] - cse667 * cse801 - cse679 * cse711 * cse715 -
+			     cse726 * (3.0450608764659334e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 3.0450608764659334e-28 * cse599 -
+				       cse720 - cse817 * cse831) -
+			     cse813 * state.xn[1] - cse815 * cse831 - cse834;
 		jac(14, 8) = 7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse836 +
 			     7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse836 * state.xn[0] * state.xn[6] +
 			     8.9721891504000001e-13 * cse218 * cse611 * cse836 * cse91 * state.xn[7] - cse329 * cse610 - 7.1777513203200001e-12 * cse330 +
 			     1.8764692737407998e-21 * cse584 * state.xn[0] - 7.5906695375227178e-28 * cse605 +
 			     1.8764692737407998e-21 * cse611 * cse836 * state.xn[0] * state.xn[8] -
-			     cse725 * (3.044232250722059e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.044232250722059e-28 * cse599 -
-				       cse719 - cse817 * cse835) -
+			     cse726 * (3.044232250722059e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 3.044232250722059e-28 * cse599 -
+				       cse720 - cse817 * cse835) -
 			     cse815 * cse835 - cse834;
 		jac(14, 9) = -7.5816876644427308e-28 * cse605 -
-			     cse725 * (3.0406300773476517e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0406300773476517e-28 * cse599 -
-				       cse719 - cse817 * cse837) -
+			     cse726 * (3.0406300773476517e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 3.0406300773476517e-28 * cse599 -
+				       cse720 - cse817 * cse837) -
 			     cse815 * cse837 - cse822;
 		jac(14, 10) = -1.1380121650185914e-27 * cse605 -
-			      cse725 * (4.5639891413244932e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 4.5639891413244932e-28 * cse599 -
-					cse719 - cse817 * cse838) -
-			      cse815 * cse838 - cse839 - ((cse727) ? (0) : (cse750));
+			      cse726 * (4.5639891413244932e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 4.5639891413244932e-28 * cse599 -
+					cse720 - cse817 * cse838) -
+			      cse815 * cse838 - cse839 - ((cse728) ? (0) : (cse751));
 		jac(14, 11) = -7.5837538090972796e-28 * cse605 -
-			      cse725 * (3.0414587030915262e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0414587030915262e-28 * cse599 -
-					cse719 - cse817 * cse840) -
+			      cse726 * (3.0414587030915262e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 3.0414587030915262e-28 * cse599 -
+					cse720 - cse817 * cse840) -
 			      cse810 - cse815 * cse840;
 		jac(14, 12) = -1.1378055505531365e-27 * cse605 -
-			      cse725 * (4.5631605155806188e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 4.5631605155806188e-28 * cse599 -
-					cse719 - cse817 * cse841) -
+			      cse726 * (4.5631605155806188e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 4.5631605155806188e-28 * cse599 -
+					cse720 - cse817 * cse841) -
 			      cse815 * cse841 - cse839;
 		jac(14, 13) = -7.5858199537518286e-28 * cse605 -
-			      cse725 * (3.0422873288354006e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0422873288354006e-28 * cse599 -
-					cse719 - cse817 * cse842) -
+			      cse726 * (3.0422873288354006e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse721 * cse722 - 3.0422873288354006e-28 * cse599 -
+					cse720 - cse817 * cse842) -
 			      cse810 - cse815 * cse842;
 		jac(14, 14) = cse807;
 		// $$JAFF END

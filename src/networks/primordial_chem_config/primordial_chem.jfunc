@@ -113,7 +113,8 @@
     # escape probability of H2 line photons, Omukai's table (tables.hpp) at the column density of
     # KROME's default num2col, N = 1.87e21 (n_tot / 1e3)^(2/3) cm^-2
     ncol = 1.87e21 * (Max(ntot, 1.0e-40) * 1.0e-3)**(2.0 / 3.0)
-    @return 10.0**h2_escape_omukai_interp2d(log10(ncol), log10(tgas))
+    # capped at 1: the lookup extends the table linearly past its edges, which can exceed 1 below 200 K or N = 1e20
+    @return Min(10.0**h2_escape_omukai_interp2d(log10(ncol), log10(tgas)), 1.0)
 
 @function cooling_h2(tgas)
     t3 = tgas * 1.0e-3
