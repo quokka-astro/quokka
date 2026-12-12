@@ -50,9 +50,10 @@ uploaded again. `hash()` identifies a table by its names and the exact bit patte
 irregular nodes, the bisection against a reference scan, short and node-crossing increments, every validation
 error (including non-finite and huge finite values with floating-point traps enabled), the device view evaluated in
 an AMReX kernel and copied back, and the rejection of an invalid table on every rank or on one rank only. Each
-runs on one and two MPI ranks, with and without floating-point traps. The tests use no grid, so they are
-registered in every dimension, including the 1D builds that run the CI tests. A rejection test passes only if the
-run ends through the intended `amrex::Abort` and does not crash:
+runs on one and two MPI ranks. The additional floating-point trap cases require host support. On native Linux
+AArch64 builds, CMake omits those cases only if the host rejects enabling the traps and reports none enabled.
+The tests use no grid, so they are registered in every dimension, including the 1D builds that run the CI tests.
+A rejection test passes only if the run ends through the intended `amrex::Abort` and does not crash:
 
 ```bash
 ./scripts/bash/quokka build -d 1d SSPResponse

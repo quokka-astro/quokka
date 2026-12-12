@@ -1,6 +1,6 @@
 # SSP response tables (particles/ssp_response_table.hpp) without the simulation: tables against independent oracles,
 # the device view evaluated in a kernel, and the rejection of invalid tables. Every run goes through check_run.cmake
-# (real exit code, required/forbidden messages), on one and on two ranks, with and without FP traps. No grid or
+# (real exit code, required/forbidden messages), on one and on two ranks, with FP traps where supported. No grid or
 # geometry is used, so the tests are registered in every dimension.
 set(JOB_NAME SSPResponse)
 add_executable(${JOB_NAME} test${JOB_NAME}.cpp ${QuokkaObjSources})
@@ -58,7 +58,23 @@ set(_syn_req
     "pass: device view, evaluated in an AMReX kernel and copied back")
 set(_rej_mono "Invalid SSP response table: F_mass decreases between age nodes 1 and 2 at Z node 0")
 set(_rej_nan "Invalid SSP response table: F_mass(Z node 1, age node 1) = nan is outside")
+# FP exception trapping is optional on AArch64. Only omit the extra trap cases if the native Linux
+# host explicitly rejects the request. A failed probe must not hide a missing AMReX trap setting.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$" AND NOT CMAKE_CROSSCOMPILING)
+  include(CheckCXXSourceRuns)
+  check_cxx_source_runs([=[
+    #include <fenv.h>
+    int main() {
+      const int traps = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW;
+      return (feenableexcept(traps) == -1 && fegetexcept() == 0) ? 0 : 1;
+    }
+  ]=] SSP_HOST_REJECTS_FP_TRAPS)
+endif()
 foreach(_t "" _fp_traps)
+  if(_t AND SSP_HOST_REJECTS_FP_TRAPS STREQUAL "1")
+    message(STATUS "SSPResponse: host rejected FP traps, registering the ordinary tests only")
+    continue()
+  endif()
   set(_a "")
   set(_state "FP traps: invalid 0 zero 0 overflow 0")
   if(_t)
