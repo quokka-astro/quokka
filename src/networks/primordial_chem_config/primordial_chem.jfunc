@@ -167,7 +167,10 @@
     # without dividing by zero. Like KROME, there is no guard on ldl: a negative density can make ldl
     # negative, which gives negative cooling, and the rate blows up as ldl approaches -hdl. KROME's
     # hdl = 0 check, which avoids its 1 / hdl, is not needed in this form: hdl = 0 gives 0.
-    @return n_H2 * hdl * ldl / (hdl + ldl) * h2_escape_omukai(tgas)
+    # The 1e-150 keeps this finite where hdl and ldl both underflow (0 / 0 below about 0.7 K), and keeps the
+    # square of the denominator in the Jacobian from underflowing (below about 1.5 K). It only matters where
+    # hdl + ldl is near 1e-150, below about 2 K, where this cooling is below 1e-130 erg s^-1 per H2.
+    @return n_H2 * hdl * ldl / (hdl + ldl + 1.0e-150) * h2_escape_omukai(tgas)
 
 #### HD cooling (KROME cooling_HD): Lipovka et al. 2005
 

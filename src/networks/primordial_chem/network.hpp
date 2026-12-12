@@ -512,7 +512,7 @@ struct PrimordialChem {
 		    cse162 * cse178 * state.xn[7] *
 			std::min(1.0, std::pow(10.0, h2_escape_omukai_interp2d(cse8 * std::log(1.8700000000000004e+19 * std::pow(cse148, 0.66666666666666663)),
 									       cse29))) /
-			(cse162 + cse178) -
+			(cse162 + cse178 + 1.0e-150) -
 		    7.1777513203200001e-12 * cse32 - 3.14385507830016e-21 * cse49 -
 		    5.6500000000000001e-36 * (-cse128 - cse63) * std::pow(redshift + 1.0, 4) * state.xn[1] -
 		    ((cse128 > state.T)
@@ -1405,7 +1405,7 @@ struct PrimordialChem {
 		const amrex::Real cse709 = cse676 * cse705 + cse679 + ((cse691) ? (cse690) : ((cse663) ? (cse693) : (cse690))) +
 					   ((cse691) ? (cse695) : ((cse663) ? (cse697) : (cse695))) +
 					   ((cse629) ? (cse706) : ((cse631) ? (cse707) : ((cse633) ? (cse708) : (cse644 * state.xn[0]))));
-		const amrex::Real cse710 = cse667 + cse709;
+		const amrex::Real cse710 = cse667 + cse709 + 1.0e-150;
 		const amrex::Real cse711 = 1.0 / cse710;
 		const amrex::Real cse712 = cse3 * std::log(1.8700000000000004e+19 * std::pow(cse594, 0.66666666666666663));
 		const amrex::Real cse713 = std::pow(10.0, h2_escape_omukai_interp2d(cse712, cse10));
