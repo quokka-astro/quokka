@@ -59,7 +59,7 @@ template <> struct Physics_Traits<PrimordialChemTest> : DefaultPhysicsTraits {
 
 template <> struct SimulationData<PrimordialChemTest> {
 	amrex::Real temperature;
-	/// the initial number density of each species [cm^-3] (primordial_chem.primary_species_<n + 1>)
+	/// the initial number density of each species [cm^-3] (primordial_chem.primary_species_<Species enumerator>)
 	std::array<amrex::Real, Network::NumSpec> primary_species{};
 };
 
@@ -70,12 +70,23 @@ template <> void QuokkaSimulation<PrimordialChemTest>::preCalculateInitialCondit
 	userData_.temperature = 1e1;
 	pp.query("temperature", userData_.temperature);
 
-	// defaults: all electrons (species 0), as before the port; the input keys number the species from 1
+	// defaults: all electrons
 	userData_.primary_species.fill(0.0_rt);
-	userData_.primary_species[Network::E] = 1.0_rt;
-	for (int n = 0; n < Network::NumSpec; ++n) {
-		pp.query(("primary_species_" + std::to_string(n + 1)), userData_.primary_species[n]);
-	}
+	userData_.primary_species[Network::e] = 1.0_rt;
+	pp.query("primary_species_H", userData_.primary_species[Network::H]);
+	pp.query("primary_species_e", userData_.primary_species[Network::e]);
+	pp.query("primary_species_H_p", userData_.primary_species[Network::H_p]);
+	pp.query("primary_species_He", userData_.primary_species[Network::He]);
+	pp.query("primary_species_He_p", userData_.primary_species[Network::He_p]);
+	pp.query("primary_species_He_p_p", userData_.primary_species[Network::He_p_p]);
+	pp.query("primary_species_H_m", userData_.primary_species[Network::H_m]);
+	pp.query("primary_species_H2", userData_.primary_species[Network::H2]);
+	pp.query("primary_species_H2_p", userData_.primary_species[Network::H2_p]);
+	pp.query("primary_species_D_p", userData_.primary_species[Network::D_p]);
+	pp.query("primary_species_HD", userData_.primary_species[Network::HD]);
+	pp.query("primary_species_D", userData_.primary_species[Network::D]);
+	pp.query("primary_species_HD_p", userData_.primary_species[Network::HD_p]);
+	pp.query("primary_species_D_m", userData_.primary_species[Network::D_m]);
 }
 
 template <> void QuokkaSimulation<PrimordialChemTest>::setInitialConditionsOnGrid(quokka::grid const &grid_elem)
