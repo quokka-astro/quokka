@@ -29,7 +29,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 JAFF_REPO="https://github.com/jaff-chemistry/jaff.git"
-JAFF_COMMIT="8dd077532bb2e34308e38d0676c4af39bed25ff9"
+JAFF_COMMIT="574f819330bd243a75bbf4fcc8a011f18f3b2981"
 # Pin sympy version so that jaffgen's output is reproducible
 SYMPY_VERSION="1.14.0"
 

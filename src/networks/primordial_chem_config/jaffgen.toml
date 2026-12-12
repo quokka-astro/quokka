@@ -1,6 +1,7 @@
 [network]
 # the network's type name in Quokka (quokka::networks::PrimordialChem)
 label = "PrimordialChem"
+species_floor = 1e-100
 # No [network.radiation]: a chemistry-only network (NumChemBands = 0).
 
 # The molecules are diatomic (γ = 7/5), everything else monatomic (γ = 5/3), as in the

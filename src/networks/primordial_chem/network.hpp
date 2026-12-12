@@ -127,8 +127,10 @@ struct PrimordialChem {
 
 	/// The runtime parameters. Kernels take a copy by value.
 	struct Params {
-		/// the floor of the species after a burn
-		amrex::Real small_x = 1.0e-30;
+		/// the floor of the species after a burn; its default is species_floor in [network] of jaffgen.toml (1e-30 if unset)
+		// $$JAFF SUB species_floor
+		amrex::Real small_x = 1e-100;
+		// $$JAFF END
 		// The free scalars of the network's expressions (e.g. a redshift in its .jfunc), each read
 		// from network.<name>. Its default is from [network.parameters] in jaffgen.toml; a parameter
 		// without one is NAN here, and the inputs must set it.
