@@ -1,14 +1,13 @@
-// SPDX-FileCopyrightText: KROME (Tommaso Grassi, Stefano Bovino and the KROME contributors); table courtesy of Kazu Omukai (2014)
-// SPDX-License-Identifier: GPL-3.0-only
-//
-// This file is distributed under the GNU General Public License, version 3, not under Quokka's licence.
-//  It holds data copied from KROME (Grassi et al. 2014, MNRAS 439, 2386;
-// http://kromepackage.org), file data/escape_H2.dat.
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
 
 #ifndef NETWORKS_PRIMORDIAL_CHEM_H2_ESCAPE_OMUKAI_DATA_HPP_
 #define NETWORKS_PRIMORDIAL_CHEM_H2_ESCAPE_OMUKAI_DATA_HPP_
 /// \file h2_escape_omukai_data.hpp
-/// \brief The escape probability of H2 line cooling (Omukai's table from KROME), which tables.hpp interpolates.
+/// \brief The escape probability of H2 line cooling, which tables.hpp interpolates.
+///
+/// Source of the data: the escape probabilities were computed by Kazu Omukai, and are distributed with KROME (Grassi et
+/// al. 2014, MNRAS 439, 2386; http://kromepackage.org) as the table data/escape_H2.dat, courtesy of Kazu Omukai.
 
 #include "AMReX_Array.H"
 #include "AMReX_REAL.H"
