@@ -14,36 +14,40 @@
     xH2 = Max(n_H2 / n_H_nuc, 1.0e-40)
     @return 1.0 / (xH / n_cr_H + xH2 / n_cr_H2)
 
-@function h2_diss_martin96_high(tgas)
-    # High-density limit of H2 + H -> 3H (cm^3 s^-1), Martin et al. 1996: collision-induced
-    # dissociation plus dissociative tunnelling
+@function log10_h2_diss_martin96_high(tgas)
+    # log10 of the high-density limit of H2 + H -> 3H (cm^3 s^-1), Martin et al. 1996: collision-induced
+    # dissociation plus dissociative tunnelling, 10**log_cid + 10**log_dt. Both terms underflow to 0 below
+    # about 70 K, so the sum is written as log_dt + log10(1 + 10**(log_cid - log_dt)); log_cid - log_dt is
+    # at most 0.9 between 1 K and 1e10 K, so the power cannot overflow.
     logT = log10(tgas)
     log_cid = -178.4239 - 68.42243 * logT + 43.20243 * logT**2 - 4.633167 * logT**3 \
         + 69.70086 * log10(1.0 + 40870.38 / tgas) - 23705.70 / tgas
     log_dt = -142.7664 + 42.70741 * logT - 2.027365 * logT**2 - 0.2582097 * logT**3 \
         + 21.36094 * log10(1.0 + 27535.31 / tgas) - 21467.79 / tgas
-    @return 10.0**log_cid + 10.0**log_dt
+    @return log_dt + log10(1.0 + 10.0**(log_cid - log_dt))
 
 @function dissH2H_Hunter23(n, tgas)
     # H2 + H -> H + H + H (cm^3 s^-1)
     # n Unused: KROME's array of number densities, kept to match the call in the network file
     # tgas Gas temperature in K
     ratio = n_H_nuc / h2_diss_ncr(tgas, n_H_nuc, n_H, n_H2)
-    # low-density limit, Mac Low & Shull 1986
-    k_low = 6.67e-12 * sqrt(tgas) * exp(-(1.0 + 63590.0 / tgas))
-    k_high = h2_diss_martin96_high(tgas)
-    @return 10.0**(ratio / (1.0 + ratio) * log10(k_high) + 1.0 / (1.0 + ratio) * log10(k_low))
+    # log10 of the low-density limit 6.67e-12 sqrt(T) exp(-(1 + 63590/T)), Mac Low & Shull 1986, taken without the exp,
+    # which underflows to 0 below about 85 K and would make log10 of it -inf
+    log10_k_low = log10(6.67e-12) + 0.5 * log10(tgas) - (1.0 + 63590.0 / tgas) / log(10.0)
+    log10_k_high = log10_h2_diss_martin96_high(tgas)
+    @return 10.0**(ratio / (1.0 + ratio) * log10_k_high + 1.0 / (1.0 + ratio) * log10_k_low)
 
 @function dissH2H2_Hunter23(n, tgas)
     # H2 + H2 -> H + H + H2 (cm^3 s^-1)
     # n Unused: KROME's array of number densities, kept to match the call in the network file
     # tgas Gas temperature in K
     ratio = n_H_nuc / h2_diss_ncr(tgas, n_H_nuc, n_H, n_H2)
-    # low-density limit, Mac Low & Shull 1986, in the form of table 1 of Gong et al. 2017
-    k_low = 5.996e-30 * tgas**4.1881 / (1.0 + 6.761e-6 * tgas)**5.6881 * exp(-54657.4 / tgas)
+    # log10 of the low-density limit 5.996e-30 T^4.1881 / (1 + 6.761e-6 T)^5.6881 exp(-54657.4/T), Mac Low & Shull 1986,
+    # in the form of table 1 of Gong et al. 2017, taken without the exp, which underflows to 0 below about 73 K
+    log10_k_low = log10(5.996e-30) + 4.1881 * log10(tgas) - 5.6881 * log10(1.0 + 6.761e-6 * tgas) - 54657.4 / tgas / log(10.0)
     # the H2 + H high-density limit divided by 8, as suggested by Jacobs et al. 1967 and done in Hunter et al. 2023
-    k_high = h2_diss_martin96_high(tgas) / 8.0
-    @return 10.0**(ratio / (1.0 + ratio) * log10(k_high) + 1.0 / (1.0 + ratio) * log10(k_low))
+    log10_k_high = log10_h2_diss_martin96_high(tgas) - log10(8.0)
+    @return 10.0**(ratio / (1.0 + ratio) * log10_k_high + 1.0 / (1.0 + ratio) * log10_k_low)
 
 @var k_B = 1.3806490000000002e-16
 @var G_const = 6.67428e-8

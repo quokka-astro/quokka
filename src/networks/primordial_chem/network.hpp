@@ -179,65 +179,66 @@ struct PrimordialChem {
 		const amrex::Real cse6 = 2.0000000000000002e-31 * cse4 + 6.0000000000000001e-32 / cse5;
 		const amrex::Real cse7 = M_LN10;
 		const amrex::Real cse8 = 1.0 / cse7;
-		const amrex::Real cse9 = 2 * state.xn[7];
-		const amrex::Real cse10 = 2 * state.xn[8];
-		const amrex::Real cse11 = state.xn[0] + state.xn[10] + state.xn[12] + state.xn[6];
-		const amrex::Real cse12 = cse10 + cse11 + cse9 + state.xn[2];
-		const amrex::Real cse13 = std::log(0.0001 * state.T);
-		const amrex::Real cse14 = std::pow(cse7, -2);
-		const amrex::Real cse15 = std::pow(cse13, 2) * cse14;
-		const amrex::Real cse16 = 1.0 / cse12;
-		const amrex::Real cse17 = cse16 * state.xn[7];
-		const amrex::Real cse18 = cse16 * state.xn[0];
-		const amrex::Real cse19 =
-		    cse12 *
-		    (1.0 * std::pow(10.0, 0.41599999999999998 * cse13 * cse8 + 0.32700000000000001 * cse15 - 3.0) * std::max(9.9999999999999993e-41, cse18) +
-		     1.0 * std::pow(10.0, 1.3 * cse13 * cse8 - 1.6200000000000001 * cse15 - 4.8449999999999998) * std::max(9.9999999999999993e-41, cse17));
-		const amrex::Real cse20 = cse8 / (cse19 + 1.0);
-		const amrex::Real cse21 = 1.0 * cse20;
-		const amrex::Real cse22 = std::log(state.T);
-		const amrex::Real cse23 = cse22 * cse8;
-		const amrex::Real cse24 = std::pow(cse22, 3);
-		const amrex::Real cse25 = std::pow(cse7, -3);
-		const amrex::Real cse26 = cse24 * cse25;
-		const amrex::Real cse27 = std::pow(cse22, 2);
-		const amrex::Real cse28 =
-		    std::pow(10.0, -23705.700000000001 * cse0 + 43.20243 * cse14 * cse27 - 68.422430000000006 * cse23 - 4.6331670000000003 * cse26 +
-				       69.700860000000006 * cse8 * std::log(40870.379999999997 * cse0 + 1.0) - 178.4239);
-		const amrex::Real cse29 = cse14 * cse27;
+		const amrex::Real cse9 = std::log(state.T);
+		const amrex::Real cse10 = 2 * state.xn[7];
+		const amrex::Real cse11 = 2 * state.xn[8];
+		const amrex::Real cse12 = state.xn[0] + state.xn[10] + state.xn[12] + state.xn[6];
+		const amrex::Real cse13 = cse10 + cse11 + cse12 + state.xn[2];
+		const amrex::Real cse14 = std::log(0.0001 * state.T);
+		const amrex::Real cse15 = std::pow(cse7, -2);
+		const amrex::Real cse16 = std::pow(cse14, 2) * cse15;
+		const amrex::Real cse17 = 1.0 / cse13;
+		const amrex::Real cse18 = cse17 * state.xn[7];
+		const amrex::Real cse19 = cse17 * state.xn[0];
+		const amrex::Real cse20 =
+		    cse13 *
+		    (1.0 * std::pow(10.0, 0.41599999999999998 * cse14 * cse8 + 0.32700000000000001 * cse16 - 3.0) * std::max(9.9999999999999993e-41, cse19) +
+		     1.0 * std::pow(10.0, 1.3 * cse14 * cse8 - 1.6200000000000001 * cse16 - 4.8449999999999998) * std::max(9.9999999999999993e-41, cse18));
+		const amrex::Real cse21 = 1.0 / (cse20 + 1.0);
+		const amrex::Real cse22 = 1.0 * cse21;
+		const amrex::Real cse23 = std::pow(cse9, 3);
+		const amrex::Real cse24 = std::pow(cse7, -3);
+		const amrex::Real cse25 = cse23 * cse24;
+		const amrex::Real cse26 = std::pow(cse9, 2);
+		const amrex::Real cse27 = cse15 * cse26;
+		const amrex::Real cse28 = 21.360939999999999 * cse8 * std::log(27535.310000000001 * cse0 + 1.0);
+		const amrex::Real cse29 = cse8 * cse9;
 		const amrex::Real cse30 =
-		    std::pow(10.0, -21467.790000000001 * cse0 + 42.707410000000003 * cse22 * cse8 - 0.25820969999999999 * cse26 - 2.0273650000000001 * cse29 +
-				       21.360939999999999 * cse8 * std::log(27535.310000000001 * cse0 + 1.0) - 142.7664);
-		const amrex::Real cse31 = cse19 * cse20;
-		const amrex::Real cse32 = std::pow(10.0, cse21 * std::log(5.9959999999999997e-30 * std::pow(state.T, 4.1881000000000004) *
-									  std::pow(6.7610000000000002e-6 * state.T + 1.0, -5.6881000000000004) *
-									  std::exp(-54657.400000000001 * cse0)) +
-							     cse31 * std::log(0.125 * cse28 + 0.125 * cse30)) *
-					  std::pow(state.xn[7], 2);
+		    21467.790000000001 * cse0 + 0.25820969999999999 * cse25 + 2.0273650000000001 * cse27 - cse28 - 42.707410000000003 * cse8 * cse9 -
+		    cse8 * std::log(std::pow(10.0, -2237.9099999999999 * cse0 + 45.229795000000003 * cse15 * cse26 - 4.3749573000000002 * cse25 - cse28 -
+						       111.12984 * cse29 + 69.700860000000006 * cse8 * std::log(40870.379999999997 * cse0 + 1.0) -
+						       35.657499999999999) +
+				    1.0) +
+		    142.7664;
+		const amrex::Real cse31 = cse20 * cse21;
+		const amrex::Real cse32 =
+		    std::pow(10.0, cse22 * (-23737.407215178795 * cse0 + 4.1881000000000004 * cse8 * cse9 -
+					    5.6881000000000004 * cse8 * std::log(6.7610000000000002e-6 * state.T + 1.0) - 67.286460209581023 * cse8) +
+				       cse31 * (-cse30 - 2.0794415416798357 * cse8)) *
+		    std::pow(state.xn[7], 2);
 		const amrex::Real cse33 = 1.0e-25 * state.xn[0] * state.xn[11];
-		const amrex::Real cse34 =
-		    std::pow(10.0, 1.1180000000000001 * std::pow(cse22, 2.0) * std::pow(cse7, -2.0) -
-				       0.12690000000000001 * std::pow(cse22, 3.0) * std::pow(cse7, -3.0) - 1.5229999999999999 * cse23 - 19.379999999999999);
+		const amrex::Real cse34 = std::pow(10.0, -1.5229999999999999 * cse29 - 0.12690000000000001 * std::pow(cse7, -3.0) * std::pow(cse9, 3.0) +
+							     1.1180000000000001 * std::pow(cse7, -2.0) * std::pow(cse9, 2.0) - 19.379999999999999);
 		const amrex::Real cse35 = state.xn[0] * state.xn[9];
 		const amrex::Real cse36 = cse34 * cse35;
 		const amrex::Real cse37 = ((state.T < 30.0) ? (3.4977396723747635e-20 * std::pow(state.T, -0.14999999999999999))
-							    : (std::pow(10, 1.786 * cse14 * cse27 - 3.194 * cse23 - 0.2072 * cse26 - 18.199999999999999))) *
+							    : (std::pow(10, 1.786 * cse15 * cse26 - 0.2072 * cse25 - 3.194 * cse29 - 18.199999999999999))) *
 					  state.xn[0] * state.xn[2];
-		const amrex::Real cse38 = std::sqrt(state.T);
-		const amrex::Real cse39 =
-		    std::pow(10.0, cse21 * std::log(2.4537558726135204e-12 * cse38 * std::exp(-63590.0 * cse0)) + cse31 * std::log(cse28 + cse30)) *
+		const amrex::Real cse38 =
+		    std::pow(10.0, cse22 * (-27616.78610422778 * cse0 + 0.5 * cse8 * cse9 - 25.733401256001017 * cse8 - 0.43429448190325176) - cse30 * cse31) *
 		    state.xn[0];
-		const amrex::Real cse40 = std::pow(state.T, 2);
-		const amrex::Real cse41 = std::pow(state.T, 4);
-		const amrex::Real cse42 = std::pow(state.T, 3);
-		const amrex::Real cse43 =
-		    ((state.T < 23642.692081000001) ? (7.3427999999999993e-15 * cse40 + 3.3467999999999999e-23 * cse41 - 7.5474000000000004e-19 * cse42 -
+		const amrex::Real cse39 = std::pow(state.T, 2);
+		const amrex::Real cse40 = std::pow(state.T, 4);
+		const amrex::Real cse41 = std::pow(state.T, 3);
+		const amrex::Real cse42 =
+		    ((state.T < 23642.692081000001) ? (7.3427999999999993e-15 * cse39 + 3.3467999999999999e-23 * cse40 - 7.5474000000000004e-19 * cse41 -
 						       5.5279999999999998e-28 * std::pow(state.T, 5) - 2.3088e-11 * state.T + 4.2277999999999996e-8)
 						    : (1.6350549588560384e-17)) *
 		    state.xn[1];
+		const amrex::Real cse43 = std::sqrt(state.T);
 		const amrex::Real cse44 = state.xn[2] * state.xn[6];
 		const amrex::Real cse45 =
-		    cse44 * ((state.T < 100000.0) ? (2.5000000000000002e-10 * cse38 - 7.7700000000000002e-13 * state.T - 1.73e-9 + 2.96e-6 / cse38)
+		    cse44 * ((state.T < 100000.0) ? (2.5000000000000002e-10 * cse43 - 7.7700000000000002e-13 * state.T - 1.73e-9 + 2.96e-6 / cse43)
 						  : (-1.73e-9 + 1.07172833783079e-8));
 		const amrex::Real cse46 = std::pow(state.xn[0], 2);
 		const amrex::Real cse47 = std::pow(state.T, 0.34999999999999998);
@@ -304,12 +305,11 @@ struct PrimordialChem {
 		    -cse80 * state.xn[8] +
 		    ((state.T < 100.0)
 			 ? (5.2542277718248283e-103)
-			 : ((state.T < 30000.0)
-				? ((3.5311931999999998e-13 * std::pow(cse22, 7) - 1.8171411000000001e-11 * std::pow(cse22, 6) +
-				    3.9731542e-10 * std::pow(cse22, 5) - 4.7813727999999997e-9 * std::pow(cse22, 4) + 3.3735381999999997e-7 * cse22 +
-				    3.4172804999999998e-8 * cse24 - 1.4491368e-7 * cse27 - 3.3232183000000002e-7) *
-				   std::exp(-21237.150000000001 * cse0))
-				: (1.7926258394768044e-10))) *
+			 : ((state.T < 30000.0) ? ((3.4172804999999998e-8 * cse23 - 1.4491368e-7 * cse26 + 3.5311931999999998e-13 * std::pow(cse9, 7) -
+						    1.8171411000000001e-11 * std::pow(cse9, 6) + 3.9731542e-10 * std::pow(cse9, 5) -
+						    4.7813727999999997e-9 * std::pow(cse9, 4) + 3.3735381999999997e-7 * cse9 - 3.3232183000000002e-7) *
+						   std::exp(-21237.150000000001 * cse0))
+						: (1.7926258394768044e-10))) *
 			state.xn[2] * state.xn[7];
 		const amrex::Real cse89 = 1.4981088130721367e-10 * std::pow(cse0, 0.63529999999999998);
 		const amrex::Real cse90 = state.xn[1] * state.xn[2];
@@ -323,7 +323,7 @@ struct PrimordialChem {
 							    1.421502914054107e-5 * cse54 + 4.989108920299513e-6 * cse55 + 5.755614137575758e-7 * cse56 -
 							    1.856767039775261e-8 * cse57 - 3.071135243196595e-9 * cse58)));
 		const amrex::Real cse92 = cse82 + cse84 + cse86 - cse87 + cse88 + cse91;
-		const amrex::Real cse93 = state.xn[1] / cse38;
+		const amrex::Real cse93 = state.xn[1] / cse43;
 		const amrex::Real cse94 = 7.1999999999999996e-8 * cse93 * state.xn[12];
 		const amrex::Real cse95 = 2.6534040307116387e-9 * std::pow(state.T, -0.10000000000000001);
 		const amrex::Real cse96 = cse69 * cse95;
@@ -339,7 +339,7 @@ struct PrimordialChem {
 		const amrex::Real cse103 = 2.5950363272655348e-10 * cse85 * state.xn[1] * state.xn[9];
 		const amrex::Real cse104 =
 		    1.3300135414628029e-18 * std::pow(state.T, 0.94999999999999996) * std::exp(0.00010729613733905579 * cse63) * state.xn[11] * state.xn[1];
-		const amrex::Real cse105 = cse43 * state.xn[8];
+		const amrex::Real cse105 = cse42 * state.xn[8];
 		const amrex::Real cse106 = 1.0e-8 * cse44 * std::pow(state.T, -0.40000000000000002);
 		const amrex::Real cse107 = cse67 * cse95;
 		const amrex::Real cse108 = state.xn[1] * state.xn[4];
@@ -361,8 +361,8 @@ struct PrimordialChem {
 				 0.0050090561 * cse55 + 0.000206723616 * cse56 - 3.6491614100000001e-6 * cse57);
 		const amrex::Real cse113 = cse34 * cse75;
 		const amrex::Real cse114 =
-		    ((state.T < 4305266.3905999996) ? (8.4600000000000008e-10 * cse23 - 1.3700000000000002e-10 * cse29 + 4.1700000000000001e-10)
-						    : (-3.1967073728265347e-8 * cse14 + 1.2922945738994131e-8 * cse8 + 4.1700000000000001e-10)) *
+		    ((state.T < 4305266.3905999996) ? (-1.3700000000000002e-10 * cse27 + 8.4600000000000008e-10 * cse29 + 4.1700000000000001e-10)
+						    : (-3.1967073728265347e-8 * cse15 + 1.2922945738994131e-8 * cse8 + 4.1700000000000001e-10)) *
 		    state.xn[7] * state.xn[9];
 		const amrex::Real cse115 = 1.0000000000000001e-9 * std::exp(-457.0 * cse0) * state.xn[10] * state.xn[2];
 		const amrex::Real cse116 = cse106 + cse37;
@@ -370,7 +370,7 @@ struct PrimordialChem {
 		const amrex::Real cse118 = cse117 + cse2;
 		const amrex::Real cse119 = cse112 + cse118 - cse86 + cse87;
 		const amrex::Real cse120 = cse109 - cse110;
-		const amrex::Real cse121 = cse39 * state.xn[7];
+		const amrex::Real cse121 = cse38 * state.xn[7];
 		const amrex::Real cse122 = -cse61 + cse88;
 		const amrex::Real cse123 = cse114 - cse115;
 		const amrex::Real cse124 = cse123 + cse73;
@@ -381,16 +381,16 @@ struct PrimordialChem {
 		const amrex::Real cse129 = state.xn[2] + state.xn[4] + state.xn[9];
 		const amrex::Real cse130 =
 		    1.0 /
-		    (1000000.0 * cse16 * cse4 /
-			 (1.3999999999999999 * cse17 * std::exp(-12000.0 / (state.T + 1200.0)) + 1.6000000000000001 * cse18 * std::exp(-160000.0 / cse40)) +
+		    (1000000.0 * cse17 * cse4 /
+			 (1.3999999999999999 * cse18 * std::exp(-12000.0 / (state.T + 1200.0)) + 1.6000000000000001 * cse19 * std::exp(-160000.0 / cse39)) +
 		     1.0);
 		const amrex::Real cse131 = std::log(std::min(10000.0, state.T));
 		const amrex::Real cse132 = cse131 * cse8;
 		const amrex::Real cse133 = std::pow(cse7, -4);
 		const amrex::Real cse134 = std::pow(cse131, 4) * cse133;
 		const amrex::Real cse135 = std::pow(cse131, 3);
-		const amrex::Real cse136 = cse135 * cse25;
-		const amrex::Real cse137 = std::pow(cse131, 2) * cse14;
+		const amrex::Real cse136 = cse135 * cse24;
+		const amrex::Real cse137 = std::pow(cse131, 2) * cse15;
 		const amrex::Real cse138 = std::log(std::min(10000000000.0, std::max(0.01, state.xn[0])));
 		const amrex::Real cse139 = std::max(10.0, state.T);
 		const amrex::Real cse140 = std::pow(cse139, 0.29999999999999999) / (6.3095734448019361e-5 * std::pow(cse139, 0.69999999999999996) + 1.0);
@@ -406,7 +406,7 @@ struct PrimordialChem {
 					   6.6464729999999996e-24 * state.xn[3] + 6.6455620616289996e-24 * state.xn[4] + 6.6446511232579995e-24 * state.xn[5] +
 					   1.6746839383709999e-24 * state.xn[6] + 3.3475459999999996e-24 * state.xn[7] + 3.3466350616289996e-24 * state.xn[8] +
 					   3.3426750616290001e-24 * state.xn[9];
-		const amrex::Real cse148 = std::max(9.9999999999999993e-41, cse11 + cse129 + state.xn[11] + state.xn[13] + state.xn[1] + state.xn[3] +
+		const amrex::Real cse148 = std::max(9.9999999999999993e-41, cse12 + cse129 + state.xn[11] + state.xn[13] + state.xn[1] + state.xn[3] +
 										state.xn[5] + state.xn[7] + state.xn[8]);
 		const amrex::Real cse149 = cse147 * ((cse147 < 9.9999999999999998e-13)
 							 ? (0.0)
@@ -420,12 +420,12 @@ struct PrimordialChem {
 		const amrex::Real cse156 = std::pow(cse150, 5);
 		const amrex::Real cse157 = std::pow(cse150, 4);
 		const amrex::Real cse158 = std::pow(cse150, 3);
-		const amrex::Real cse159 = cse158 * cse25;
-		const amrex::Real cse160 = cse14 * std::pow(cse150, 2);
+		const amrex::Real cse159 = cse158 * cse24;
+		const amrex::Real cse160 = cse15 * std::pow(cse150, 2);
 		const amrex::Real cse161 = state.T <= 10000.0;
 		const amrex::Real cse162 =
 		    ((state.T < 2000.0)
-			 ? (4.985670872372847e-33 * std::pow(state.T, 3.7599999999999998) * std::exp(-2197000.0 / cse42) /
+			 ? (4.985670872372847e-33 * std::pow(state.T, 3.7599999999999998) * std::exp(-2197000.0 / cse41) /
 				(6.0142468035272636e-8 * std::pow(state.T, 2.1000000000000001) + 1.0) +
 			    1.6e-18 * std::exp(-11700.0 * cse0) + 6.7e-19 * std::exp(-5860.0 * cse0) + 3.0e-24 * std::exp(-510.0 * cse0))
 			 : ((cse161) ? (std::pow(10.0, 2.4714160999999999 * cse133 * cse157 + 5.0194035000000001 * cse150 * cse8 + 1.8161874 * cse151 * cse152 -
@@ -446,11 +446,11 @@ struct PrimordialChem {
 		const amrex::Real cse173 = cse150 * cse8;
 		const amrex::Real cse174 = 1.002560385050777e-22 * cse170 * state.xn[3];
 		const amrex::Real cse175 = cse151 * cse152;
-		const amrex::Real cse176 = 50.0 * (cse23 - 1.0) / (8.6995147482101913 * cse8 - 1.0);
+		const amrex::Real cse176 = 50.0 * (cse29 - 1.0) / (8.6995147482101913 * cse8 - 1.0);
 		const amrex::Real cse177 =
 		    std::pow(10.0, -200.0 + 20000.0 / ((10.0 + 4.5399929762484854e-5 * std::exp(-cse176)) * (8.75651076269652e-27 * std::exp(cse176) + 10.0)));
 		const amrex::Real cse178 =
-		    std::pow(10.0, 2.0943374000000001 * cse150 * cse8 + 0.43693353000000001 * cse158 * cse25 - 0.77151435999999995 * cse160 -
+		    std::pow(10.0, 2.0943374000000001 * cse150 * cse8 + 0.43693353000000001 * cse158 * cse24 - 0.77151435999999995 * cse160 -
 				       0.033638326000000003 * cse163 - 0.14913216000000001 * cse164 - 23.962112000000001) *
 			cse167 * state.xn[7] +
 		    cse167 * ((state.T <= 500.0)
@@ -484,7 +484,7 @@ struct PrimordialChem {
 									     5.5108049000000001 * cse164 + 4.6450521 * cse173 - 24.311209000000002) *
 							  state.xn[0])
 						       : (1.862314467912518e-22 * ((cse177 < 9.9999999999999998e-200) ? (0.0) : (cse177)) * state.xn[0]))));
-		ydot[0] = cse10 * cse43 + cse102 + cse2 - 2 * cse3 * cse6 + 2 * cse32 - cse33 - cse36 - cse37 + cse39 * cse9 + 2 * cse45 -
+		ydot[0] = cse10 * cse38 + cse102 + cse11 * cse42 + cse2 - 2 * cse3 * cse6 + 2 * cse32 - cse33 - cse36 - cse37 + 2 * cse45 -
 			  0.25 * cse46 * cse6 * state.xn[7] + 8.7599999999999997e-10 * cse49 + cse72 + cse79 + cse92;
 		ydot[1] = -cse102 - cse103 - cse104 - cse105 + cse106 + cse107 + cse109 - cse110 - cse112 + cse60 + cse62 - cse65 - cse91;
 		ydot[2] = -cse113 + cse114 - cse115 - cse116 + cse2 - cse45 - cse78 - cse92;
@@ -500,14 +500,14 @@ struct PrimordialChem {
 		ydot[11] = cse103 - cse104 - cse126 - cse127 + 1.9745379206285203e-6 * cse4 * state.xn[13] * state.xn[9] - cse71 - cse79 + cse84;
 		ydot[12] = cse127 + cse36 + cse82;
 		ydot[13] = cse104 - cse125 + cse68 - cse70 - cse84 - cse96;
-		ydot[14] = -std::pow(10.0, h2_escape_omukai_interp2d(cse8 * std::log(1.8700000000000004e+19 * std::pow(cse148, 0.66666666666666663)), cse23)) *
+		ydot[14] = -std::pow(10.0, h2_escape_omukai_interp2d(cse8 * std::log(1.8700000000000004e+19 * std::pow(cse148, 0.66666666666666663)), cse29)) *
 			       cse162 * cse178 * state.xn[7] / (cse162 + cse178) -
 			   7.1777513203200001e-12 * cse121 + 7.1777513203200001e-12 * cse130 * cse3 * cse6 +
 			   8.9721891504000001e-13 * cse130 * cse46 * cse6 * state.xn[7] +
 			   7.6351727493269999e-21 * cse130 * cse98 * cse99 * state.xn[0] * state.xn[6] +
 			   1.8764692737407998e-21 * cse130 * state.xn[0] * state.xn[8] -
-			   0.00022681497676737728 * cse149 * cse41 *
-			       std::min(1.0, std::pow(4.5481987050602647e-5 * std::sqrt(M_PI) * std::sqrt(cse148) * cse149 * cse38 /
+			   0.00022681497676737728 * cse149 * cse40 *
+			       std::min(1.0, std::pow(4.5481987050602647e-5 * std::sqrt(M_PI) * std::sqrt(cse148) * cse149 * cse43 /
 							      std::max(9.9999999999999993e-41, cse147) +
 							  9.9999999999999993e-41,
 						      -2)) -
@@ -520,17 +520,17 @@ struct PrimordialChem {
 							  (-0.0036600000000000001 * cse132 + 6.1920000000000003e-5 * cse134 - 0.00066631000000000004 * cse136 +
 							   0.0025140000000000002 * cse137 + 0.0027499999999999998) -
 						      0.17333999999999999 * cse134 + 2.1990599999999998 * cse136 - 10.19097 * cse137 +
-						      std::pow(cse138, 3) * cse25 *
-							  (0.11864 * cse131 * cse8 - 0.001482 * cse134 + 0.017590000000000001 * cse135 * cse25 -
+						      std::pow(cse138, 3) * cse24 *
+							  (0.11864 * cse131 * cse8 - 0.001482 * cse134 + 0.017590000000000001 * cse135 * cse24 -
 							   0.073660000000000003 * cse137 - 0.076759999999999995) +
-						      std::pow(cse138, 2) * cse14 *
+						      std::pow(cse138, 2) * cse15 *
 							  (-1.06447 * cse132 + 0.0106 * cse134 - 0.13768 * cse136 + 0.62343000000000004 * cse137 + 0.54962) +
 						      cse138 * cse8 *
 							  (0.77951999999999999 * cse132 - 0.0083499999999999998 * cse134 + 0.11711000000000001 * cse136 -
 							   0.54262999999999995 * cse137 + 0.92432999999999998) -
 						      42.567880000000002) *
 				   state.xn[10])) -
-			   std::max(0.0, 2.1299999999999999e-27 * cse38 * (cse129 + 4.0 * state.xn[5]) * state.xn[1]) -
+			   std::max(0.0, 2.1299999999999999e-27 * cse43 * (cse129 + 4.0 * state.xn[5]) * state.xn[1]) -
 			   std::max(0.0, 1.24e-13 * cse108 * std::pow(cse139, -1.5) * (1.0 + 0.29999999999999999 * std::exp(-94000.0 * cse141)) *
 						 std::exp(-470000.0 * cse141) +
 					     5.5399999999999998e-17 * cse108 * std::pow(cse139, -0.39700000000000002) * cse143 * std::exp(-473638.0 * cse141) +
@@ -606,1333 +606,1321 @@ struct PrimordialChem {
 		const amrex::Real cse37 = state.T < 100000.0;
 		const amrex::Real cse38 = state.xn[2] * state.xn[6];
 		const amrex::Real cse39 = cse38 * ((cse37) ? (-1.48e-6 * cse34 + 1.2500000000000001e-10 * cse36 - 7.7700000000000002e-13) : (0));
-		const amrex::Real cse40 = std::pow(state.T, 4.1881000000000004);
+		const amrex::Real cse40 = 1.0 / cse29;
 		const amrex::Real cse41 = 6.7610000000000002e-6 * state.T + 1.0;
-		const amrex::Real cse42 = std::pow(cse41, 5.6881000000000004);
-		const amrex::Real cse43 = 54657.400000000001 * cse1;
-		const amrex::Real cse44 = std::exp(-cse43);
-		const amrex::Real cse45 = cse44 / cse42;
-		const amrex::Real cse46 = 2 * state.xn[7];
-		const amrex::Real cse47 = state.xn[0] + state.xn[10] + state.xn[12] + state.xn[6];
-		const amrex::Real cse48 = cse28 + cse46 + cse47 + state.xn[2];
-		const amrex::Real cse49 = std::log(0.0001 * state.T);
-		const amrex::Real cse50 = cse22 * std::pow(cse49, 2);
-		const amrex::Real cse51 = std::pow(10.0, 1.3 * cse3 * cse49 - 1.6200000000000001 * cse50 - 4.8449999999999998);
-		const amrex::Real cse52 = 1.0 / cse48;
-		const amrex::Real cse53 = cse52 * state.xn[7];
-		const amrex::Real cse54 = cse51 * std::max(9.9999999999999993e-41, cse53);
+		const amrex::Real cse42 = 2 * state.xn[7];
+		const amrex::Real cse43 = state.xn[0] + state.xn[10] + state.xn[12] + state.xn[6];
+		const amrex::Real cse44 = cse28 + cse42 + cse43 + state.xn[2];
+		const amrex::Real cse45 = std::log(0.0001 * state.T);
+		const amrex::Real cse46 = cse22 * std::pow(cse45, 2);
+		const amrex::Real cse47 = std::pow(10.0, 1.3 * cse3 * cse45 - 1.6200000000000001 * cse46 - 4.8449999999999998);
+		const amrex::Real cse48 = 1.0 / cse44;
+		const amrex::Real cse49 = cse48 * state.xn[7];
+		const amrex::Real cse50 = cse47 * std::max(9.9999999999999993e-41, cse49);
+		const amrex::Real cse51 = 1.0 * cse50;
+		const amrex::Real cse52 = std::pow(10.0, 0.41599999999999998 * cse3 * cse45 + 0.32700000000000001 * cse46 - 3.0);
+		const amrex::Real cse53 = cse48 * state.xn[0];
+		const amrex::Real cse54 = cse52 * std::max(9.9999999999999993e-41, cse53);
 		const amrex::Real cse55 = 1.0 * cse54;
-		const amrex::Real cse56 = std::pow(10.0, 0.41599999999999998 * cse3 * cse49 + 0.32700000000000001 * cse50 - 3.0);
-		const amrex::Real cse57 = cse52 * state.xn[0];
-		const amrex::Real cse58 = cse56 * std::max(9.9999999999999993e-41, cse57);
-		const amrex::Real cse59 = 1.0 * cse58;
-		const amrex::Real cse60 = cse55 + cse59;
-		const amrex::Real cse61 = cse48 * cse60;
-		const amrex::Real cse62 = cse61 + 1.0;
-		const amrex::Real cse63 = cse3 / cse62;
-		const amrex::Real cse64 = std::log(5.9959999999999997e-30 * cse40 * cse45);
-		const amrex::Real cse65 = std::pow(cse62, -2);
-		const amrex::Real cse66 = 2.3025850929940459 * cse3;
-		const amrex::Real cse67 = cse65 * cse66;
-		const amrex::Real cse68 = cse1 * cse22;
-		const amrex::Real cse69 = cse49 * cse68;
-		const amrex::Real cse70 =
-		    cse55 * (2.9933606208922598 * cse1 * cse3 - 7.460375701300709 * cse69) + cse59 * (0.95787539868552307 * cse4 + 1.505890650818106 * cse69);
-		const amrex::Real cse71 = cse48 * cse70;
-		const amrex::Real cse72 = cse67 * cse71;
-		const amrex::Real cse73 = 40870.379999999997 * cse1 + 1.0;
-		const amrex::Real cse74 = std::pow(10.0, -23705.700000000001 * cse1 - 68.422430000000006 * cse10 - 4.6331670000000003 * cse21 +
-							     43.20243 * cse22 * cse23 + 69.700860000000006 * cse3 * std::log(cse73) - 178.4239);
-		const amrex::Real cse75 = 0.125 * cse74;
-		const amrex::Real cse76 = cse22 * cse23;
-		const amrex::Real cse77 = 27535.310000000001 * cse1 + 1.0;
-		const amrex::Real cse78 = std::pow(10.0, -21467.790000000001 * cse1 - 0.25820969999999999 * cse21 + 42.707410000000003 * cse3 * cse6 +
-							     21.360939999999999 * cse3 * std::log(cse77) - 2.0273650000000001 * cse76 - 142.7664);
-		const amrex::Real cse79 = 0.125 * cse78;
-		const amrex::Real cse80 = cse75 + cse79;
-		const amrex::Real cse81 = std::log(cse80);
-		const amrex::Real cse82 = 2.3025850929940459 * cse81;
-		const amrex::Real cse83 = cse63 * cse82;
-		const amrex::Real cse84 = cse3 * cse65 * cse82;
-		const amrex::Real cse85 = std::pow(cse48, 2);
-		const amrex::Real cse86 = cse60 * cse70 * cse85;
-		const amrex::Real cse87 = 1.0 / cse29;
-		const amrex::Real cse88 = cse3 * cse87;
-		const amrex::Real cse89 = 198.95454259823751 * cse1 * cse22 * cse6 - 32.004783802655837 * cse26 - 157.54846734442862 * cse4 +
-					  54584.391438988954 * cse87 - 6559375.6154640894 * cse88 / cse73;
-		const amrex::Real cse90 = cse1 * cse6;
-		const amrex::Real cse91 = cse22 * cse90;
-		const amrex::Real cse92 = 98.337445626384849 * cse1 * cse3 - 1.783649418259394 * cse26 + 49431.413233526648 * cse87 -
-					  9.3363608541157479 * cse91 - 1354334.7412883535 * cse88 / cse77;
-		const amrex::Real cse93 = cse61 * cse63;
-		const amrex::Real cse94 = 2.3025850929940459 * cse93;
-		const amrex::Real cse95 = 1.0 * cse63;
-		const amrex::Real cse96 = std::pow(10.0, cse64 * cse95 + cse81 * cse93);
-		const amrex::Real cse97 = std::pow(state.xn[7], 2);
-		const amrex::Real cse98 = cse96 * cse97;
-		const amrex::Real cse99 = cse98 * (-cse64 * cse72 + cse71 * cse83 - cse84 * cse86 + cse94 * (cse75 * cse89 + cse79 * cse92) / cse80 +
-						   3.8402019562942731e+29 * cse42 * cse63 *
-						       (-2.3058963562359999e-34 * cse40 * std::pow(cse41, -6.6881000000000004) * cse44 +
-							3.2772577039999999e-25 * cse45 * std::pow(state.T, 2.1881000000000004) +
-							2.51118476e-29 * cse45 * std::pow(state.T, 3.1881000000000004)) *
-						       std::exp(cse43) / cse40);
-		const amrex::Real cse100 = std::pow(state.xn[0], 2);
-		const amrex::Real cse101 = cse34 * state.xn[1];
-		const amrex::Real cse102 = 3.5999999999999998e-8 * cse101 * state.xn[12];
-		const amrex::Real cse103 = 63590.0 * cse1;
-		const amrex::Real cse104 = std::exp(-cse103);
-		const amrex::Real cse105 = std::log(2.4537558726135204e-12 * cse104 * cse35);
-		const amrex::Real cse106 = cse74 + cse78;
-		const amrex::Real cse107 = std::log(cse106);
-		const amrex::Real cse108 = 2.3025850929940459 * cse107 * cse63;
-		const amrex::Real cse109 =
-		    -cse105 * cse72 - cse107 * cse67 * cse86 + cse108 * cse71 +
-		    938392086471.72339 * cse36 * cse63 * (1.5603433593949377e-7 * cse104 * cse34 + 1.2268779363067602e-12 * cse104 * cse36) * std::exp(cse103) +
-		    cse94 * (cse74 * cse89 + cse78 * cse92) / cse106;
-		const amrex::Real cse110 = std::pow(10.0, cse105 * cse95 + cse107 * cse93);
-		const amrex::Real cse111 = cse110 * state.xn[0];
-		const amrex::Real cse112 = cse111 * cse46;
-		const amrex::Real cse113 = std::pow(state.T, -0.65000000000000002);
-		const amrex::Real cse114 = std::exp(-102000.0 * cse1);
-		const amrex::Real cse115 = cse114 * state.xn[1] * state.xn[7];
-		const amrex::Real cse116 = cse113 * cse115;
-		const amrex::Real cse117 = cse115 * std::pow(state.T, -1.6499999999999999);
-		const amrex::Real cse118 = state.xn[0] * state.xn[13];
-		const amrex::Real cse119 = 2.6534040307116389e-10 * std::pow(state.T, -1.1000000000000001);
-		const amrex::Real cse120 = cse118 * cse119;
-		const amrex::Real cse121 = 2.5313028975878652e-10 * std::pow(state.T, -0.59000000000000008);
-		const amrex::Real cse122 = state.xn[11] * state.xn[6];
-		const amrex::Real cse123 = -cse118 * cse121 + cse121 * cse122;
-		const amrex::Real cse124 = cse120 + cse123;
-		const amrex::Real cse125 = state.T < 1160.0;
-		const amrex::Real cse126 = std::log(8.6173430000000006e-5 * state.T);
-		const amrex::Real cse127 = std::pow(cse126, 2);
-		const amrex::Real cse128 = std::pow(cse126, 3);
-		const amrex::Real cse129 = std::pow(cse126, 4);
-		const amrex::Real cse130 = std::pow(cse126, 5);
-		const amrex::Real cse131 = std::pow(cse126, 6);
-		const amrex::Real cse132 = std::pow(cse126, 7);
-		const amrex::Real cse133 = std::pow(cse126, 8);
-		const amrex::Real cse134 = std::pow(cse126, 9);
-		const amrex::Real cse135 =
-		    std::exp(-0.1421013521554148 * cse127 + 0.0084644553866299998 * cse128 - 0.0014327641212992001 * cse129 + 0.00020122502847909999 * cse130 +
-			     8.6639632430900003e-5 * cse131 - 2.5850096802639999e-5 * cse132 + 2.4555011970391999e-6 * cse133 - 8.0683824611800006e-8 * cse134);
-		const amrex::Real cse136 = cse1 * cse126;
-		const amrex::Real cse137 = cse1 * cse128;
-		const amrex::Real cse138 = cse1 * cse133;
-		const amrex::Real cse139 = 3.3178155742407601e-14 * cse135 * std::pow(state.T, 1.139449335841631);
-		const amrex::Real cse140 = state.xn[0] * state.xn[6];
-		const amrex::Real cse141 =
-		    cse140 *
-		    ((cse125) ? (2.6092635916521491e-16 * std::pow(state.T, 0.78186))
-			      : (3.7804827525136537e-14 * cse135 * std::pow(state.T, 0.13944933584163099) +
-				 cse139 * (0.025393366159889998 * cse1 * cse127 + 0.0010061251423955 * cse1 * cse129 + 0.00051983779458540007 * cse1 * cse130 -
-					   0.00018095067761848 * cse1 * cse131 + 1.9644009576313599e-5 * cse1 * cse132 - 0.2842027043108296 * cse136 -
-					   0.0057310564851968003 * cse137 - 7.2615442150620009e-7 * cse138)));
-		const amrex::Real cse142 = std::pow(state.T, 0.92800000000000005);
-		const amrex::Real cse143 = -state.T;
-		const amrex::Real cse144 = std::exp(6.1728395061728397e-5 * cse143);
-		const amrex::Real cse145 = cse144 * state.xn[1];
-		const amrex::Real cse146 = cse145 * state.xn[0];
-		const amrex::Real cse147 = 8.6419753086419757e-23 * cse142 * cse146;
-		const amrex::Real cse148 =
-		    std::exp(-0.28274430617039997 * cse127 + 0.01623316639567 * cse128 - 0.03365012031362999 * cse129 + 0.01178329782711 * cse130 -
-			     0.001656194699504 * cse131 + 0.0001068275202678 * cse132 - 2.6312858092069998e-6 * cse133);
-		const amrex::Real cse149 = cse148 * state.xn[6];
-		const amrex::Real cse150 = 8.9485740404797324e-18 * cse149 * std::pow(state.T, 1.360852208681) * state.xn[1];
-		const amrex::Real cse151 = std::sqrt(cse1);
-		const amrex::Real cse152 = 2.4999999999999998e-6 * cse1 * cse151 * state.xn[6] * state.xn[8];
-		const amrex::Real cse153 = -1.2992000000000002e-18 * cse146 * std::pow(state.T, -0.071999999999999953);
-		const amrex::Real cse154 = cse1 * cse130;
-		const amrex::Real cse155 = cse1 * cse132;
-		const amrex::Real cse156 = 3.7903999274394518e-18 * std::pow(state.T, 2.360852208681);
-		const amrex::Real cse157 = cse149 * cse156;
-		const amrex::Real cse158 =
-		    cse157 * state.xn[1] *
-		    (0.048699499187009998 * cse1 * cse127 + 0.058916489135550004 * cse1 * cse129 + 0.00074779264187460007 * cse1 * cse131 -
-		     0.56548861234079995 * cse136 - 0.13460048125451996 * cse137 - 0.009937168197024001 * cse154 - 2.1050286473655998e-5 * cse155);
-		const amrex::Real cse159 = cse141 + cse147 + cse150 - cse152 + cse153 + cse158;
-		const amrex::Real cse160 = state.T < 100.0;
-		const amrex::Real cse161 = std::exp(-21237.150000000001 * cse1);
-		const amrex::Real cse162 = std::pow(cse6, 4);
-		const amrex::Real cse163 = std::pow(cse6, 5);
-		const amrex::Real cse164 = std::pow(cse6, 6);
-		const amrex::Real cse165 =
-		    cse161 * (-4.7813727999999997e-9 * cse162 + 3.9731542e-10 * cse163 - 1.8171411000000001e-11 * cse164 + 3.4172804999999998e-8 * cse19 -
+		const amrex::Real cse56 = cse51 + cse55;
+		const amrex::Real cse57 = cse44 * cse56;
+		const amrex::Real cse58 = cse57 + 1.0;
+		const amrex::Real cse59 = 1.0 / cse58;
+		const amrex::Real cse60 = 2.3025850929940459 * cse59;
+		const amrex::Real cse61 =
+		    -23737.407215178795 * cse1 + 4.1881000000000004 * cse3 * cse6 - 5.6881000000000004 * cse3 * std::log(cse41) - 67.286460209581023 * cse3;
+		const amrex::Real cse62 = 2.3025850929940459 / std::pow(cse58, 2);
+		const amrex::Real cse63 = cse1 * cse22;
+		const amrex::Real cse64 = cse45 * cse63;
+		const amrex::Real cse65 =
+		    cse51 * (2.9933606208922598 * cse1 * cse3 - 7.460375701300709 * cse64) + cse55 * (0.95787539868552307 * cse4 + 1.505890650818106 * cse64);
+		const amrex::Real cse66 = cse44 * cse65;
+		const amrex::Real cse67 = cse62 * cse66;
+		const amrex::Real cse68 = cse22 * cse23;
+		const amrex::Real cse69 = 27535.310000000001 * cse1 + 1.0;
+		const amrex::Real cse70 = 21.360939999999999 * cse3 * std::log(cse69);
+		const amrex::Real cse71 = 40870.379999999997 * cse1 + 1.0;
+		const amrex::Real cse72 =
+		    std::pow(10.0, -2237.9099999999999 * cse1 - 111.12984 * cse10 - 4.3749573000000002 * cse21 + 45.229795000000003 * cse22 * cse23 +
+				       69.700860000000006 * cse3 * std::log(cse71) - cse70 - 35.657499999999999);
+		const amrex::Real cse73 = cse72 + 1.0;
+		const amrex::Real cse74 = 21467.790000000001 * cse1 + 0.25820969999999999 * cse21 - 42.707410000000003 * cse3 * cse6 - cse3 * std::log(cse73) +
+					  2.0273650000000001 * cse68 - cse70 + 142.7664;
+		const amrex::Real cse75 = -2.0794415416798357 * cse3 - cse74;
+		const amrex::Real cse76 = cse60 * cse75;
+		const amrex::Real cse77 = cse56 * cse75;
+		const amrex::Real cse78 = std::pow(cse44, 2);
+		const amrex::Real cse79 = cse62 * cse65 * cse78;
+		const amrex::Real cse80 = cse1 * cse6;
+		const amrex::Real cse81 = cse22 * cse80;
+		const amrex::Real cse82 = 1.0 / cse69;
+		const amrex::Real cse83 = cse3 * cse40;
+		const amrex::Real cse84 =
+		    cse57 * cse60 *
+		    (-0.77462909999999996 * cse26 +
+		     cse3 * cse72 *
+			 (208.29090345235329 * cse1 * cse22 * cse6 - 30.221134384396439 * cse26 + 1354334.7412883535 * cse3 * cse40 * cse82 -
+			  255.88591297081345 * cse4 + 5152.9782054623047 * cse40 - 6559375.6154640894 * cse83 / cse71) /
+			 cse73 +
+		     42.707410000000003 * cse4 + 21467.790000000001 * cse40 - 4.0547300000000002 * cse81 - 588180.10479140002 * cse82 * cse83);
+		const amrex::Real cse85 = 1.0 * cse59;
+		const amrex::Real cse86 = cse57 * cse59;
+		const amrex::Real cse87 = std::pow(10.0, cse61 * cse85 + cse75 * cse86);
+		const amrex::Real cse88 = std::pow(state.xn[7], 2);
+		const amrex::Real cse89 = cse87 * cse88;
+		const amrex::Real cse90 = cse89 * (cse60 * (-3.84572441e-5 * cse3 / cse41 + 4.1881000000000004 * cse4 + 23737.407215178795 * cse40) -
+						   cse61 * cse67 + cse66 * cse76 - cse77 * cse79 + cse84);
+		const amrex::Real cse91 = std::pow(state.xn[0], 2);
+		const amrex::Real cse92 = cse34 * state.xn[1];
+		const amrex::Real cse93 = 3.5999999999999998e-8 * cse92 * state.xn[12];
+		const amrex::Real cse94 = -27616.78610422778 * cse1 + 0.5 * cse3 * cse6 - 25.733401256001017 * cse3 - 0.43429448190325176;
+		const amrex::Real cse95 = -cse74;
+		const amrex::Real cse96 = cse60 * cse95;
+		const amrex::Real cse97 = cse56 * cse95;
+		const amrex::Real cse98 = cse60 * (0.5 * cse4 + 27616.78610422778 * cse40) + cse66 * cse96 - cse67 * cse94 - cse79 * cse97 + cse84;
+		const amrex::Real cse99 = std::pow(10.0, cse85 * cse94 + cse86 * cse95);
+		const amrex::Real cse100 = cse99 * state.xn[0];
+		const amrex::Real cse101 = cse100 * cse42;
+		const amrex::Real cse102 = std::pow(state.T, -0.65000000000000002);
+		const amrex::Real cse103 = std::exp(-102000.0 * cse1);
+		const amrex::Real cse104 = cse103 * state.xn[1] * state.xn[7];
+		const amrex::Real cse105 = cse102 * cse104;
+		const amrex::Real cse106 = cse104 * std::pow(state.T, -1.6499999999999999);
+		const amrex::Real cse107 = state.xn[0] * state.xn[13];
+		const amrex::Real cse108 = 2.6534040307116389e-10 * std::pow(state.T, -1.1000000000000001);
+		const amrex::Real cse109 = cse107 * cse108;
+		const amrex::Real cse110 = 2.5313028975878652e-10 * std::pow(state.T, -0.59000000000000008);
+		const amrex::Real cse111 = state.xn[11] * state.xn[6];
+		const amrex::Real cse112 = -cse107 * cse110 + cse110 * cse111;
+		const amrex::Real cse113 = cse109 + cse112;
+		const amrex::Real cse114 = state.T < 1160.0;
+		const amrex::Real cse115 = std::log(8.6173430000000006e-5 * state.T);
+		const amrex::Real cse116 = std::pow(cse115, 2);
+		const amrex::Real cse117 = std::pow(cse115, 3);
+		const amrex::Real cse118 = std::pow(cse115, 4);
+		const amrex::Real cse119 = std::pow(cse115, 5);
+		const amrex::Real cse120 = std::pow(cse115, 6);
+		const amrex::Real cse121 = std::pow(cse115, 7);
+		const amrex::Real cse122 = std::pow(cse115, 8);
+		const amrex::Real cse123 = std::pow(cse115, 9);
+		const amrex::Real cse124 =
+		    std::exp(-0.1421013521554148 * cse116 + 0.0084644553866299998 * cse117 - 0.0014327641212992001 * cse118 + 0.00020122502847909999 * cse119 +
+			     8.6639632430900003e-5 * cse120 - 2.5850096802639999e-5 * cse121 + 2.4555011970391999e-6 * cse122 - 8.0683824611800006e-8 * cse123);
+		const amrex::Real cse125 = cse1 * cse115;
+		const amrex::Real cse126 = cse1 * cse117;
+		const amrex::Real cse127 = cse1 * cse122;
+		const amrex::Real cse128 = 3.3178155742407601e-14 * cse124 * std::pow(state.T, 1.139449335841631);
+		const amrex::Real cse129 = state.xn[0] * state.xn[6];
+		const amrex::Real cse130 =
+		    cse129 *
+		    ((cse114) ? (2.6092635916521491e-16 * std::pow(state.T, 0.78186))
+			      : (3.7804827525136537e-14 * cse124 * std::pow(state.T, 0.13944933584163099) +
+				 cse128 * (0.025393366159889998 * cse1 * cse116 + 0.0010061251423955 * cse1 * cse118 + 0.00051983779458540007 * cse1 * cse119 -
+					   0.00018095067761848 * cse1 * cse120 + 1.9644009576313599e-5 * cse1 * cse121 - 0.2842027043108296 * cse125 -
+					   0.0057310564851968003 * cse126 - 7.2615442150620009e-7 * cse127)));
+		const amrex::Real cse131 = std::pow(state.T, 0.92800000000000005);
+		const amrex::Real cse132 = -state.T;
+		const amrex::Real cse133 = std::exp(6.1728395061728397e-5 * cse132);
+		const amrex::Real cse134 = cse133 * state.xn[1];
+		const amrex::Real cse135 = cse134 * state.xn[0];
+		const amrex::Real cse136 = 8.6419753086419757e-23 * cse131 * cse135;
+		const amrex::Real cse137 =
+		    std::exp(-0.28274430617039997 * cse116 + 0.01623316639567 * cse117 - 0.03365012031362999 * cse118 + 0.01178329782711 * cse119 -
+			     0.001656194699504 * cse120 + 0.0001068275202678 * cse121 - 2.6312858092069998e-6 * cse122);
+		const amrex::Real cse138 = cse137 * state.xn[6];
+		const amrex::Real cse139 = 8.9485740404797324e-18 * cse138 * std::pow(state.T, 1.360852208681) * state.xn[1];
+		const amrex::Real cse140 = std::sqrt(cse1);
+		const amrex::Real cse141 = 2.4999999999999998e-6 * cse1 * cse140 * state.xn[6] * state.xn[8];
+		const amrex::Real cse142 = -1.2992000000000002e-18 * cse135 * std::pow(state.T, -0.071999999999999953);
+		const amrex::Real cse143 = cse1 * cse119;
+		const amrex::Real cse144 = cse1 * cse121;
+		const amrex::Real cse145 = 3.7903999274394518e-18 * std::pow(state.T, 2.360852208681);
+		const amrex::Real cse146 = cse138 * cse145;
+		const amrex::Real cse147 =
+		    cse146 * state.xn[1] *
+		    (0.048699499187009998 * cse1 * cse116 + 0.058916489135550004 * cse1 * cse118 + 0.00074779264187460007 * cse1 * cse120 -
+		     0.56548861234079995 * cse125 - 0.13460048125451996 * cse126 - 0.009937168197024001 * cse143 - 2.1050286473655998e-5 * cse144);
+		const amrex::Real cse148 = cse130 + cse136 + cse139 - cse141 + cse142 + cse147;
+		const amrex::Real cse149 = state.T < 100.0;
+		const amrex::Real cse150 = std::exp(-21237.150000000001 * cse1);
+		const amrex::Real cse151 = std::pow(cse6, 4);
+		const amrex::Real cse152 = std::pow(cse6, 5);
+		const amrex::Real cse153 = std::pow(cse6, 6);
+		const amrex::Real cse154 =
+		    cse150 * (-4.7813727999999997e-9 * cse151 + 3.9731542e-10 * cse152 - 1.8171411000000001e-11 * cse153 + 3.4172804999999998e-8 * cse19 -
 			      1.4491368e-7 * cse23 + 3.5311931999999998e-13 * std::pow(cse6, 7) + 3.3735381999999997e-7 * cse6 - 3.3232183000000002e-7);
-		const amrex::Real cse166 = state.T < 30000.0;
-		const amrex::Real cse167 =
+		const amrex::Real cse155 = state.T < 30000.0;
+		const amrex::Real cse156 =
 		    state.xn[2] * state.xn[7] *
-		    ((cse160) ? (0)
-			      : ((cse166) ? (cse161 * (1.9865770999999999e-9 * cse1 * cse162 - 1.09028466e-10 * cse1 * cse163 +
-						       2.4718352399999997e-12 * cse1 * cse164 - 1.9125491199999999e-8 * cse1 * cse19 +
-						       3.3735381999999997e-7 * cse1 + 1.0251841499999999e-7 * cse25 - 2.8982736e-7 * cse90) +
-					     21237.150000000001 * cse165 * cse87)
+		    ((cse149) ? (0)
+			      : ((cse155) ? (cse150 * (1.9865770999999999e-9 * cse1 * cse151 - 1.09028466e-10 * cse1 * cse152 +
+						       2.4718352399999997e-12 * cse1 * cse153 - 1.9125491199999999e-8 * cse1 * cse19 +
+						       3.3735381999999997e-7 * cse1 + 1.0251841499999999e-7 * cse25 - 2.8982736e-7 * cse80) +
+					     21237.150000000001 * cse154 * cse40)
 					  : (0)));
-		const amrex::Real cse168 = std::exp(-37.100000000000001 * cse1);
-		const amrex::Real cse169 = state.T < 200000.0;
-		const amrex::Real cse170 = state.xn[11] * state.xn[2] *
-					   ((cse169) ? (7.4200000000000004e-9 * cse168 * std::pow(state.T, -1.5979999999999999) +
-							8.0400000000000002e-11 * cse168 * std::pow(state.T, -0.59799999999999998) -
+		const amrex::Real cse157 = std::exp(-37.100000000000001 * cse1);
+		const amrex::Real cse158 = state.T < 200000.0;
+		const amrex::Real cse159 = state.xn[11] * state.xn[2] *
+					   ((cse158) ? (7.4200000000000004e-9 * cse157 * std::pow(state.T, -1.5979999999999999) +
+							8.0400000000000002e-11 * cse157 * std::pow(state.T, -0.59799999999999998) -
 							4.8987999999999998e-17 * std::pow(state.T, 0.47999999999999998))
-						     : (1.2039999999999999e-10 * cse113));
-		const amrex::Real cse171 = std::exp(-33.0 * cse1);
-		const amrex::Real cse172 = -state.xn[0] * state.xn[9] *
-					   ((cse169) ? (6.7980000000000007e-9 * cse171 * std::pow(state.T, -1.6040000000000001) +
-							8.1576000000000009e-11 * cse171 * std::pow(state.T, -0.60399999999999998) -
+						     : (1.2039999999999999e-10 * cse102));
+		const amrex::Real cse160 = std::exp(-33.0 * cse1);
+		const amrex::Real cse161 = -state.xn[0] * state.xn[9] *
+					   ((cse158) ? (6.7980000000000007e-9 * cse160 * std::pow(state.T, -1.6040000000000001) +
+							8.1576000000000009e-11 * cse160 * std::pow(state.T, -0.60399999999999998) -
 							6.7396000000000002e-10 * std::pow(state.T, -1.3320000000000001))
 						     : (0));
-		const amrex::Real cse173 = std::pow(cse1, 0.63529999999999998);
-		const amrex::Real cse174 = -9.5174852894472843e-11 * cse1 * cse173;
-		const amrex::Real cse175 = state.T < 5500.0;
-		const amrex::Real cse176 =
-		    std::exp(-0.02026044731984691 * cse127 - 0.002380861877349834 * cse128 - 0.0003212605213188796 * cse129 - 1.421502914054107e-5 * cse130 +
-			     4.989108920299513e-6 * cse131 + 5.755614137575758e-7 * cse132 - 1.856767039775261e-8 * cse133 - 3.071135243196595e-9 * cse134);
-		const amrex::Real cse177 = std::pow(state.T, -0.7241125657826851);
-		const amrex::Real cse178 = state.xn[1] * state.xn[2];
-		const amrex::Real cse179 =
-		    cse178 * ((cse175) ? (cse174)
-				       : (3.2867337024382733e-10 * cse176 * cse177 *
-					      (-0.0071425856320495021 * cse1 * cse127 - 7.107514570270535e-5 * cse1 * cse129 +
-					       2.9934653521797078e-5 * cse1 * cse130 + 4.0289298963030306e-6 * cse1 * cse131 - 0.04052089463969382 * cse136 -
-					       0.0012850420852755184 * cse137 - 2.7640217188769355e-8 * cse138 - 1.4854136318202088e-7 * cse155) -
-					  2.3799651743170023e-10 * cse176 * std::pow(state.T, -1.7241125657826851)));
-		const amrex::Real cse180 = std::exp(-127500.0 * cse1);
-		const amrex::Real cse181 = std::pow(state.T, -1.75);
-		const amrex::Real cse182 = state.T < 10000.0;
-		const amrex::Real cse183 = state.T < 47740866.496799998;
-		const amrex::Real cse184 = state.xn[2] * state.xn[3] *
-					   ((cse182) ? (-9.4499999999999994e-10 * cse180 * cse181 + 0.00016065 * cse180 * std::pow(state.T, -2.75))
-						     : ((cse183) ? (1.8960000000000001e-36 * std::pow(state.T, 3.7400000000000002)) : (0)));
-		const amrex::Real cse185 = std::pow(state.T, -0.75);
-		const amrex::Real cse186 = 7.2084342424042629e-17 * cse185 * state.xn[0] * state.xn[4];
-		const amrex::Real cse187 = cse16 * state.xn[13];
-		const amrex::Real cse188 = 3.9837168574084181e-7 * cse187 * state.xn[2];
-		const amrex::Real cse189 =
-		    std::exp(-5.7393287500000003 * cse127 + 1.56315498 * cse128 - 0.28770560000000001 * cse129 + 0.034825597700000002 * cse130 -
-			     0.00263197617 * cse131 + 0.000111954395 * cse132 - 2.0391498499999999e-6 * cse133);
+		const amrex::Real cse162 = std::pow(cse1, 0.63529999999999998);
+		const amrex::Real cse163 = -9.5174852894472843e-11 * cse1 * cse162;
+		const amrex::Real cse164 = state.T < 5500.0;
+		const amrex::Real cse165 =
+		    std::exp(-0.02026044731984691 * cse116 - 0.002380861877349834 * cse117 - 0.0003212605213188796 * cse118 - 1.421502914054107e-5 * cse119 +
+			     4.989108920299513e-6 * cse120 + 5.755614137575758e-7 * cse121 - 1.856767039775261e-8 * cse122 - 3.071135243196595e-9 * cse123);
+		const amrex::Real cse166 = std::pow(state.T, -0.7241125657826851);
+		const amrex::Real cse167 = state.xn[1] * state.xn[2];
+		const amrex::Real cse168 =
+		    cse167 * ((cse164) ? (cse163)
+				       : (3.2867337024382733e-10 * cse165 * cse166 *
+					      (-0.0071425856320495021 * cse1 * cse116 - 7.107514570270535e-5 * cse1 * cse118 +
+					       2.9934653521797078e-5 * cse1 * cse119 + 4.0289298963030306e-6 * cse1 * cse120 - 0.04052089463969382 * cse125 -
+					       0.0012850420852755184 * cse126 - 2.7640217188769355e-8 * cse127 - 1.4854136318202088e-7 * cse144) -
+					  2.3799651743170023e-10 * cse165 * std::pow(state.T, -1.7241125657826851)));
+		const amrex::Real cse169 = std::exp(-127500.0 * cse1);
+		const amrex::Real cse170 = std::pow(state.T, -1.75);
+		const amrex::Real cse171 = state.T < 10000.0;
+		const amrex::Real cse172 = state.T < 47740866.496799998;
+		const amrex::Real cse173 = state.xn[2] * state.xn[3] *
+					   ((cse171) ? (-9.4499999999999994e-10 * cse169 * cse170 + 0.00016065 * cse169 * std::pow(state.T, -2.75))
+						     : ((cse172) ? (1.8960000000000001e-36 * std::pow(state.T, 3.7400000000000002)) : (0)));
+		const amrex::Real cse174 = std::pow(state.T, -0.75);
+		const amrex::Real cse175 = 7.2084342424042629e-17 * cse174 * state.xn[0] * state.xn[4];
+		const amrex::Real cse176 = cse16 * state.xn[13];
+		const amrex::Real cse177 = 3.9837168574084181e-7 * cse176 * state.xn[2];
+		const amrex::Real cse178 =
+		    std::exp(-5.7393287500000003 * cse116 + 1.56315498 * cse117 - 0.28770560000000001 * cse118 + 0.034825597700000002 * cse119 -
+			     0.00263197617 * cse120 + 0.000111954395 * cse121 - 2.0391498499999999e-6 * cse122);
+		const amrex::Real cse179 = cse178 * state.xn[1];
+		const amrex::Real cse180 = 7.997727392299023e-69 * cse179 * std::pow(state.T, 12.536555999999999) * state.xn[0];
+		const amrex::Real cse181 = 5.9082438637265071e-70 * std::pow(state.T, 13.536555999999999);
+		const amrex::Real cse182 = cse179 * cse181;
+		const amrex::Real cse183 = cse182 * state.xn[0] *
+					   (4.6894649399999997 * cse1 * cse116 + 0.1741279885 * cse1 * cse118 + 0.00078368076500000001 * cse1 * cse120 -
+					    11.478657500000001 * cse125 - 1.1508224 * cse126 - 0.015791857020000001 * cse143 - 1.6313198799999999e-5 * cse144);
+		const amrex::Real cse184 = cse156 + cse159 + cse161 + cse168 + cse173 - cse175 - cse177 - cse180 - cse183;
+		const amrex::Real cse185 = std::exp(-22.5 * cse1);
+		const amrex::Real cse186 = cse40 * state.xn[7];
+		const amrex::Real cse187 = 2.8349999999999999e-12 * cse185 * cse186 * state.xn[4];
+		const amrex::Real cse188 = std::exp(-46707.0 * cse1);
+		const amrex::Real cse189 = cse188 * state.xn[7];
 		const amrex::Real cse190 = cse189 * state.xn[1];
-		const amrex::Real cse191 = 7.997727392299023e-69 * cse190 * std::pow(state.T, 12.536555999999999) * state.xn[0];
-		const amrex::Real cse192 = 5.9082438637265071e-70 * std::pow(state.T, 13.536555999999999);
-		const amrex::Real cse193 = cse190 * cse192;
-		const amrex::Real cse194 = cse193 * state.xn[0] *
-					   (4.6894649399999997 * cse1 * cse127 + 0.1741279885 * cse1 * cse129 + 0.00078368076500000001 * cse1 * cse131 -
-					    11.478657500000001 * cse136 - 1.1508224 * cse137 - 0.015791857020000001 * cse154 - 1.6313198799999999e-5 * cse155);
-		const amrex::Real cse195 = cse167 + cse170 + cse172 + cse179 + cse184 - cse186 - cse188 - cse191 - cse194;
-		const amrex::Real cse196 = std::exp(-22.5 * cse1);
-		const amrex::Real cse197 = cse87 * state.xn[7];
-		const amrex::Real cse198 = 2.8349999999999999e-12 * cse196 * cse197 * state.xn[4];
-		const amrex::Real cse199 = std::exp(-46707.0 * cse1);
-		const amrex::Real cse200 = cse199 * state.xn[7];
-		const amrex::Real cse201 = cse200 * state.xn[1];
-		const amrex::Real cse202 = 1658098.5 * cse201 * std::pow(state.T, -4.2799999999999994);
-		const amrex::Real cse203 = 80.939999999999998 * cse201 * std::pow(state.T, -3.2799999999999998);
-		const amrex::Real cse204 = 0.0061910000000000003 * std::pow(state.T, 1.0461) + 8.9711999999999997e-11 * std::pow(state.T, 3.0424000000000002) +
+		const amrex::Real cse191 = 1658098.5 * cse190 * std::pow(state.T, -4.2799999999999994);
+		const amrex::Real cse192 = 80.939999999999998 * cse190 * std::pow(state.T, -3.2799999999999998);
+		const amrex::Real cse193 = 0.0061910000000000003 * std::pow(state.T, 1.0461) + 8.9711999999999997e-11 * std::pow(state.T, 3.0424000000000002) +
 					   3.2575999999999999e-14 * std::pow(state.T, 3.7740999999999998) + 1.0;
-		const amrex::Real cse205 = 1.0 / cse204;
-		const amrex::Real cse206 = 1.3500000000000001e-9 * cse205;
-		const amrex::Real cse207 = 0.098492999999999997 * std::pow(state.T, -0.90150700000000006) +
+		const amrex::Real cse194 = 1.0 / cse193;
+		const amrex::Real cse195 = 1.3500000000000001e-9 * cse194;
+		const amrex::Real cse196 = 0.098492999999999997 * std::pow(state.T, -0.90150700000000006) +
 					   0.18268997200000001 * std::pow(state.T, -0.44389999999999996) +
 					   6.0479846000000004e-7 * std::pow(state.T, 1.1825999999999999);
-		const amrex::Real cse208 = cse140 * cse206 * cse207;
-		const amrex::Real cse209 = std::pow(cse204, -2);
-		const amrex::Real cse210 = -0.0064764051000000007 * std::pow(state.T, 0.04610000000000003) -
+		const amrex::Real cse197 = cse129 * cse195 * cse196;
+		const amrex::Real cse198 = std::pow(cse193, -2);
+		const amrex::Real cse199 = -0.0064764051000000007 * std::pow(state.T, 0.04610000000000003) -
 					   2.7293978880000002e-10 * std::pow(state.T, 2.0424000000000002) -
 					   1.229450816e-13 * std::pow(state.T, 2.7740999999999998);
-		const amrex::Real cse211 = std::pow(state.T, 0.098492999999999997) + 0.32851999999999998 * std::pow(state.T, 0.55610000000000004) +
+		const amrex::Real cse200 = std::pow(state.T, 0.098492999999999997) + 0.32851999999999998 * std::pow(state.T, 0.55610000000000004) +
 					   2.7710000000000001e-7 * std::pow(state.T, 2.1825999999999999);
-		const amrex::Real cse212 = 1.3500000000000001e-9 * cse140 * cse209 * cse210 * cse211;
-		const amrex::Real cse213 = std::exp(-3820.0 * cse1);
-		const amrex::Real cse214 = 2.8649999999999998e-7 * cse197 * cse213 * state.xn[11];
-		const amrex::Real cse215 = std::exp(-4240.0 * cse1);
-		const amrex::Real cse216 = cse87 * state.xn[10];
-		const amrex::Real cse217 = 3.1800000000000002e-7 * cse215 * cse216 * state.xn[0];
-		const amrex::Real cse218 = cse214 - cse217;
-		const amrex::Real cse219 = cse198 + cse202 - cse203 - cse208 - cse212 + cse218;
-		const amrex::Real cse220 =
-		    cse0 * (-0.25 * cse100 * cse17 * state.xn[7] - cse102 + cse109 * cse112 + 3.0659999999999995e-10 * cse116 + 8.9351999999999994e-5 * cse117 +
-			    cse124 + cse14 - 2 * cse15 * cse17 + cse159 + cse195 + cse219 - cse27 + cse28 * cse33 + 2 * cse39 + 2 * cse99);
-		const amrex::Real cse221 = cse220 * state.T;
-		const amrex::Real cse222 = 2.0709734999999996e-16 * cse221;
-		const amrex::Real cse223 = ((cse18) ? (3.4977396723747635e-20 * std::pow(state.T, -0.14999999999999999)) : (cse24));
-		const amrex::Real cse224 = cse223 * state.xn[2];
-		const amrex::Real cse225 = ((cse125) ? (1.4643482606109061e-16 * std::pow(state.T, 1.78186)) : (cse139));
-		const amrex::Real cse226 = cse225 * state.xn[6];
-		const amrex::Real cse227 = std::pow(state.T, -0.5);
-		const amrex::Real cse228 = std::pow(state.T, 0.25);
-		const amrex::Real cse229 = 2.0000000000000002e-31 * cse227 + 6.0000000000000001e-32 / cse228;
-		const amrex::Real cse230 = cse100 * cse229;
-		const amrex::Real cse231 = cse60 * cse63;
-		const amrex::Real cse232 = cse231 * cse82;
-		const amrex::Real cse233 = cse51 * (((cse53 - 9.9999999999999993e-41 < 0) ? (0) : ((cse53 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse234 = 1.0 * cse233;
-		const amrex::Real cse235 = 1.0 / cse85;
-		const amrex::Real cse236 = cse235 * state.xn[7];
-		const amrex::Real cse237 = cse234 * cse236;
-		const amrex::Real cse238 = (((cse57 - 9.9999999999999993e-41 < 0) ? (0) : ((cse57 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse239 = cse235 * state.xn[0];
-		const amrex::Real cse240 = -cse52;
-		const amrex::Real cse241 = cse48 * (-cse237 + 1.0 * cse238 * cse56 * (-cse239 - cse240));
-		const amrex::Real cse242 = -cse241 - cse60;
-		const amrex::Real cse243 = cse242 * cse67;
-		const amrex::Real cse244 = cse61 * cse84;
-		const amrex::Real cse245 = cse232 + cse241 * cse83 + cse242 * cse244 + cse243 * cse64;
-		const amrex::Real cse246 = cse229 * state.xn[0] * state.xn[7];
-		const amrex::Real cse247 = 1.4000000000000001e-18 * cse142;
-		const amrex::Real cse248 = cse145 * cse247;
-		const amrex::Real cse249 = cse107 * cse231;
-		const amrex::Real cse250 = 2.3025850929940459 * cse249;
-		const amrex::Real cse251 = cse107 * cse61;
-		const amrex::Real cse252 = cse105 * cse243 + cse108 * cse241 + cse243 * cse251 + cse250;
-		const amrex::Real cse253 = ((cse169) ? (2.0600000000000001e-10 * cse171 * std::pow(state.T, 0.39600000000000002) +
+		const amrex::Real cse201 = 1.3500000000000001e-9 * cse129 * cse198 * cse199 * cse200;
+		const amrex::Real cse202 = std::exp(-3820.0 * cse1);
+		const amrex::Real cse203 = 2.8649999999999998e-7 * cse186 * cse202 * state.xn[11];
+		const amrex::Real cse204 = std::exp(-4240.0 * cse1);
+		const amrex::Real cse205 = cse40 * state.xn[10];
+		const amrex::Real cse206 = 3.1800000000000002e-7 * cse204 * cse205 * state.xn[0];
+		const amrex::Real cse207 = cse203 - cse206;
+		const amrex::Real cse208 = cse187 + cse191 - cse192 - cse197 - cse201 + cse207;
+		const amrex::Real cse209 =
+		    cse0 * (cse101 * cse98 + 3.0659999999999995e-10 * cse105 + 8.9351999999999994e-5 * cse106 + cse113 + cse14 + cse148 - 2 * cse15 * cse17 -
+			    0.25 * cse17 * cse91 * state.xn[7] + cse184 + cse208 - cse27 + cse28 * cse33 + 2 * cse39 + 2 * cse90 - cse93);
+		const amrex::Real cse210 = cse209 * state.T;
+		const amrex::Real cse211 = 2.0709734999999996e-16 * cse210;
+		const amrex::Real cse212 = ((cse18) ? (3.4977396723747635e-20 * std::pow(state.T, -0.14999999999999999)) : (cse24));
+		const amrex::Real cse213 = cse212 * state.xn[2];
+		const amrex::Real cse214 = ((cse114) ? (1.4643482606109061e-16 * std::pow(state.T, 1.78186)) : (cse128));
+		const amrex::Real cse215 = cse214 * state.xn[6];
+		const amrex::Real cse216 = std::pow(state.T, -0.5);
+		const amrex::Real cse217 = std::pow(state.T, 0.25);
+		const amrex::Real cse218 = 2.0000000000000002e-31 * cse216 + 6.0000000000000001e-32 / cse217;
+		const amrex::Real cse219 = cse218 * cse91;
+		const amrex::Real cse220 = cse56 * cse60;
+		const amrex::Real cse221 = cse220 * cse75;
+		const amrex::Real cse222 = cse47 * (((cse49 - 9.9999999999999993e-41 < 0) ? (0) : ((cse49 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse223 = 1.0 * cse222;
+		const amrex::Real cse224 = 1.0 / cse78;
+		const amrex::Real cse225 = cse224 * state.xn[7];
+		const amrex::Real cse226 = cse223 * cse225;
+		const amrex::Real cse227 = (((cse53 - 9.9999999999999993e-41 < 0) ? (0) : ((cse53 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse228 = cse224 * state.xn[0];
+		const amrex::Real cse229 = -cse48;
+		const amrex::Real cse230 = cse44 * (-cse226 + 1.0 * cse227 * cse52 * (-cse228 - cse229));
+		const amrex::Real cse231 = cse62 * (-cse230 - cse56);
+		const amrex::Real cse232 = cse231 * cse57;
+		const amrex::Real cse233 = cse221 + cse230 * cse76 + cse231 * cse61 + cse232 * cse75;
+		const amrex::Real cse234 = cse218 * state.xn[0] * state.xn[7];
+		const amrex::Real cse235 = 1.4000000000000001e-18 * cse131;
+		const amrex::Real cse236 = cse134 * cse235;
+		const amrex::Real cse237 = cse220 * cse95;
+		const amrex::Real cse238 = cse230 * cse96 + cse231 * cse94 + cse232 * cse95 + cse237;
+		const amrex::Real cse239 = ((cse158) ? (2.0600000000000001e-10 * cse160 * std::pow(state.T, 0.39600000000000002) +
 							2.0299999999999998e-9 * std::pow(state.T, -0.33200000000000002))
 						     : (2.5917616237434013e-8));
-		const amrex::Real cse254 = cse253 * state.xn[9];
-		const amrex::Real cse255 = cse12 + cse254;
-		const amrex::Real cse256 = 6.1739095063118665e-10 * std::pow(state.T, 0.40999999999999998);
-		const amrex::Real cse257 = cse256 * state.xn[13];
-		const amrex::Real cse258 = 2.6534040307116387e-9 * std::pow(state.T, -0.10000000000000001);
-		const amrex::Real cse259 = cse258 * state.xn[13];
-		const amrex::Real cse260 = cse257 + cse259;
-		const amrex::Real cse261 = 6.3999999999999996e-10 * state.xn[12];
-		const amrex::Real cse262 = 1.0e-25 * state.xn[11];
-		const amrex::Real cse263 = cse261 + cse262;
-		const amrex::Real cse264 = 2.8833736969617052e-16 * cse228;
-		const amrex::Real cse265 = cse264 * state.xn[4];
-		const amrex::Real cse266 = cse193 + cse265;
-		const amrex::Real cse267 = 6.3999999999999996e-10 * state.xn[8];
-		const amrex::Real cse268 = cse206 * cse211;
-		const amrex::Real cse269 = cse268 * state.xn[6];
-		const amrex::Real cse270 = 7.5e-11 * cse215;
-		const amrex::Real cse271 = cse270 * state.xn[10];
-		const amrex::Real cse272 = cse267 + cse269 + cse271;
-		const amrex::Real cse273 = 7.1999999999999996e-8 * cse36;
-		const amrex::Real cse274 = cse273 * state.xn[12];
-		const amrex::Real cse275 = 35.5 * std::pow(state.T, -2.2799999999999998);
-		const amrex::Real cse276 = cse200 * cse275;
-		const amrex::Real cse277 = -cse222;
-		const amrex::Real cse278 = ((cse32) ? (7.3427999999999993e-15 * cse29 - 7.5474000000000004e-19 * cse30 + 3.3467999999999999e-23 * cse31 -
+		const amrex::Real cse240 = cse239 * state.xn[9];
+		const amrex::Real cse241 = cse12 + cse240;
+		const amrex::Real cse242 = 6.1739095063118665e-10 * std::pow(state.T, 0.40999999999999998);
+		const amrex::Real cse243 = cse242 * state.xn[13];
+		const amrex::Real cse244 = 2.6534040307116387e-9 * std::pow(state.T, -0.10000000000000001);
+		const amrex::Real cse245 = cse244 * state.xn[13];
+		const amrex::Real cse246 = cse243 + cse245;
+		const amrex::Real cse247 = 6.3999999999999996e-10 * state.xn[12];
+		const amrex::Real cse248 = 1.0e-25 * state.xn[11];
+		const amrex::Real cse249 = cse247 + cse248;
+		const amrex::Real cse250 = 2.8833736969617052e-16 * cse217;
+		const amrex::Real cse251 = cse250 * state.xn[4];
+		const amrex::Real cse252 = cse182 + cse251;
+		const amrex::Real cse253 = 6.3999999999999996e-10 * state.xn[8];
+		const amrex::Real cse254 = cse195 * cse200;
+		const amrex::Real cse255 = cse254 * state.xn[6];
+		const amrex::Real cse256 = 7.5e-11 * cse204;
+		const amrex::Real cse257 = cse256 * state.xn[10];
+		const amrex::Real cse258 = cse253 + cse255 + cse257;
+		const amrex::Real cse259 = 7.1999999999999996e-8 * cse36;
+		const amrex::Real cse260 = cse259 * state.xn[12];
+		const amrex::Real cse261 = 35.5 * std::pow(state.T, -2.2799999999999998);
+		const amrex::Real cse262 = cse189 * cse261;
+		const amrex::Real cse263 = -cse211;
+		const amrex::Real cse264 = ((cse32) ? (7.3427999999999993e-15 * cse29 - 7.5474000000000004e-19 * cse30 + 3.3467999999999999e-23 * cse31 -
 						       5.5279999999999998e-28 * std::pow(state.T, 5) - 2.3088e-11 * state.T + 4.2277999999999996e-8)
 						    : (1.6350549588560384e-17));
-		const amrex::Real cse279 = std::pow(state.T, 0.34999999999999998);
-		const amrex::Real cse280 = cse114 * cse279;
-		const amrex::Real cse281 = 8.7599999999999997e-10 * cse280;
-		const amrex::Real cse282 = cse144 * cse247 * state.xn[0];
-		const amrex::Real cse283 = 1.4981088130721367e-10 * cse173;
-		const amrex::Real cse284 = ((cse175) ? (cse283) : (3.2867337024382733e-10 * cse176 * cse177));
-		const amrex::Real cse285 = -cse189 * cse192 * state.xn[0] + cse284 * state.xn[2];
-		const amrex::Real cse286 =
-		    ((cse169) ? (2.0000000000000001e-10 * cse168 * std::pow(state.T, 0.40200000000000002) - 3.3099999999999998e-17 * std::pow(state.T, 1.48))
-			      : (3.44e-10 * cse279));
-		const amrex::Real cse287 = cse286 * state.xn[11];
-		const amrex::Real cse288 = ((cse160) ? (5.2542277718248283e-103) : ((cse166) ? (cse165) : (1.7926258394768044e-10)));
-		const amrex::Real cse289 = cse288 * state.xn[7];
-		const amrex::Real cse290 = cse223 * state.xn[0];
-		const amrex::Real cse291 = ((cse37) ? (2.5000000000000002e-10 * cse35 - 7.7700000000000002e-13 * state.T - 1.73e-9 + 2.96e-6 / cse35)
+		const amrex::Real cse265 = std::pow(state.T, 0.34999999999999998);
+		const amrex::Real cse266 = cse103 * cse265;
+		const amrex::Real cse267 = 8.7599999999999997e-10 * cse266;
+		const amrex::Real cse268 = cse133 * cse235 * state.xn[0];
+		const amrex::Real cse269 = 1.4981088130721367e-10 * cse162;
+		const amrex::Real cse270 = ((cse164) ? (cse269) : (3.2867337024382733e-10 * cse165 * cse166));
+		const amrex::Real cse271 = -cse178 * cse181 * state.xn[0] + cse270 * state.xn[2];
+		const amrex::Real cse272 =
+		    ((cse158) ? (2.0000000000000001e-10 * cse157 * std::pow(state.T, 0.40200000000000002) - 3.3099999999999998e-17 * std::pow(state.T, 1.48))
+			      : (3.44e-10 * cse265));
+		const amrex::Real cse273 = cse272 * state.xn[11];
+		const amrex::Real cse274 = ((cse149) ? (5.2542277718248283e-103) : ((cse155) ? (cse154) : (1.7926258394768044e-10)));
+		const amrex::Real cse275 = cse274 * state.xn[7];
+		const amrex::Real cse276 = cse212 * state.xn[0];
+		const amrex::Real cse277 = ((cse37) ? (2.5000000000000002e-10 * cse35 - 7.7700000000000002e-13 * state.T - 1.73e-9 + 2.96e-6 / cse35)
 						    : (-1.73e-9 + 1.07172833783079e-8));
-		const amrex::Real cse292 = cse291 * state.xn[6];
-		const amrex::Real cse293 = cse238 * cse56;
-		const amrex::Real cse294 = cse48 * (-cse237 - 1.0 * cse239 * cse293);
-		const amrex::Real cse295 = -cse294 - cse60;
-		const amrex::Real cse296 = cse295 * cse67;
-		const amrex::Real cse297 = cse98 * (cse232 + cse244 * cse295 + cse294 * cse83 + cse296 * cse64);
-		const amrex::Real cse298 = cse105 * cse296 + cse108 * cse294 + cse250 + cse251 * cse296;
-		const amrex::Real cse299 = cse112 * cse298 + 2 * cse297;
-		const amrex::Real cse300 = cse277 + cse299;
-		const amrex::Real cse301 = ((cse182) ? (1.26e-9 * cse180 * cse185)
-						     : ((cse183) ? (4.0000000000000003e-37 * std::pow(state.T, 4.7400000000000002)) : (0.9999999999955026)));
-		const amrex::Real cse302 = cse301 * state.xn[3];
-		const amrex::Real cse303 = 7.9674337148168363e-7 * cse227;
-		const amrex::Real cse304 = cse303 * state.xn[13];
-		const amrex::Real cse305 = cse284 * state.xn[1];
-		const amrex::Real cse306 = cse302 + cse304 + cse305;
-		const amrex::Real cse307 = cse301 * state.xn[2];
-		const amrex::Real cse308 = cse264 * state.xn[0];
-		const amrex::Real cse309 = 1.2599999999999999e-13 * cse196;
-		const amrex::Real cse310 = cse309 * state.xn[7];
-		const amrex::Real cse311 = cse256 * state.xn[11];
-		const amrex::Real cse312 = 4.9999999999999996e-6 * cse151;
-		const amrex::Real cse313 = cse312 * state.xn[8];
-		const amrex::Real cse314 = cse268 * state.xn[0];
-		const amrex::Real cse315 = -cse314;
-		const amrex::Real cse316 = cse291 * state.xn[2];
-		const amrex::Real cse317 = cse148 * cse156 * state.xn[1] + cse225 * state.xn[0];
-		const amrex::Real cse318 = 7.5e-11 * cse213;
-		const amrex::Real cse319 = cse318 * state.xn[11];
-		const amrex::Real cse320 = cse309 * state.xn[4];
-		const amrex::Real cse321 = -3.4516225000000006e-16 * cse221;
-		const amrex::Real cse322 = cse96 * state.xn[7];
-		const amrex::Real cse323 = 4.6051701859880918 * cse231 * cse81;
-		const amrex::Real cse324 = 2.0 * cse239 * cse293;
-		const amrex::Real cse325 = cse48 * (cse234 * (-cse235 * cse46 - cse240) - cse324);
-		const amrex::Real cse326 = 2.0 * cse54 + 2.0 * cse58;
-		const amrex::Real cse327 = -cse325 - cse326;
-		const amrex::Real cse328 = cse327 * cse67;
-		const amrex::Real cse329 = cse98 * (cse244 * cse327 + cse323 + cse325 * cse83 + cse328 * cse64);
-		const amrex::Real cse330 = 4.6051701859880918 * cse249;
-		const amrex::Real cse331 = cse105 * cse328 + cse108 * cse325 + cse251 * cse328 + cse330;
-		const amrex::Real cse332 = cse199 * cse275 * state.xn[1];
-		const amrex::Real cse333 = cse288 * state.xn[2];
-		const amrex::Real cse334 = cse332 + cse333;
-		const amrex::Real cse335 = 6.3999999999999996e-10 * state.xn[0];
-		const amrex::Real cse336 = -cse335;
-		const amrex::Real cse337 = cse312 * state.xn[6];
-		const amrex::Real cse338 = cse278 * state.xn[1];
-		const amrex::Real cse339 = cse48 * (-2.0 * cse233 * cse236 - cse324);
-		const amrex::Real cse340 = -cse326 - cse339;
-		const amrex::Real cse341 = cse340 * cse67;
-		const amrex::Real cse342 = cse105 * cse341 + cse108 * cse339 + cse251 * cse341 + cse330;
-		const amrex::Real cse343 = cse98 * (cse244 * cse340 + cse323 + cse339 * cse83 + cse341 * cse64);
-		const amrex::Real cse344 = cse11 * state.xn[0];
-		const amrex::Real cse345 = cse253 * state.xn[0];
-		const amrex::Real cse346 = cse344 + cse345;
-		const amrex::Real cse347 = cse270 * state.xn[0];
+		const amrex::Real cse278 = cse277 * state.xn[6];
+		const amrex::Real cse279 = cse227 * cse52;
+		const amrex::Real cse280 = cse44 * (-cse226 - 1.0 * cse228 * cse279);
+		const amrex::Real cse281 = cse62 * (-cse280 - cse56);
+		const amrex::Real cse282 = cse281 * cse57;
+		const amrex::Real cse283 = cse89 * (cse221 + cse280 * cse76 + cse281 * cse61 + cse282 * cse75);
+		const amrex::Real cse284 = cse237 + cse280 * cse96 + cse281 * cse94 + cse282 * cse95;
+		const amrex::Real cse285 = cse101 * cse284 + 2 * cse283;
+		const amrex::Real cse286 = cse263 + cse285;
+		const amrex::Real cse287 = ((cse171) ? (1.26e-9 * cse169 * cse174)
+						     : ((cse172) ? (4.0000000000000003e-37 * std::pow(state.T, 4.7400000000000002)) : (0.9999999999955026)));
+		const amrex::Real cse288 = cse287 * state.xn[3];
+		const amrex::Real cse289 = 7.9674337148168363e-7 * cse216;
+		const amrex::Real cse290 = cse289 * state.xn[13];
+		const amrex::Real cse291 = cse270 * state.xn[1];
+		const amrex::Real cse292 = cse288 + cse290 + cse291;
+		const amrex::Real cse293 = cse287 * state.xn[2];
+		const amrex::Real cse294 = cse250 * state.xn[0];
+		const amrex::Real cse295 = 1.2599999999999999e-13 * cse185;
+		const amrex::Real cse296 = cse295 * state.xn[7];
+		const amrex::Real cse297 = cse242 * state.xn[11];
+		const amrex::Real cse298 = 4.9999999999999996e-6 * cse140;
+		const amrex::Real cse299 = cse298 * state.xn[8];
+		const amrex::Real cse300 = cse254 * state.xn[0];
+		const amrex::Real cse301 = -cse300;
+		const amrex::Real cse302 = cse277 * state.xn[2];
+		const amrex::Real cse303 = cse137 * cse145 * state.xn[1] + cse214 * state.xn[0];
+		const amrex::Real cse304 = 7.5e-11 * cse202;
+		const amrex::Real cse305 = cse304 * state.xn[11];
+		const amrex::Real cse306 = cse295 * state.xn[4];
+		const amrex::Real cse307 = -3.4516225000000006e-16 * cse210;
+		const amrex::Real cse308 = cse87 * state.xn[7];
+		const amrex::Real cse309 = 4.6051701859880918 * cse59;
+		const amrex::Real cse310 = cse309 * cse77;
+		const amrex::Real cse311 = 2.0 * cse228 * cse279;
+		const amrex::Real cse312 = cse44 * (cse223 * (-cse224 * cse42 - cse229) - cse311);
+		const amrex::Real cse313 = 2.0 * cse50 + 2.0 * cse54;
+		const amrex::Real cse314 = cse62 * (-cse312 - cse313);
+		const amrex::Real cse315 = cse314 * cse57;
+		const amrex::Real cse316 = cse89 * (cse310 + cse312 * cse76 + cse314 * cse61 + cse315 * cse75);
+		const amrex::Real cse317 = cse309 * cse97;
+		const amrex::Real cse318 = cse312 * cse96 + cse314 * cse94 + cse315 * cse95 + cse317;
+		const amrex::Real cse319 = cse188 * cse261 * state.xn[1];
+		const amrex::Real cse320 = cse274 * state.xn[2];
+		const amrex::Real cse321 = cse319 + cse320;
+		const amrex::Real cse322 = 6.3999999999999996e-10 * state.xn[0];
+		const amrex::Real cse323 = -cse322;
+		const amrex::Real cse324 = cse298 * state.xn[6];
+		const amrex::Real cse325 = cse264 * state.xn[1];
+		const amrex::Real cse326 = cse44 * (-2.0 * cse222 * cse225 - cse311);
+		const amrex::Real cse327 = cse62 * (-cse313 - cse326);
+		const amrex::Real cse328 = cse327 * cse57;
+		const amrex::Real cse329 = cse317 + cse326 * cse96 + cse327 * cse94 + cse328 * cse95;
+		const amrex::Real cse330 = cse89 * (cse310 + cse326 * cse76 + cse327 * cse61 + cse328 * cse75);
+		const amrex::Real cse331 = cse11 * state.xn[0];
+		const amrex::Real cse332 = cse239 * state.xn[0];
+		const amrex::Real cse333 = cse331 + cse332;
+		const amrex::Real cse334 = cse256 * state.xn[0];
+		const amrex::Real cse335 = -cse334;
+		const amrex::Real cse336 = cse285 + cse307;
+		const amrex::Real cse337 = 1.0e-25 * state.xn[0];
+		const amrex::Real cse338 = cse242 * state.xn[6];
+		const amrex::Real cse339 = cse304 * state.xn[7];
+		const amrex::Real cse340 = cse272 * state.xn[2];
+		const amrex::Real cse341 = cse259 * state.xn[1];
+		const amrex::Real cse342 = cse289 * state.xn[2];
+		const amrex::Real cse343 = cse244 * state.xn[0];
+		const amrex::Real cse344 = cse242 * state.xn[0];
+		const amrex::Real cse345 = cse343 + cse344;
+		const amrex::Real cse346 = 1.9462772454491511e-10 * cse170 * state.xn[1] * state.xn[9];
+		const amrex::Real cse347 = cse108 * cse111;
 		const amrex::Real cse348 = -cse347;
-		const amrex::Real cse349 = cse299 + cse321;
-		const amrex::Real cse350 = 1.0e-25 * state.xn[0];
-		const amrex::Real cse351 = cse256 * state.xn[6];
-		const amrex::Real cse352 = cse318 * state.xn[7];
-		const amrex::Real cse353 = cse286 * state.xn[2];
-		const amrex::Real cse354 = cse273 * state.xn[1];
-		const amrex::Real cse355 = cse303 * state.xn[2];
-		const amrex::Real cse356 = cse258 * state.xn[0];
-		const amrex::Real cse357 = cse256 * state.xn[0];
-		const amrex::Real cse358 = cse356 + cse357;
-		const amrex::Real cse359 = 1.9462772454491511e-10 * cse181 * state.xn[1] * state.xn[9];
-		const amrex::Real cse360 = cse119 * cse122;
-		const amrex::Real cse361 = -cse360;
-		const amrex::Real cse362 = state.T < 9280.0;
-		const amrex::Real cse363 = std::pow(state.T, -3.5);
-		const amrex::Real cse364 = (1.0 + 0.29999999999999999 * std::exp(-93988.701501924661 * cse1)) * std::exp(-469943.50750964211 * cse1);
-		const amrex::Real cse365 = state.xn[1] * state.xn[4];
-		const amrex::Real cse366 =
-		    cse365 * ((cse362) ? (cse174)
-				       : (904.70357250797019 * cse363 * cse364 + 54.282214350476039 * cse363 * std::exp(-563932.20901156677 * cse1) -
-					  0.0028876989192878929 * cse364 * std::pow(state.T, -2.5) - 9.5174852894472843e-11 * std::pow(state.T, -1.6353)));
-		const amrex::Real cse367 =
-		    std::exp(-10.753230200000001 * cse127 + 3.0580387500000001 * cse128 - 0.56851189000000002 * cse129 + 0.067953912300000002 * cse130 -
-			     0.0050090561 * cse131 + 0.000206723616 * cse132 - 3.6491614100000001e-6 * cse133);
-		const amrex::Real cse368 = cse367 * state.xn[3];
-		const amrex::Real cse369 = 1.0409203801861816e-115 * cse368 * std::pow(state.T, 22.915965629999999) * state.xn[1];
-		const amrex::Real cse370 = std::pow(state.T, 0.94999999999999996);
-		const amrex::Real cse371 = std::exp(0.00010729613733905579 * cse143);
-		const amrex::Real cse372 = cse371 * state.xn[11];
-		const amrex::Real cse373 = cse372 * state.xn[1];
-		const amrex::Real cse374 = 1.4270531560759686e-22 * cse370 * cse373;
-		const amrex::Real cse375 = 1.2635128643896626e-18 * cse373 * std::pow(state.T, -0.050000000000000044);
-		const amrex::Real cse376 = 4.3524079114767552e-117 * std::pow(state.T, 23.915965629999999);
-		const amrex::Real cse377 = cse368 * cse376;
-		const amrex::Real cse378 =
-		    cse377 * state.xn[1] *
-		    (9.1741162500000009 * cse1 * cse127 + 0.33976956150000004 * cse1 * cse129 + 0.001447065312 * cse1 * cse131 - 21.506460400000002 * cse136 -
-		     2.2740475600000001 * cse137 - 0.030054336600000002 * cse154 - 2.9193291280000001e-5 * cse155);
-		const amrex::Real cse379 = 0.00060040841663220993 * std::sqrt(state.T) + 1.0;
-		const amrex::Real cse380 = std::pow(cse379, -1.7524);
-		const amrex::Real cse381 = 0.32668576019240059 * std::sqrt(state.T) + 1.0;
-		const amrex::Real cse382 = std::pow(cse381, -0.24759999999999999);
-		const amrex::Real cse383 = cse382 * state.xn[5];
-		const amrex::Real cse384 = cse380 * cse383;
-		const amrex::Real cse385 = cse380 * state.xn[1];
-		const amrex::Real cse386 =
-		    std::exp(-18.480669935680002 * cse127 + 4.701626486759002 * cse128 - 0.76924663344919997 * cse129 + 0.081130420973029999 * cse130 -
-			     0.005324020628287001 * cse131 + 0.00019757053122209999 * cse132 - 3.1655810656650001e-6 * cse133);
-		const amrex::Real cse387 = 3.8571873359681448e-209 * cse386 * std::pow(state.T, 43.933476326349997);
-		const amrex::Real cse388 =
-		    3.0451686126851684e-13 * cse1 * std::pow(cse379, -2.7523999999999997) * cse383 * state.xn[1] +
-		    2.3410580000000002e-11 * cse1 * std::pow(cse381, -1.2476) * cse385 * state.xn[5] + 2.8942185892741411e-10 * cse101 * cse384 +
-		    1.694596485110535e-207 * cse365 * cse386 * std::pow(state.T, 42.933476326349997) +
-		    cse365 * cse387 *
-			(14.104879460277006 * cse1 * cse127 + 0.40565210486515002 * cse1 * cse129 + 0.0013829937185547 * cse1 * cse131 -
-			 36.961339871360003 * cse136 - 3.0769865337967999 * cse137 - 0.031944123769722006 * cse154 - 2.5324648525320001e-5 * cse155);
-		const amrex::Real cse389 = -4.0000000000000002e-9 * cse38 * std::pow(state.T, -1.3999999999999999);
-		const amrex::Real cse390 = -cse33 * state.xn[8] + cse389;
-		const amrex::Real cse391 = -cse202 + cse203 + cse208 + cse212;
-		const amrex::Real cse392 = cse0 * (cse102 - cse120 + cse141 + cse147 + cse150 + cse153 + cse158 - cse179 + cse191 + cse194 + cse359 + cse361 -
-						   cse366 + cse369 + cse374 - cse375 + cse378 + cse388 + cse390 + cse391);
-		const amrex::Real cse393 = cse392 * state.T;
-		const amrex::Real cse394 = 2.0709734999999996e-16 * cse393;
-		const amrex::Real cse395 = -cse394;
-		const amrex::Real cse396 = cse226 - cse248 + cse269;
-		const amrex::Real cse397 = cse278 * state.xn[8];
-		const amrex::Real cse398 = 1.3300135414628029e-18 * cse370;
-		const amrex::Real cse399 = cse372 * cse398;
-		const amrex::Real cse400 = cse387 * state.xn[4];
-		const amrex::Real cse401 = 5.7884371785482823e-10 * cse36;
-		const amrex::Real cse402 = cse384 * cse401;
-		const amrex::Real cse403 = -cse400 + cse402;
-		const amrex::Real cse404 = -cse157 + cse276 + cse282;
-		const amrex::Real cse405 = 2.5950363272655348e-10 * cse185;
-		const amrex::Real cse406 = cse405 * state.xn[9];
-		const amrex::Real cse407 = cse274 + cse406;
-		const amrex::Real cse408 =
-		    ((cse362) ? (cse283) : (0.0019251326128585952 * cse16 * cse364 + 1.4981088130721367e-10 * std::pow(state.T, -0.63529999999999998)));
-		const amrex::Real cse409 = cse408 * state.xn[4];
-		const amrex::Real cse410 = -cse377 + cse409;
-		const amrex::Real cse411 = 1.0e-8 * std::pow(state.T, -0.40000000000000002);
-		const amrex::Real cse412 = cse411 * state.xn[6];
-		const amrex::Real cse413 = cse367 * cse376 * state.xn[1];
-		const amrex::Real cse414 = cse408 * state.xn[1];
-		const amrex::Real cse415 = cse387 * state.xn[1];
-		const amrex::Real cse416 = -cse415;
-		const amrex::Real cse417 = cse382 * cse385 * cse401;
-		const amrex::Real cse418 = cse258 * state.xn[11];
-		const amrex::Real cse419 = cse411 * state.xn[2];
-		const amrex::Real cse420 = cse314 + cse317;
-		const amrex::Real cse421 = 3.4516225000000006e-16 * cse393;
-		const amrex::Real cse422 = cse405 * state.xn[1];
-		const amrex::Real cse423 = cse258 * state.xn[6];
-		const amrex::Real cse424 = cse371 * cse398 * state.xn[1];
-		const amrex::Real cse425 = cse11 * state.xn[11];
-		const amrex::Real cse426 = cse425 * cse9 * state.xn[2];
-		const amrex::Real cse427 = state.T < 4305266.3905999996;
-		const amrex::Real cse428 =
-		    state.xn[7] * state.xn[9] * ((cse427) ? (8.4600000000000008e-10 * cse1 * cse3 - 2.7400000000000004e-10 * cse91) : (0));
-		const amrex::Real cse429 = std::exp(-457.0 * cse1);
-		const amrex::Real cse430 = 4.5700000000000003e-7 * cse216 * cse429 * state.xn[2];
-		const amrex::Real cse431 = -cse428 + cse430;
-		const amrex::Real cse432 = cse389 + cse39;
-		const amrex::Real cse433 = cse0 * (-cse195 + cse198 - cse27 - cse426 - cse431 - cse432);
-		const amrex::Real cse434 = cse433 * state.T;
-		const amrex::Real cse435 = 2.0709734999999996e-16 * cse434;
-		const amrex::Real cse436 = -cse435;
-		const amrex::Real cse437 = -cse224 + cse267;
-		const amrex::Real cse438 = cse292 + cse412;
-		const amrex::Real cse439 = 1.0000000000000001e-9 * cse429;
-		const amrex::Real cse440 = cse439 * state.xn[10];
-		const amrex::Real cse441 = cse287 + cse440;
-		const amrex::Real cse442 = cse289 + cse290;
-		const amrex::Real cse443 = cse308 + cse310;
-		const amrex::Real cse444 = cse316 + cse419;
-		const amrex::Real cse445 = ((cse427) ? (8.4600000000000008e-10 * cse10 - 1.3700000000000002e-10 * cse76 + 4.1700000000000001e-10)
+		const amrex::Real cse349 = state.T < 9280.0;
+		const amrex::Real cse350 = std::pow(state.T, -3.5);
+		const amrex::Real cse351 = (1.0 + 0.29999999999999999 * std::exp(-93988.701501924661 * cse1)) * std::exp(-469943.50750964211 * cse1);
+		const amrex::Real cse352 = state.xn[1] * state.xn[4];
+		const amrex::Real cse353 =
+		    cse352 * ((cse349) ? (cse163)
+				       : (904.70357250797019 * cse350 * cse351 + 54.282214350476039 * cse350 * std::exp(-563932.20901156677 * cse1) -
+					  0.0028876989192878929 * cse351 * std::pow(state.T, -2.5) - 9.5174852894472843e-11 * std::pow(state.T, -1.6353)));
+		const amrex::Real cse354 =
+		    std::exp(-10.753230200000001 * cse116 + 3.0580387500000001 * cse117 - 0.56851189000000002 * cse118 + 0.067953912300000002 * cse119 -
+			     0.0050090561 * cse120 + 0.000206723616 * cse121 - 3.6491614100000001e-6 * cse122);
+		const amrex::Real cse355 = cse354 * state.xn[3];
+		const amrex::Real cse356 = 1.0409203801861816e-115 * cse355 * std::pow(state.T, 22.915965629999999) * state.xn[1];
+		const amrex::Real cse357 = std::pow(state.T, 0.94999999999999996);
+		const amrex::Real cse358 = std::exp(0.00010729613733905579 * cse132);
+		const amrex::Real cse359 = cse358 * state.xn[11];
+		const amrex::Real cse360 = cse359 * state.xn[1];
+		const amrex::Real cse361 = 1.4270531560759686e-22 * cse357 * cse360;
+		const amrex::Real cse362 = 1.2635128643896626e-18 * cse360 * std::pow(state.T, -0.050000000000000044);
+		const amrex::Real cse363 = 4.3524079114767552e-117 * std::pow(state.T, 23.915965629999999);
+		const amrex::Real cse364 = cse355 * cse363;
+		const amrex::Real cse365 =
+		    cse364 * state.xn[1] *
+		    (9.1741162500000009 * cse1 * cse116 + 0.33976956150000004 * cse1 * cse118 + 0.001447065312 * cse1 * cse120 - 21.506460400000002 * cse125 -
+		     2.2740475600000001 * cse126 - 0.030054336600000002 * cse143 - 2.9193291280000001e-5 * cse144);
+		const amrex::Real cse366 = 0.00060040841663220993 * std::sqrt(state.T) + 1.0;
+		const amrex::Real cse367 = std::pow(cse366, -1.7524);
+		const amrex::Real cse368 = 0.32668576019240059 * std::sqrt(state.T) + 1.0;
+		const amrex::Real cse369 = std::pow(cse368, -0.24759999999999999);
+		const amrex::Real cse370 = cse369 * state.xn[5];
+		const amrex::Real cse371 = cse367 * cse370;
+		const amrex::Real cse372 = cse367 * state.xn[1];
+		const amrex::Real cse373 =
+		    std::exp(-18.480669935680002 * cse116 + 4.701626486759002 * cse117 - 0.76924663344919997 * cse118 + 0.081130420973029999 * cse119 -
+			     0.005324020628287001 * cse120 + 0.00019757053122209999 * cse121 - 3.1655810656650001e-6 * cse122);
+		const amrex::Real cse374 = 3.8571873359681448e-209 * cse373 * std::pow(state.T, 43.933476326349997);
+		const amrex::Real cse375 =
+		    3.0451686126851684e-13 * cse1 * std::pow(cse366, -2.7523999999999997) * cse370 * state.xn[1] +
+		    2.3410580000000002e-11 * cse1 * std::pow(cse368, -1.2476) * cse372 * state.xn[5] +
+		    1.694596485110535e-207 * cse352 * cse373 * std::pow(state.T, 42.933476326349997) +
+		    cse352 * cse374 *
+			(14.104879460277006 * cse1 * cse116 + 0.40565210486515002 * cse1 * cse118 + 0.0013829937185547 * cse1 * cse120 -
+			 36.961339871360003 * cse125 - 3.0769865337967999 * cse126 - 0.031944123769722006 * cse143 - 2.5324648525320001e-5 * cse144) +
+		    2.8942185892741411e-10 * cse371 * cse92;
+		const amrex::Real cse376 = -4.0000000000000002e-9 * cse38 * std::pow(state.T, -1.3999999999999999);
+		const amrex::Real cse377 = -cse33 * state.xn[8] + cse376;
+		const amrex::Real cse378 = -cse191 + cse192 + cse197 + cse201;
+		const amrex::Real cse379 = cse0 * (-cse109 + cse130 + cse136 + cse139 + cse142 + cse147 - cse168 + cse180 + cse183 + cse346 + cse348 - cse353 +
+						   cse356 + cse361 - cse362 + cse365 + cse375 + cse377 + cse378 + cse93);
+		const amrex::Real cse380 = cse379 * state.T;
+		const amrex::Real cse381 = 2.0709734999999996e-16 * cse380;
+		const amrex::Real cse382 = -cse381;
+		const amrex::Real cse383 = cse215 - cse236 + cse255;
+		const amrex::Real cse384 = cse264 * state.xn[8];
+		const amrex::Real cse385 = 1.3300135414628029e-18 * cse357;
+		const amrex::Real cse386 = cse359 * cse385;
+		const amrex::Real cse387 = cse374 * state.xn[4];
+		const amrex::Real cse388 = 5.7884371785482823e-10 * cse36;
+		const amrex::Real cse389 = cse371 * cse388;
+		const amrex::Real cse390 = -cse387 + cse389;
+		const amrex::Real cse391 = -cse146 + cse262 + cse268;
+		const amrex::Real cse392 = 2.5950363272655348e-10 * cse174;
+		const amrex::Real cse393 = cse392 * state.xn[9];
+		const amrex::Real cse394 = cse260 + cse393;
+		const amrex::Real cse395 =
+		    ((cse349) ? (cse269) : (0.0019251326128585952 * cse16 * cse351 + 1.4981088130721367e-10 * std::pow(state.T, -0.63529999999999998)));
+		const amrex::Real cse396 = cse395 * state.xn[4];
+		const amrex::Real cse397 = -cse364 + cse396;
+		const amrex::Real cse398 = 1.0e-8 * std::pow(state.T, -0.40000000000000002);
+		const amrex::Real cse399 = cse398 * state.xn[6];
+		const amrex::Real cse400 = cse354 * cse363 * state.xn[1];
+		const amrex::Real cse401 = cse395 * state.xn[1];
+		const amrex::Real cse402 = cse374 * state.xn[1];
+		const amrex::Real cse403 = -cse402;
+		const amrex::Real cse404 = cse369 * cse372 * cse388;
+		const amrex::Real cse405 = cse244 * state.xn[11];
+		const amrex::Real cse406 = cse398 * state.xn[2];
+		const amrex::Real cse407 = cse300 + cse303;
+		const amrex::Real cse408 = 3.4516225000000006e-16 * cse380;
+		const amrex::Real cse409 = cse392 * state.xn[1];
+		const amrex::Real cse410 = cse244 * state.xn[6];
+		const amrex::Real cse411 = cse358 * cse385 * state.xn[1];
+		const amrex::Real cse412 = cse11 * state.xn[11];
+		const amrex::Real cse413 = cse412 * cse9 * state.xn[2];
+		const amrex::Real cse414 = state.T < 4305266.3905999996;
+		const amrex::Real cse415 =
+		    state.xn[7] * state.xn[9] * ((cse414) ? (8.4600000000000008e-10 * cse1 * cse3 - 2.7400000000000004e-10 * cse81) : (0));
+		const amrex::Real cse416 = std::exp(-457.0 * cse1);
+		const amrex::Real cse417 = 4.5700000000000003e-7 * cse205 * cse416 * state.xn[2];
+		const amrex::Real cse418 = -cse415 + cse417;
+		const amrex::Real cse419 = cse376 + cse39;
+		const amrex::Real cse420 = cse0 * (-cse184 + cse187 - cse27 - cse413 - cse418 - cse419);
+		const amrex::Real cse421 = cse420 * state.T;
+		const amrex::Real cse422 = 2.0709734999999996e-16 * cse421;
+		const amrex::Real cse423 = -cse422;
+		const amrex::Real cse424 = -cse213 + cse253;
+		const amrex::Real cse425 = cse278 + cse399;
+		const amrex::Real cse426 = 1.0000000000000001e-9 * cse416;
+		const amrex::Real cse427 = cse426 * state.xn[10];
+		const amrex::Real cse428 = cse273 + cse427;
+		const amrex::Real cse429 = cse275 + cse276;
+		const amrex::Real cse430 = cse294 + cse296;
+		const amrex::Real cse431 = cse302 + cse406;
+		const amrex::Real cse432 = ((cse414) ? (8.4600000000000008e-10 * cse10 - 1.3700000000000002e-10 * cse68 + 4.1700000000000001e-10)
 						     : (-3.1967073728265347e-8 * cse22 + 1.2922945738994131e-8 * cse3 + 4.1700000000000001e-10));
-		const amrex::Real cse446 = cse445 * state.xn[9];
-		const amrex::Real cse447 = 3.4516225000000006e-16 * cse434;
-		const amrex::Real cse448 = -cse336 - cse447;
-		const amrex::Real cse449 = cse445 * state.xn[7];
-		const amrex::Real cse450 = cse439 * state.xn[2];
-		const amrex::Real cse451 = cse11 * state.xn[2];
-		const amrex::Real cse452 = cse353 + cse451;
-		const amrex::Real cse453 = -cse184 + cse186 + cse198 + cse366 - cse369 - cse378;
-		const amrex::Real cse454 = cse0 * cse453;
-		const amrex::Real cse455 = cse454 * state.T;
-		const amrex::Real cse456 = 2.0709734999999996e-16 * cse455;
-		const amrex::Real cse457 = -cse456;
-		const amrex::Real cse458 = cse307 + cse413;
-		const amrex::Real cse459 = 7.2000000000000002e-15 * state.xn[7];
-		const amrex::Real cse460 = cse414 + cse443 + cse459;
-		const amrex::Real cse461 = -3.4516225000000006e-16 * cse455;
-		const amrex::Real cse462 = 7.2000000000000002e-15 * state.xn[4];
-		const amrex::Real cse463 = cse320 + cse462;
-		const amrex::Real cse464 = cse0 * (-cse388 - cse453);
-		const amrex::Real cse465 = cse464 * state.T;
-		const amrex::Real cse466 = 2.0709734999999996e-16 * cse465;
-		const amrex::Real cse467 = -cse466;
-		const amrex::Real cse468 = 3.4516225000000006e-16 * cse465;
+		const amrex::Real cse433 = cse432 * state.xn[9];
+		const amrex::Real cse434 = 3.4516225000000006e-16 * cse421;
+		const amrex::Real cse435 = -cse323 - cse434;
+		const amrex::Real cse436 = cse432 * state.xn[7];
+		const amrex::Real cse437 = cse426 * state.xn[2];
+		const amrex::Real cse438 = cse11 * state.xn[2];
+		const amrex::Real cse439 = cse340 + cse438;
+		const amrex::Real cse440 = -cse173 + cse175 + cse187 + cse353 - cse356 - cse365;
+		const amrex::Real cse441 = cse0 * cse440;
+		const amrex::Real cse442 = cse441 * state.T;
+		const amrex::Real cse443 = 2.0709734999999996e-16 * cse442;
+		const amrex::Real cse444 = -cse443;
+		const amrex::Real cse445 = cse293 + cse400;
+		const amrex::Real cse446 = 7.2000000000000002e-15 * state.xn[7];
+		const amrex::Real cse447 = cse401 + cse430 + cse446;
+		const amrex::Real cse448 = -3.4516225000000006e-16 * cse442;
+		const amrex::Real cse449 = 7.2000000000000002e-15 * state.xn[4];
+		const amrex::Real cse450 = cse306 + cse449;
+		const amrex::Real cse451 = cse0 * (-cse375 - cse440);
+		const amrex::Real cse452 = cse451 * state.T;
+		const amrex::Real cse453 = 2.0709734999999996e-16 * cse452;
+		const amrex::Real cse454 = -cse453;
+		const amrex::Real cse455 = 3.4516225000000006e-16 * cse452;
+		const amrex::Real cse456 = -cse455;
+		const amrex::Real cse457 = cse0 * cse375;
+		const amrex::Real cse458 = cse457 * state.T;
+		const amrex::Real cse459 = 2.0709734999999996e-16 * cse458;
+		const amrex::Real cse460 = -cse459;
+		const amrex::Real cse461 = -3.4516225000000006e-16 * cse458;
+		const amrex::Real cse462 = cse112 + cse348;
+		const amrex::Real cse463 = cse0 * (-cse148 - cse378 - cse419 - cse462);
+		const amrex::Real cse464 = cse463 * state.T;
+		const amrex::Real cse465 = 2.0709734999999996e-16 * cse464;
+		const amrex::Real cse466 = -cse465;
+		const amrex::Real cse467 = cse297 + cse405;
+		const amrex::Real cse468 = 3.4516225000000006e-16 * cse464;
 		const amrex::Real cse469 = -cse468;
-		const amrex::Real cse470 = cse0 * cse388;
-		const amrex::Real cse471 = cse470 * state.T;
-		const amrex::Real cse472 = 2.0709734999999996e-16 * cse471;
-		const amrex::Real cse473 = -cse472;
-		const amrex::Real cse474 = -3.4516225000000006e-16 * cse471;
-		const amrex::Real cse475 = cse123 + cse361;
-		const amrex::Real cse476 = cse0 * (-cse159 - cse391 - cse432 - cse475);
-		const amrex::Real cse477 = cse476 * state.T;
-		const amrex::Real cse478 = 2.0709734999999996e-16 * cse477;
-		const amrex::Real cse479 = -cse478;
-		const amrex::Real cse480 = cse311 + cse418;
-		const amrex::Real cse481 = 3.4516225000000006e-16 * cse477;
-		const amrex::Real cse482 = -cse481;
-		const amrex::Real cse483 = cse351 + cse423;
-		const amrex::Real cse484 = cse110 * state.xn[7];
-		const amrex::Real cse485 = cse245 * cse98;
-		const amrex::Real cse486 = cse484 * state.xn[0];
-		const amrex::Real cse487 = cse152 + cse167;
-		const amrex::Real cse488 = cse0 * (0.125 * cse100 * cse17 * state.xn[7] - cse109 * cse486 - 1.5329999999999998e-10 * cse116 -
-						   4.4675999999999997e-5 * cse117 + cse15 * cse17 - cse219 - cse428 + cse430 - cse487 - cse99);
-		const amrex::Real cse489 = cse488 * state.T;
-		const amrex::Real cse490 = 2.0709734999999996e-16 * cse489;
+		const amrex::Real cse470 = cse338 + cse410;
+		const amrex::Real cse471 = cse99 * state.xn[7];
+		const amrex::Real cse472 = cse233 * cse89;
+		const amrex::Real cse473 = cse471 * state.xn[0];
+		const amrex::Real cse474 = cse141 + cse156;
+		const amrex::Real cse475 = cse0 * (-1.5329999999999998e-10 * cse105 - 4.4675999999999997e-5 * cse106 + cse15 * cse17 +
+						   0.125 * cse17 * cse91 * state.xn[7] - cse208 - cse415 + cse417 - cse473 * cse98 - cse474 - cse90);
+		const amrex::Real cse476 = cse475 * state.T;
+		const amrex::Real cse477 = 2.0709734999999996e-16 * cse476;
+		const amrex::Real cse478 = -cse477;
+		const amrex::Real cse479 = 4.3799999999999999e-10 * cse266;
+		const amrex::Real cse480 = cse283 + cse284 * cse473;
+		const amrex::Real cse481 = cse477 + cse480;
+		const amrex::Real cse482 = 3.4516225000000006e-16 * cse476;
+		const amrex::Real cse483 = cse305 + cse433;
+		const amrex::Real cse484 = -cse437;
+		const amrex::Real cse485 = cse480 + cse482;
+		const amrex::Real cse486 = cse0 * (cse27 + cse377 + cse474);
+		const amrex::Real cse487 = cse486 * state.T;
+		const amrex::Real cse488 = 2.0709734999999996e-16 * cse487;
+		const amrex::Real cse489 = -cse488;
+		const amrex::Real cse490 = 3.4516225000000006e-16 * cse487;
 		const amrex::Real cse491 = -cse490;
-		const amrex::Real cse492 = 4.3799999999999999e-10 * cse280;
-		const amrex::Real cse493 = cse297 + cse298 * cse486;
-		const amrex::Real cse494 = cse490 + cse493;
-		const amrex::Real cse495 = 3.4516225000000006e-16 * cse489;
-		const amrex::Real cse496 = cse319 + cse446;
-		const amrex::Real cse497 = -cse450;
-		const amrex::Real cse498 = cse493 + cse495;
-		const amrex::Real cse499 = cse0 * (cse27 + cse390 + cse487);
-		const amrex::Real cse500 = cse499 * state.T;
-		const amrex::Real cse501 = 2.0709734999999996e-16 * cse500;
-		const amrex::Real cse502 = -cse501;
-		const amrex::Real cse503 = 3.4516225000000006e-16 * cse500;
-		const amrex::Real cse504 = -cse503;
-		const amrex::Real cse505 = cse187 * state.xn[9];
-		const amrex::Real cse506 = 4.9363448015713007e-7 * cse505;
-		const amrex::Real cse507 = cse170 + cse172 + cse359;
-		const amrex::Real cse508 = cse0 * (cse14 + cse431 + cse506 + cse507);
-		const amrex::Real cse509 = cse508 * state.T;
-		const amrex::Real cse510 = 2.0709734999999996e-16 * cse509;
-		const amrex::Real cse511 = -cse510;
-		const amrex::Real cse512 = 3.4516225000000006e-16 * cse509;
-		const amrex::Real cse513 = -cse512;
-		const amrex::Real cse514 = 9.8726896031426014e-7 * cse227;
-		const amrex::Real cse515 = cse514 * state.xn[13];
-		const amrex::Real cse516 = cse514 * state.xn[9];
-		const amrex::Real cse517 = cse0 * (-cse120 + cse214 - cse217 - cse360 - cse431);
-		const amrex::Real cse518 = cse517 * state.T;
-		const amrex::Real cse519 = 2.0709734999999996e-16 * cse518;
-		const amrex::Real cse520 = -cse519;
-		const amrex::Real cse521 = 3.4516225000000006e-16 * cse518;
+		const amrex::Real cse492 = cse176 * state.xn[9];
+		const amrex::Real cse493 = 4.9363448015713007e-7 * cse492;
+		const amrex::Real cse494 = cse159 + cse161 + cse346;
+		const amrex::Real cse495 = cse0 * (cse14 + cse418 + cse493 + cse494);
+		const amrex::Real cse496 = cse495 * state.T;
+		const amrex::Real cse497 = 2.0709734999999996e-16 * cse496;
+		const amrex::Real cse498 = -cse497;
+		const amrex::Real cse499 = 3.4516225000000006e-16 * cse496;
+		const amrex::Real cse500 = -cse499;
+		const amrex::Real cse501 = 9.8726896031426014e-7 * cse216;
+		const amrex::Real cse502 = cse501 * state.xn[13];
+		const amrex::Real cse503 = cse501 * state.xn[9];
+		const amrex::Real cse504 = cse0 * (-cse109 + cse203 - cse206 - cse347 - cse418);
+		const amrex::Real cse505 = cse504 * state.T;
+		const amrex::Real cse506 = 2.0709734999999996e-16 * cse505;
+		const amrex::Real cse507 = -cse506;
+		const amrex::Real cse508 = 3.4516225000000006e-16 * cse505;
+		const amrex::Real cse509 = -cse508;
+		const amrex::Real cse510 = cse337 + cse339;
+		const amrex::Real cse511 = cse413 + cse93;
+		const amrex::Real cse512 = cse177 - cse361 + cse362;
+		const amrex::Real cse513 = cse0 * (-cse207 - cse462 - 9.8726896031426014e-7 * cse492 - cse494 - cse511 - cse512);
+		const amrex::Real cse514 = cse513 * state.T;
+		const amrex::Real cse515 = 2.0709734999999996e-16 * cse514;
+		const amrex::Real cse516 = -cse515;
+		const amrex::Real cse517 = 3.4516225000000006e-16 * cse514;
+		const amrex::Real cse518 = 1.9745379206285203e-6 * cse216;
+		const amrex::Real cse519 = cse0 * (cse13 + cse511);
+		const amrex::Real cse520 = cse519 * state.T;
+		const amrex::Real cse521 = 2.0709734999999996e-16 * cse520;
 		const amrex::Real cse522 = -cse521;
-		const amrex::Real cse523 = cse350 + cse352;
-		const amrex::Real cse524 = cse102 + cse426;
-		const amrex::Real cse525 = cse188 - cse374 + cse375;
-		const amrex::Real cse526 = cse0 * (-cse218 - cse475 - 9.8726896031426014e-7 * cse505 - cse507 - cse524 - cse525);
-		const amrex::Real cse527 = cse526 * state.T;
-		const amrex::Real cse528 = 2.0709734999999996e-16 * cse527;
-		const amrex::Real cse529 = -cse528;
-		const amrex::Real cse530 = 3.4516225000000006e-16 * cse527;
-		const amrex::Real cse531 = 1.9745379206285203e-6 * cse227;
-		const amrex::Real cse532 = cse0 * (cse13 + cse524);
-		const amrex::Real cse533 = cse532 * state.T;
-		const amrex::Real cse534 = 2.0709734999999996e-16 * cse533;
-		const amrex::Real cse535 = -cse534;
-		const amrex::Real cse536 = 3.4516225000000006e-16 * cse533;
-		const amrex::Real cse537 = -cse536;
-		const amrex::Real cse538 = cse0 * (cse124 + cse506 + cse525);
-		const amrex::Real cse539 = cse538 * state.T;
-		const amrex::Real cse540 = 2.0709734999999996e-16 * cse539;
-		const amrex::Real cse541 = -cse540;
-		const amrex::Real cse542 = -3.4516225000000006e-16 * cse539;
-		const amrex::Real cse543 = std::max(10.0, state.T);
-		const amrex::Real cse544 = std::sqrt(cse543);
-		const amrex::Real cse545 = 0.0031622776601683794 * cse544 + 1.0;
+		const amrex::Real cse523 = 3.4516225000000006e-16 * cse520;
+		const amrex::Real cse524 = -cse523;
+		const amrex::Real cse525 = cse0 * (cse113 + cse493 + cse512);
+		const amrex::Real cse526 = cse525 * state.T;
+		const amrex::Real cse527 = 2.0709734999999996e-16 * cse526;
+		const amrex::Real cse528 = -cse527;
+		const amrex::Real cse529 = -3.4516225000000006e-16 * cse526;
+		const amrex::Real cse530 = std::max(10.0, state.T);
+		const amrex::Real cse531 = std::sqrt(cse530);
+		const amrex::Real cse532 = 0.0031622776601683794 * cse531 + 1.0;
+		const amrex::Real cse533 = 1.0 / cse532;
+		const amrex::Real cse534 = cse533 * state.xn[1];
+		const amrex::Real cse535 = 1.0 / cse530;
+		const amrex::Real cse536 = std::exp(-118348.0 * cse535);
+		const amrex::Real cse537 = 7.4999999999999996e-19 * cse536;
+		const amrex::Real cse538 = cse534 * cse537;
+		const amrex::Real cse539 = cse531 * cse534;
+		const amrex::Real cse540 = std::exp(-157809.10000000001 * cse535);
+		const amrex::Real cse541 = 1.2700000000000001e-21 * cse540;
+		const amrex::Real cse542 = cse539 * cse541;
+		const amrex::Real cse543 = 1.5499999999999999e-26 * std::pow(cse530, 0.36470000000000002);
+		const amrex::Real cse544 = std::pow(cse530, 0.69999999999999996);
+		const amrex::Real cse545 = 6.3095734448019361e-5 * cse544 + 1.0;
 		const amrex::Real cse546 = 1.0 / cse545;
-		const amrex::Real cse547 = cse546 * state.xn[1];
-		const amrex::Real cse548 = 1.0 / cse543;
-		const amrex::Real cse549 = std::exp(-118348.0 * cse548);
-		const amrex::Real cse550 = 7.4999999999999996e-19 * cse549;
-		const amrex::Real cse551 = cse547 * cse550;
-		const amrex::Real cse552 = cse544 * cse547;
-		const amrex::Real cse553 = std::exp(-157809.10000000001 * cse548);
-		const amrex::Real cse554 = 1.2700000000000001e-21 * cse553;
-		const amrex::Real cse555 = cse552 * cse554;
-		const amrex::Real cse556 = 1.5499999999999999e-26 * std::pow(cse543, 0.36470000000000002);
-		const amrex::Real cse557 = std::pow(cse543, 0.69999999999999996);
-		const amrex::Real cse558 = 6.3095734448019361e-5 * cse557 + 1.0;
-		const amrex::Real cse559 = 1.0 / cse558;
-		const amrex::Real cse560 = std::pow(cse543, 0.29999999999999999) * cse559;
-		const amrex::Real cse561 = 3.4635323838154264e-26 * cse560;
-		const amrex::Real cse562 = 1.3854129535261706e-25 * cse560;
-		const amrex::Real cse563 = cse562 * state.xn[5];
-		const amrex::Real cse564 = std::exp(-473638.0 * cse548);
-		const amrex::Real cse565 = 5.5399999999999998e-17 * std::pow(cse543, -0.39700000000000002) * cse564;
-		const amrex::Real cse566 = cse365 * cse546;
-		const amrex::Real cse567 = std::exp(-285335.40000000002 * cse548);
-		const amrex::Real cse568 = cse567 * state.xn[3];
-		const amrex::Real cse569 = 9.3799999999999993e-22 * cse568;
-		const amrex::Real cse570 = (1.0 + 0.29999999999999999 * std::exp(-94000.0 * cse548)) * std::exp(-470000.0 * cse548);
-		const amrex::Real cse571 = 1.24e-13 * std::pow(cse543, -1.5) * cse570;
-		const amrex::Real cse572 = cse544 * cse546;
-		const amrex::Real cse573 = std::exp(-631515.0 * cse548);
-		const amrex::Real cse574 = 4.9500000000000001e-22 * cse573;
-		const amrex::Real cse575 = cse572 * cse574;
-		const amrex::Real cse576 = std::exp(-55338.0 * cse548);
-		const amrex::Real cse577 = 5.0099999999999997e-27 * cse576;
-		const amrex::Real cse578 = cse546 * state.xn[4];
-		const amrex::Real cse579 = std::pow(state.xn[1], 2);
-		const amrex::Real cse580 = std::pow(cse543, -0.16869999999999999);
-		const amrex::Real cse581 = cse579 * cse580;
-		const amrex::Real cse582 = cse578 * cse581;
-		const amrex::Real cse583 = std::exp(-13179.0 * cse548);
-		const amrex::Real cse584 = 9.1000000000000001e-27 * cse583;
-		const amrex::Real cse585 =
-		    (((cse178 * cse561 + cse365 * cse556 + cse365 * cse571 + cse365 * cse575 + cse551 * state.xn[0] + cse552 * cse569 + cse555 * state.xn[0] +
-			   cse563 * state.xn[1] + cse565 * cse566 + cse577 * cse582 + cse582 * cse584 <
+		const amrex::Real cse547 = std::pow(cse530, 0.29999999999999999) * cse546;
+		const amrex::Real cse548 = 3.4635323838154264e-26 * cse547;
+		const amrex::Real cse549 = 1.3854129535261706e-25 * cse547;
+		const amrex::Real cse550 = cse549 * state.xn[5];
+		const amrex::Real cse551 = std::exp(-473638.0 * cse535);
+		const amrex::Real cse552 = 5.5399999999999998e-17 * std::pow(cse530, -0.39700000000000002) * cse551;
+		const amrex::Real cse553 = cse352 * cse533;
+		const amrex::Real cse554 = std::exp(-285335.40000000002 * cse535);
+		const amrex::Real cse555 = cse554 * state.xn[3];
+		const amrex::Real cse556 = 9.3799999999999993e-22 * cse555;
+		const amrex::Real cse557 = (1.0 + 0.29999999999999999 * std::exp(-94000.0 * cse535)) * std::exp(-470000.0 * cse535);
+		const amrex::Real cse558 = 1.24e-13 * std::pow(cse530, -1.5) * cse557;
+		const amrex::Real cse559 = cse531 * cse533;
+		const amrex::Real cse560 = std::exp(-631515.0 * cse535);
+		const amrex::Real cse561 = 4.9500000000000001e-22 * cse560;
+		const amrex::Real cse562 = cse559 * cse561;
+		const amrex::Real cse563 = std::exp(-55338.0 * cse535);
+		const amrex::Real cse564 = 5.0099999999999997e-27 * cse563;
+		const amrex::Real cse565 = cse533 * state.xn[4];
+		const amrex::Real cse566 = std::pow(state.xn[1], 2);
+		const amrex::Real cse567 = std::pow(cse530, -0.16869999999999999);
+		const amrex::Real cse568 = cse566 * cse567;
+		const amrex::Real cse569 = cse565 * cse568;
+		const amrex::Real cse570 = std::exp(-13179.0 * cse535);
+		const amrex::Real cse571 = 9.1000000000000001e-27 * cse570;
+		const amrex::Real cse572 =
+		    (((cse167 * cse548 + cse352 * cse543 + cse352 * cse558 + cse352 * cse562 + cse538 * state.xn[0] + cse539 * cse556 + cse542 * state.xn[0] +
+			   cse550 * state.xn[1] + cse552 * cse553 + cse564 * cse569 + cse569 * cse571 <
 		       0)
 			  ? (0)
-			  : ((cse178 * cse561 + cse365 * cse556 + cse365 * cse571 + cse365 * cse575 + cse551 * state.xn[0] + cse552 * cse569 +
-				  cse555 * state.xn[0] + cse563 * state.xn[1] + cse565 * cse566 + cse577 * cse582 + cse582 * cse584 ==
+			  : ((cse167 * cse548 + cse352 * cse543 + cse352 * cse558 + cse352 * cse562 + cse538 * state.xn[0] + cse539 * cse556 +
+				  cse542 * state.xn[0] + cse550 * state.xn[1] + cse552 * cse553 + cse564 * cse569 + cse569 * cse571 ==
 			      0)
 				 ? (1.0 / 2.0)
 				 : (1))));
-		const amrex::Real cse586 = 7.1777513203200001e-12 * cse484;
-		const amrex::Real cse587 = std::exp(-160000.0 * cse87);
-		const amrex::Real cse588 = 1.6000000000000001 * cse587;
-		const amrex::Real cse589 = state.T + 1200.0;
-		const amrex::Real cse590 = std::exp(-12000.0 / cse589);
-		const amrex::Real cse591 = 1.3999999999999999 * cse590;
-		const amrex::Real cse592 = cse53 * cse591 + cse57 * cse588;
-		const amrex::Real cse593 = 1.0 / cse592;
-		const amrex::Real cse594 = cse52 * cse593;
-		const amrex::Real cse595 = 1000000.0 * cse227;
-		const amrex::Real cse596 = cse594 * cse595 + 1.0;
-		const amrex::Real cse597 = 1.0 / cse596;
-		const amrex::Real cse598 = 1.6737729999999998e-24 * state.xn[0] + 9.1093837099999994e-28 * state.xn[1] + 5.0173590000000003e-24 * state.xn[10] +
+		const amrex::Real cse573 = 7.1777513203200001e-12 * cse471;
+		const amrex::Real cse574 = std::exp(-160000.0 * cse40);
+		const amrex::Real cse575 = 1.6000000000000001 * cse574;
+		const amrex::Real cse576 = state.T + 1200.0;
+		const amrex::Real cse577 = std::exp(-12000.0 / cse576);
+		const amrex::Real cse578 = 1.3999999999999999 * cse577;
+		const amrex::Real cse579 = cse49 * cse578 + cse53 * cse575;
+		const amrex::Real cse580 = 1.0 / cse579;
+		const amrex::Real cse581 = cse48 * cse580;
+		const amrex::Real cse582 = 1000000.0 * cse216;
+		const amrex::Real cse583 = cse581 * cse582 + 1.0;
+		const amrex::Real cse584 = 1.0 / cse583;
+		const amrex::Real cse585 = 1.6737729999999998e-24 * state.xn[0] + 9.1093837099999994e-28 * state.xn[1] + 5.0173590000000003e-24 * state.xn[10] +
 					   3.3435860000000001e-24 * state.xn[11] + 5.0164480616290003e-24 * state.xn[12] +
 					   3.3444969383710002e-24 * state.xn[13] + 1.6728620616289998e-24 * state.xn[2] + 6.6464729999999996e-24 * state.xn[3] +
 					   6.6455620616289996e-24 * state.xn[4] + 6.6446511232579995e-24 * state.xn[5] + 1.6746839383709999e-24 * state.xn[6] +
 					   3.3475459999999996e-24 * state.xn[7] + 3.3466350616289996e-24 * state.xn[8] + 3.3426750616290001e-24 * state.xn[9];
-		const amrex::Real cse599 = cse598 < 9.9999999999999998e-13;
-		const amrex::Real cse600 = std::min(0.5, cse598);
-		const amrex::Real cse601 = cse3 * std::log(cse600);
-		const amrex::Real cse602 = std::pow(10.0, 1.0000420000000001 * cse601 + 2.1498900000000001);
-		const amrex::Real cse603 = ((cse599) ? (0.0) : (cse602));
-		const amrex::Real cse604 = std::sqrt(M_PI);
-		const amrex::Real cse605 = state.xn[2] + state.xn[4] + state.xn[9];
-		const amrex::Real cse606 = cse47 + cse605 + state.xn[1] + state.xn[11] + state.xn[13] + state.xn[3] + state.xn[5] + state.xn[7] + state.xn[8];
-		const amrex::Real cse607 = std::max(9.9999999999999993e-41, cse606);
-		const amrex::Real cse608 = std::sqrt(cse607);
-		const amrex::Real cse609 = std::max(9.9999999999999993e-41, cse598);
-		const amrex::Real cse610 = 1.0 / cse609;
-		const amrex::Real cse611 = cse35 * cse604 * cse608 * cse610;
-		const amrex::Real cse612 = cse603 * cse611;
-		const amrex::Real cse613 = 4.5481987050602647e-5 * cse598;
-		const amrex::Real cse614 = cse612 * cse613 + 9.9999999999999993e-41;
-		const amrex::Real cse615 = std::pow(cse614, -2);
-		const amrex::Real cse616 = std::min(1.0, cse615);
-		const amrex::Real cse617 = cse603 * cse616;
-		const amrex::Real cse618 = cse31 * cse617;
-		const amrex::Real cse619 = cse3 * cse602 * (((cse598 - 0.5 > 0) ? (0) : ((cse598 - 0.5 == 0) ? (1.0 / 2.0) : (1)))) / cse600;
-		const amrex::Real cse620 = cse598 * ((cse599) ? (0) : (3.8541666270557955e-24 * cse619));
-		const amrex::Real cse621 = 0.00022681497676737728 * cse31;
-		const amrex::Real cse622 = cse616 * cse621;
-		const amrex::Real cse623 = cse586 * state.xn[0];
-		const amrex::Real cse624 = std::pow(cse596, -2);
-		const amrex::Real cse625 = cse235 * cse593;
-		const amrex::Real cse626 = cse236 * cse591 + cse239 * cse588;
-		const amrex::Real cse627 = cse52 * cse595 / std::pow(cse592, 2);
-		const amrex::Real cse628 = cse595 * cse625 - cse627 * (-cse52 * cse588 + cse626);
-		const amrex::Real cse629 = std::log(0.001 * state.T);
-		const amrex::Real cse630 = cse3 * cse629;
-		const amrex::Real cse631 = std::pow(cse2, -5);
-		const amrex::Real cse632 = std::pow(cse629, 5);
-		const amrex::Real cse633 = cse631 * cse632;
-		const amrex::Real cse634 = std::pow(cse2, -4);
-		const amrex::Real cse635 = std::pow(cse629, 4);
-		const amrex::Real cse636 = cse634 * cse635;
-		const amrex::Real cse637 = std::pow(cse629, 3);
-		const amrex::Real cse638 = cse20 * cse637;
-		const amrex::Real cse639 = std::pow(cse629, 2);
-		const amrex::Real cse640 = cse22 * cse639;
-		const amrex::Real cse641 = std::pow(10.0, 37.383713 * cse630 + 3.8479610000000002 * cse633 + 20.159831000000001 * cse636 +
-							      48.656103000000002 * cse638 + 58.145166000000003 * cse640 - 16.818342000000001);
-		const amrex::Real cse642 = state.T <= 100.0;
-		const amrex::Real cse643 = std::pow(10.0, 3.5692468000000002 * cse3 * cse629 - 4.2519023000000002 * cse633 - 21.328264000000001 * cse636 -
-							      27.850082 * cse638 - 11.33286 * cse640 - 24.311209000000002);
-		const amrex::Real cse644 = state.T <= 1000.0;
-		const amrex::Real cse645 = std::pow(10.0, 4.6450521 * cse630 + 1.5538288 * cse633 - 5.5108049000000001 * cse636 + 5.9369081000000001 * cse638 -
-							      3.7209846 * cse640 - 24.311209000000002);
-		const amrex::Real cse646 = state.T <= 6000.0;
-		const amrex::Real cse647 = 1.0 / (8.6995147482101913 * cse3 - 1.0);
-		const amrex::Real cse648 = 50.0 * cse647 * (cse10 - 1.0);
-		const amrex::Real cse649 = std::exp(-cse648);
-		const amrex::Real cse650 = 4.5399929762484854e-5 * cse649 + 10.0;
-		const amrex::Real cse651 = 1.0 / cse650;
-		const amrex::Real cse652 = std::exp(cse648);
-		const amrex::Real cse653 = 8.75651076269652e-27 * cse652 + 10.0;
-		const amrex::Real cse654 = 1.0 / cse653;
-		const amrex::Real cse655 = std::pow(10.0, 20000.0 * cse651 * cse654 - 200.0);
-		const amrex::Real cse656 = cse655 < 9.9999999999999998e-200;
-		const amrex::Real cse657 = 1.862314467912518e-22 * ((cse656) ? (0.0) : (cse655));
-		const amrex::Real cse658 = ((cse642) ? (cse641) : ((cse644) ? (cse643) : ((cse646) ? (cse645) : (cse657))));
-		const amrex::Real cse659 = std::exp(-11700.0 * cse1);
-		const amrex::Real cse660 = std::exp(-5860.0 * cse1);
-		const amrex::Real cse661 = std::exp(-510.0 * cse1);
-		const amrex::Real cse662 = 6.0142468035272636e-8 * std::pow(state.T, 2.1000000000000001) + 1.0;
-		const amrex::Real cse663 = 1.0 / cse30;
-		const amrex::Real cse664 = std::exp(-2197000.0 * cse663);
-		const amrex::Real cse665 = cse664 / cse662;
-		const amrex::Real cse666 = state.T < 2000.0;
-		const amrex::Real cse667 = std::pow(cse2, -8);
-		const amrex::Real cse668 = std::pow(cse629, 8);
-		const amrex::Real cse669 = std::pow(cse2, -7);
-		const amrex::Real cse670 = std::pow(cse629, 7);
-		const amrex::Real cse671 = cse669 * cse670;
-		const amrex::Real cse672 = std::pow(cse2, -6);
-		const amrex::Real cse673 = std::pow(cse629, 6);
-		const amrex::Real cse674 = cse672 * cse673;
-		const amrex::Real cse675 =
-		    std::pow(10.0, 5.0194035000000001 * cse3 * cse629 + 5.4710749999999999 * cse631 * cse632 + 2.4714160999999999 * cse634 * cse635 -
-				       4.7155769000000003 * cse638 - 1.5738805 * cse640 + 1.8161874 * cse667 * cse668 - 2.2148338000000001 * cse671 -
-				       3.9467355999999998 * cse674 - 20.584225);
-		const amrex::Real cse676 = state.T <= 10000.0;
-		const amrex::Real cse677 = 0.00020000000000000001 * state.T;
-		const amrex::Real cse678 = std::exp(std::min(300.0, cse677 - 6.0));
-		const amrex::Real cse679 = cse678 + 1.0;
-		const amrex::Real cse680 =
-		    ((cse666)
-			 ? (1.6e-18 * cse659 + 6.7e-19 * cse660 + 3.0e-24 * cse661 + 4.985670872372847e-33 * cse665 * std::pow(state.T, 3.7599999999999998))
-			 : ((cse676) ? (cse675) : (5.531333679406485e-19 / cse679)));
-		const amrex::Real cse681 = std::pow(state.T, 25.0 * cse3);
-		const amrex::Real cse682 = 1.0 / cse681;
-		const amrex::Real cse683 = 2.3538526683701997e+17 * cse682 + 10.0;
-		const amrex::Real cse684 = 1.0 / cse683;
-		const amrex::Real cse685 = 1.6889118802245324e-48 * cse681 + 10.0;
-		const amrex::Real cse686 = 1.0 / cse685;
-		const amrex::Real cse687 = std::pow(10.0, 20000.0 * cse684 * cse686 - 200.0);
-		const amrex::Real cse688 = cse687 < 9.9999999999999998e-200;
-		const amrex::Real cse689 = ((cse688) ? (0.0) : (cse687));
-		const amrex::Real cse690 =
-		    std::pow(10.0, 0.43693353000000001 * cse20 * cse637 + 2.0943374000000001 * cse3 * cse629 - 0.033638326000000003 * cse633 -
-				       0.14913216000000001 * cse636 - 0.77151435999999995 * cse640 - 23.962112000000001);
-		const amrex::Real cse691 = cse690 * state.xn[7];
-		const amrex::Real cse692 = cse689 * cse691;
-		const amrex::Real cse693 = std::pow(state.T, 16.666666666666664 * cse3);
-		const amrex::Real cse694 = 1.0 / cse693;
-		const amrex::Real cse695 = 785.77199422741546 * cse694 + 10.0;
-		const amrex::Real cse696 = 1.0 / cse695;
-		const amrex::Real cse697 = 5.0592917094447698e-34 * cse693 + 10.0;
-		const amrex::Real cse698 = 1.0 / cse697;
-		const amrex::Real cse699 = std::pow(10.0, 20000.0 * cse696 * cse698 - 200.0);
-		const amrex::Real cse700 = cse699 < 9.9999999999999998e-200;
-		const amrex::Real cse701 = ((cse700) ? (0.0) : (cse699));
-		const amrex::Real cse702 = 1.18250913938206e-21 * cse701;
-		const amrex::Real cse703 = cse702 * state.xn[2];
-		const amrex::Real cse704 = state.T <= 10.0;
-		const amrex::Real cse705 = std::pow(10.0, 1.5714710999999999 * cse630 + 0.32168730000000001 * cse633 - 0.51002221000000003 * cse636 -
-							      0.23619984999999999 * cse638 + 0.015391166 * cse640 - 22.089523);
-		const amrex::Real cse706 = cse705 * state.xn[2];
-		const amrex::Real cse707 = 1.002560385050777e-22 * cse701;
-		const amrex::Real cse708 = cse707 * state.xn[3];
-		const amrex::Real cse709 = std::pow(10.0, 2.1892372 * cse630 + 0.19191374999999999 * cse633 - 0.16596184 * cse636 +
-							      0.29036281000000003 * cse638 - 0.81520437999999995 * cse640 - 23.689236999999999);
-		const amrex::Real cse710 = cse709 * state.xn[3];
-		const amrex::Real cse711 = cse667 * cse668;
-		const amrex::Real cse712 = 16.815729999999999 * cse630 + 983.67575999999997 * cse633 + 734.71650999999997 * cse636 + 343.1918 * cse638 +
-					   96.743155000000002 * cse640 + 364.14445999999998 * cse671 + 801.81246999999996 * cse674 +
-					   70.609154000000004 * cse711;
-		const amrex::Real cse713 = std::pow(10.0, std::min(30.0, cse712 - 21.928795999999998));
-		const amrex::Real cse714 = cse713 * state.xn[1];
-		const amrex::Real cse715 = state.T <= 500.0;
-		const amrex::Real cse716 = std::pow(10.0, 1.6802758 * cse630 - 8.8077017000000009 * cse633 - 4.7274035999999997 * cse636 +
-							      4.0406627000000004 * cse638 + 0.93310621999999999 * cse640 + 6.4380698000000001 * cse671 +
-							      8.9167182999999994 * cse674 - 6.3701156000000001 * cse711 - 22.921188999999998);
-		const amrex::Real cse717 = cse716 * state.xn[1];
-		const amrex::Real cse718 = ((cse715) ? (cse714) : (cse717));
-		const amrex::Real cse719 = cse641 * state.xn[0];
-		const amrex::Real cse720 = cse643 * state.xn[0];
-		const amrex::Real cse721 = cse645 * state.xn[0];
-		const amrex::Real cse722 = cse689 * cse718 + cse692 + ((cse704) ? (cse703) : ((cse676) ? (cse706) : (cse703))) +
-					   ((cse704) ? (cse708) : ((cse676) ? (cse710) : (cse708))) +
-					   ((cse642) ? (cse719) : ((cse644) ? (cse720) : ((cse646) ? (cse721) : (cse657 * state.xn[0]))));
-		const amrex::Real cse723 = cse680 + cse722;
-		const amrex::Real cse724 = 1.0 / cse723;
-		const amrex::Real cse725 = cse3 * std::log(1.8700000000000004e+19 * std::pow(cse607, 0.66666666666666663));
-		const amrex::Real cse726 = std::pow(10.0, h2_escape_omukai_interp2d(cse725, cse10));
-		const amrex::Real cse727 = cse680 * cse726;
-		const amrex::Real cse728 = cse727 * state.xn[7];
-		const amrex::Real cse729 = cse724 * cse728;
-		const amrex::Real cse730 = std::pow(cse723, -2);
-		const amrex::Real cse731 = (((cse606 - 9.9999999999999993e-41 < 0) ? (0) : ((cse606 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse732 = cse35 * cse603 * cse604 * cse610 * cse613 * cse731 / cse608;
-		const amrex::Real cse733 = (((cse598 - 9.9999999999999993e-41 < 0) ? (0) : ((cse598 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse734 = std::pow(cse609, -2);
-		const amrex::Real cse735 = 9.0963974101205294e-5 * cse611;
-		const amrex::Real cse736 = std::pow(cse614, -3);
-		const amrex::Real cse737 = (((cse615 - 1.0 > 0) ? (0) : ((cse615 - 1.0 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse738 = cse598 * cse603 * cse621 * cse736 * cse737;
-		const amrex::Real cse739 = 2.73 * redshift + 2.73;
-		const amrex::Real cse740 = state.T < cse739;
-		const amrex::Real cse741 = std::min(10000.0, state.T);
-		const amrex::Real cse742 = std::log(cse741);
-		const amrex::Real cse743 = cse3 * cse742;
-		const amrex::Real cse744 = cse634 * std::pow(cse742, 4);
-		const amrex::Real cse745 = std::pow(cse742, 3);
-		const amrex::Real cse746 = cse20 * cse745;
-		const amrex::Real cse747 = std::pow(cse742, 2);
-		const amrex::Real cse748 = cse22 * cse747;
-		const amrex::Real cse749 = 0.77951999999999999 * cse743 - 0.0083499999999999998 * cse744 + 0.11711000000000001 * cse746 -
-					   0.54262999999999995 * cse748 + 0.92432999999999998;
-		const amrex::Real cse750 = std::max(0.01, state.xn[0]);
-		const amrex::Real cse751 = std::min(10000000000.0, cse750);
-		const amrex::Real cse752 = (((cse750 - 10000000000.0 > 0) ? (0) : ((cse750 - 10000000000.0 == 0) ? (1.0 / 2.0) : (1)))) *
-					   (((state.xn[0] - 0.01 < 0) ? (0) : ((state.xn[0] - 0.01 == 0) ? (1.0 / 2.0) : (1)))) / cse751;
-		const amrex::Real cse753 = std::log(cse751);
-		const amrex::Real cse754 = -1.06447 * cse743 + 0.0106 * cse744 - 0.13768 * cse746 + 0.62343000000000004 * cse748 + 0.54962;
-		const amrex::Real cse755 =
-		    0.017590000000000001 * cse20 * cse745 + 0.11864 * cse3 * cse742 - 0.001482 * cse744 - 0.073660000000000003 * cse748 - 0.076759999999999995;
-		const amrex::Real cse756 = std::pow(cse753, 2);
-		const amrex::Real cse757 = -0.0036600000000000001 * cse743 + 6.1920000000000003e-5 * cse744 - 0.00066631000000000004 * cse746 +
-					   0.0025140000000000002 * cse748 + 0.0027499999999999998;
-		const amrex::Real cse758 = std::pow(cse753, 3);
-		const amrex::Real cse759 = cse3 * cse753;
-		const amrex::Real cse760 = cse20 * cse758;
-		const amrex::Real cse761 = cse634 * std::pow(cse753, 4);
-		const amrex::Real cse762 = cse22 * cse756;
-		const amrex::Real cse763 = std::pow(10.0, 21.93385 * cse743 - 0.17333999999999999 * cse744 + 2.1990599999999998 * cse746 - 10.19097 * cse748 +
-							      cse749 * cse759 + cse754 * cse762 + cse755 * cse760 + cse757 * cse761 - 42.567880000000002);
-		const amrex::Real cse764 = cse763 * state.xn[10];
-		const amrex::Real cse765 = 5.6500000000000001e-36 * std::pow(redshift + 1.0, 4);
-		const amrex::Real cse766 = cse605 + 4.0 * state.xn[5];
-		const amrex::Real cse767 = cse35 * state.xn[1];
-		const amrex::Real cse768 = 2.1299999999999999e-27 * cse766;
-		const amrex::Real cse769 = (((cse767 * cse768 < 0) ? (0) : ((cse767 * cse768 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse770 =
-		    500000.0 * cse16 * cse594 - cse627 * (-16800.0 * cse53 * cse590 / std::pow(cse589, 2) - 512000.0 * cse57 * cse587 * cse663);
-		const amrex::Real cse771 = 1.0 / cse741;
-		const amrex::Real cse772 = (((state.T - 10000.0 > 0) ? (0) : ((state.T - 10000.0 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse773 = cse771 * cse772;
-		const amrex::Real cse774 = cse3 * cse773;
-		const amrex::Real cse775 = cse22 * cse742 * cse773;
-		const amrex::Real cse776 = cse634 * cse745 * cse773;
-		const amrex::Real cse777 = cse20 * cse747 * cse773;
-		const amrex::Real cse778 = (((state.T - 10.0 < 0) ? (0) : ((state.T - 10.0 == 0) ? (1.0 / 2.0) : (1))));
-		const amrex::Real cse779 = cse365 * cse778;
-		const amrex::Real cse780 = std::pow(cse543, -3.5) * cse779;
-		const amrex::Real cse781 = cse178 * cse778;
-		const amrex::Real cse782 = std::pow(cse543, -5.5511151231257827e-17) / std::pow(cse558, 2);
-		const amrex::Real cse783 = cse559 / cse557;
-		const amrex::Real cse784 = cse778 * state.xn[1];
-		const amrex::Real cse785 = cse784 * state.xn[5];
-		const amrex::Real cse786 = std::pow(cse545, -2);
-		const amrex::Real cse787 = cse784 * cse786;
-		const amrex::Real cse788 = cse553 * state.xn[0];
-		const amrex::Real cse789 = cse573 * cse779;
-		const amrex::Real cse790 = cse564 * cse779;
-		const amrex::Real cse791 = cse546 * cse790;
-		const amrex::Real cse792 = 1.0 / cse544;
-		const amrex::Real cse793 = cse549 * state.xn[0];
-		const amrex::Real cse794 = std::pow(cse543, -3.0 / 2.0);
-		const amrex::Real cse795 = cse547 * cse778;
-		const amrex::Real cse796 = cse788 * cse795;
-		const amrex::Real cse797 = cse568 * cse795;
-		const amrex::Real cse798 = cse546 * cse789;
-		const amrex::Real cse799 = cse579 * cse778;
-		const amrex::Real cse800 = std::pow(cse543, -0.66869999999999996) * cse786 * cse799 * state.xn[4];
-		const amrex::Real cse801 = cse578 * cse799;
-		const amrex::Real cse802 = std::pow(cse543, -2.1686999999999999) * cse801;
-		const amrex::Real cse803 = std::pow(cse543, -1.1687000000000001) * cse801;
-		const amrex::Real cse804 = cse722 * cse724 * cse726;
-		const amrex::Real cse805 = cse680 * cse804;
-		const amrex::Real cse806 = cse805 * state.xn[7];
-		const amrex::Real cse807 = cse629 * cse68;
-		const amrex::Real cse808 = cse1 * cse667 * cse670;
-		const amrex::Real cse809 = cse1 * cse669 * cse673;
-		const amrex::Real cse810 = cse1 * cse632 * cse672;
-		const amrex::Real cse811 = cse1 * cse631 * cse635;
-		const amrex::Real cse812 = cse1 * cse634 * cse637;
-		const amrex::Real cse813 = cse1 * cse20 * cse639;
-		const amrex::Real cse814 =
-		    ((cse666) ? (1.8719999999999998e-14 * cse659 * cse87 + 3.9261999999999998e-15 * cse660 * cse87 + 1.53e-21 * cse661 * cse87 +
-				 3.2860556719809434e-26 * cse665 * std::pow(state.T, -0.24000000000000021) +
-				 1.8746122480121903e-32 * cse665 * std::pow(state.T, 2.7599999999999998) -
-				 6.2968615725975507e-40 * cse664 * std::pow(state.T, 4.8599999999999994) / std::pow(cse662, 2))
-			      : ((cse676) ? (cse675 * (11.55760367482214 * cse4 - 7.2479875549080308 * cse807 + 33.455408266588918 * cse808 -
-						       35.698903039375494 * cse809 - 54.526167351293466 * cse810 + 62.988078688261993 * cse811 +
-						       22.762583481781927 * cse812 - 32.574051224421225 * cse813))
-					  : (-1.106266735881297e-22 * cse678 * (((cse677 - 306.0 > 0) ? (0) : ((cse677 - 306.0 == 0) ? (1.0 / 2.0) : (1)))) /
-					     std::pow(cse679, 2))));
-		const amrex::Real cse815 = ((cse688) ? (0)
-						     : (cse687 * (2.7099730326467397e+23 * cse1 * cse3 * cse682 * cse686 / std::pow(cse683, 2) -
-								  1.944431659392777e-42 * cse4 * cse681 * cse684 / std::pow(cse685, 2))));
-		const amrex::Real cse816 = ((cse700) ? (0)
-						     : (cse699 * (603102293.46675003 * cse1 * cse3 * cse694 * cse698 / std::pow(cse695, 2) -
-								  3.8831498904252967e-28 * cse4 * cse693 * cse696 / std::pow(cse697, 2))));
-		const amrex::Real cse817 = 1.18250913938206e-21 * cse816 * state.xn[2];
-		const amrex::Real cse818 = 1.002560385050777e-22 * cse816 * state.xn[3];
-		const amrex::Real cse819 =
-		    cse689 * ((cse715) ? (2.3025850929940459 * cse714 *
-					  (16.815729999999999 * cse4 + 193.48631 * cse807 + 564.87323200000003 * cse808 + 2549.0112199999999 * cse809 +
-					   4810.87482 * cse810 + 4918.3787999999995 * cse811 + 2938.8660399999999 * cse812 + 1029.5753999999999 * cse813) *
-					  (((cse712 - 51.928795999999998 > 0) ? (0) : ((cse712 - 51.928795999999998 == 0) ? (1.0 / 2.0) : (1)))))
-				       : (cse717 * (3.8689780091986448 * cse4 + 4.297112944704045 * cse807 - 117.34186576967058 * cse808 +
-						    103.76942484394611 * cse809 + 123.18901581604325 * cse810 - 101.40241318979159 * cse811 -
-						    43.540996231705549 * cse812 + 27.91190909651122 * cse813))) +
-		    cse691 * cse815 +
-		    cse692 * (3.0182298984217999 * cse1 * cse20 * cse639 + 4.8223900769399082 * cse1 * cse3 - 3.5529549287336835 * cse807 -
-			      0.3872755400043702 * cse811 - 1.3735579540080118 * cse812) +
-		    cse718 * cse815 +
-		    ((cse704) ? (cse817)
-			      : ((cse676) ? (cse706 * (3.6184459289309552 * cse4 + 0.0708789387907936 * cse807 + 3.7035619079275177 * cse811 -
-						       4.6974781513675152 * cse812 - 1.6316107607322889 * cse813))
-					  : (cse817))) +
-		    ((cse704) ? (cse818)
-			      : ((cse676) ? (cse710 * (5.0409049417480247 * cse4 - 3.7541549062629067 * cse807 + 2.2094886994529301 * cse811 -
-						       1.528565035159452 * cse812 + 2.0057552335975877 * cse813))
-					  : (cse818))) +
-		    ((cse642)
-			 ? (cse719 * (86.079180274567719 * cse4 + 267.76838492252847 * cse807 + 44.301288185112313 * cse811 + 185.67890535151699 * cse812 +
-				      336.10445235294861 * cse813))
-			 : ((cse644) ? (cse720 * (8.2184944748967013 * cse1 * cse3 - 52.189748993977005 * cse807 - 48.951834264235494 * cse811 -
-						  196.44057098336626 * cse812 - 192.38155095558542 * cse813))
-				     : ((cse646) ? (cse721 * (10.695627721640689 * cse4 - 17.135767342440825 * cse807 + 17.889115159724135 * cse811 -
-							      50.756388852554174 * cse812 + 41.010708268606813 * cse813))
+		const amrex::Real cse586 = cse585 < 9.9999999999999998e-13;
+		const amrex::Real cse587 = std::min(0.5, cse585);
+		const amrex::Real cse588 = cse3 * std::log(cse587);
+		const amrex::Real cse589 = std::pow(10.0, 1.0000420000000001 * cse588 + 2.1498900000000001);
+		const amrex::Real cse590 = ((cse586) ? (0.0) : (cse589));
+		const amrex::Real cse591 = std::sqrt(M_PI);
+		const amrex::Real cse592 = state.xn[2] + state.xn[4] + state.xn[9];
+		const amrex::Real cse593 = cse43 + cse592 + state.xn[1] + state.xn[11] + state.xn[13] + state.xn[3] + state.xn[5] + state.xn[7] + state.xn[8];
+		const amrex::Real cse594 = std::max(9.9999999999999993e-41, cse593);
+		const amrex::Real cse595 = std::sqrt(cse594);
+		const amrex::Real cse596 = std::max(9.9999999999999993e-41, cse585);
+		const amrex::Real cse597 = 1.0 / cse596;
+		const amrex::Real cse598 = cse35 * cse591 * cse595 * cse597;
+		const amrex::Real cse599 = cse590 * cse598;
+		const amrex::Real cse600 = 4.5481987050602647e-5 * cse585;
+		const amrex::Real cse601 = cse599 * cse600 + 9.9999999999999993e-41;
+		const amrex::Real cse602 = std::pow(cse601, -2);
+		const amrex::Real cse603 = std::min(1.0, cse602);
+		const amrex::Real cse604 = cse590 * cse603;
+		const amrex::Real cse605 = cse31 * cse604;
+		const amrex::Real cse606 = cse3 * cse589 * (((cse585 - 0.5 > 0) ? (0) : ((cse585 - 0.5 == 0) ? (1.0 / 2.0) : (1)))) / cse587;
+		const amrex::Real cse607 = cse585 * ((cse586) ? (0) : (3.8541666270557955e-24 * cse606));
+		const amrex::Real cse608 = 0.00022681497676737728 * cse31;
+		const amrex::Real cse609 = cse603 * cse608;
+		const amrex::Real cse610 = cse573 * state.xn[0];
+		const amrex::Real cse611 = std::pow(cse583, -2);
+		const amrex::Real cse612 = cse224 * cse580;
+		const amrex::Real cse613 = cse225 * cse578 + cse228 * cse575;
+		const amrex::Real cse614 = cse48 * cse582 / std::pow(cse579, 2);
+		const amrex::Real cse615 = cse582 * cse612 - cse614 * (-cse48 * cse575 + cse613);
+		const amrex::Real cse616 = std::log(0.001 * state.T);
+		const amrex::Real cse617 = cse3 * cse616;
+		const amrex::Real cse618 = std::pow(cse2, -5);
+		const amrex::Real cse619 = std::pow(cse616, 5);
+		const amrex::Real cse620 = cse618 * cse619;
+		const amrex::Real cse621 = std::pow(cse2, -4);
+		const amrex::Real cse622 = std::pow(cse616, 4);
+		const amrex::Real cse623 = cse621 * cse622;
+		const amrex::Real cse624 = std::pow(cse616, 3);
+		const amrex::Real cse625 = cse20 * cse624;
+		const amrex::Real cse626 = std::pow(cse616, 2);
+		const amrex::Real cse627 = cse22 * cse626;
+		const amrex::Real cse628 = std::pow(10.0, 37.383713 * cse617 + 3.8479610000000002 * cse620 + 20.159831000000001 * cse623 +
+							      48.656103000000002 * cse625 + 58.145166000000003 * cse627 - 16.818342000000001);
+		const amrex::Real cse629 = state.T <= 100.0;
+		const amrex::Real cse630 = std::pow(10.0, 3.5692468000000002 * cse3 * cse616 - 4.2519023000000002 * cse620 - 21.328264000000001 * cse623 -
+							      27.850082 * cse625 - 11.33286 * cse627 - 24.311209000000002);
+		const amrex::Real cse631 = state.T <= 1000.0;
+		const amrex::Real cse632 = std::pow(10.0, 4.6450521 * cse617 + 1.5538288 * cse620 - 5.5108049000000001 * cse623 + 5.9369081000000001 * cse625 -
+							      3.7209846 * cse627 - 24.311209000000002);
+		const amrex::Real cse633 = state.T <= 6000.0;
+		const amrex::Real cse634 = 1.0 / (8.6995147482101913 * cse3 - 1.0);
+		const amrex::Real cse635 = 50.0 * cse634 * (cse10 - 1.0);
+		const amrex::Real cse636 = std::exp(-cse635);
+		const amrex::Real cse637 = 4.5399929762484854e-5 * cse636 + 10.0;
+		const amrex::Real cse638 = 1.0 / cse637;
+		const amrex::Real cse639 = std::exp(cse635);
+		const amrex::Real cse640 = 8.75651076269652e-27 * cse639 + 10.0;
+		const amrex::Real cse641 = 1.0 / cse640;
+		const amrex::Real cse642 = std::pow(10.0, 20000.0 * cse638 * cse641 - 200.0);
+		const amrex::Real cse643 = cse642 < 9.9999999999999998e-200;
+		const amrex::Real cse644 = 1.862314467912518e-22 * ((cse643) ? (0.0) : (cse642));
+		const amrex::Real cse645 = ((cse629) ? (cse628) : ((cse631) ? (cse630) : ((cse633) ? (cse632) : (cse644))));
+		const amrex::Real cse646 = std::exp(-11700.0 * cse1);
+		const amrex::Real cse647 = std::exp(-5860.0 * cse1);
+		const amrex::Real cse648 = std::exp(-510.0 * cse1);
+		const amrex::Real cse649 = 6.0142468035272636e-8 * std::pow(state.T, 2.1000000000000001) + 1.0;
+		const amrex::Real cse650 = 1.0 / cse30;
+		const amrex::Real cse651 = std::exp(-2197000.0 * cse650);
+		const amrex::Real cse652 = cse651 / cse649;
+		const amrex::Real cse653 = state.T < 2000.0;
+		const amrex::Real cse654 = std::pow(cse2, -8);
+		const amrex::Real cse655 = std::pow(cse616, 8);
+		const amrex::Real cse656 = std::pow(cse2, -7);
+		const amrex::Real cse657 = std::pow(cse616, 7);
+		const amrex::Real cse658 = cse656 * cse657;
+		const amrex::Real cse659 = std::pow(cse2, -6);
+		const amrex::Real cse660 = std::pow(cse616, 6);
+		const amrex::Real cse661 = cse659 * cse660;
+		const amrex::Real cse662 =
+		    std::pow(10.0, 5.0194035000000001 * cse3 * cse616 + 5.4710749999999999 * cse618 * cse619 + 2.4714160999999999 * cse621 * cse622 -
+				       4.7155769000000003 * cse625 - 1.5738805 * cse627 + 1.8161874 * cse654 * cse655 - 2.2148338000000001 * cse658 -
+				       3.9467355999999998 * cse661 - 20.584225);
+		const amrex::Real cse663 = state.T <= 10000.0;
+		const amrex::Real cse664 = 0.00020000000000000001 * state.T;
+		const amrex::Real cse665 = std::exp(std::min(300.0, cse664 - 6.0));
+		const amrex::Real cse666 = cse665 + 1.0;
+		const amrex::Real cse667 =
+		    ((cse653)
+			 ? (1.6e-18 * cse646 + 6.7e-19 * cse647 + 3.0e-24 * cse648 + 4.985670872372847e-33 * cse652 * std::pow(state.T, 3.7599999999999998))
+			 : ((cse663) ? (cse662) : (5.531333679406485e-19 / cse666)));
+		const amrex::Real cse668 = std::pow(state.T, 25.0 * cse3);
+		const amrex::Real cse669 = 1.0 / cse668;
+		const amrex::Real cse670 = 2.3538526683701997e+17 * cse669 + 10.0;
+		const amrex::Real cse671 = 1.0 / cse670;
+		const amrex::Real cse672 = 1.6889118802245324e-48 * cse668 + 10.0;
+		const amrex::Real cse673 = 1.0 / cse672;
+		const amrex::Real cse674 = std::pow(10.0, 20000.0 * cse671 * cse673 - 200.0);
+		const amrex::Real cse675 = cse674 < 9.9999999999999998e-200;
+		const amrex::Real cse676 = ((cse675) ? (0.0) : (cse674));
+		const amrex::Real cse677 =
+		    std::pow(10.0, 0.43693353000000001 * cse20 * cse624 + 2.0943374000000001 * cse3 * cse616 - 0.033638326000000003 * cse620 -
+				       0.14913216000000001 * cse623 - 0.77151435999999995 * cse627 - 23.962112000000001);
+		const amrex::Real cse678 = cse677 * state.xn[7];
+		const amrex::Real cse679 = cse676 * cse678;
+		const amrex::Real cse680 = std::pow(state.T, 16.666666666666664 * cse3);
+		const amrex::Real cse681 = 1.0 / cse680;
+		const amrex::Real cse682 = 785.77199422741546 * cse681 + 10.0;
+		const amrex::Real cse683 = 1.0 / cse682;
+		const amrex::Real cse684 = 5.0592917094447698e-34 * cse680 + 10.0;
+		const amrex::Real cse685 = 1.0 / cse684;
+		const amrex::Real cse686 = std::pow(10.0, 20000.0 * cse683 * cse685 - 200.0);
+		const amrex::Real cse687 = cse686 < 9.9999999999999998e-200;
+		const amrex::Real cse688 = ((cse687) ? (0.0) : (cse686));
+		const amrex::Real cse689 = 1.18250913938206e-21 * cse688;
+		const amrex::Real cse690 = cse689 * state.xn[2];
+		const amrex::Real cse691 = state.T <= 10.0;
+		const amrex::Real cse692 = std::pow(10.0, 1.5714710999999999 * cse617 + 0.32168730000000001 * cse620 - 0.51002221000000003 * cse623 -
+							      0.23619984999999999 * cse625 + 0.015391166 * cse627 - 22.089523);
+		const amrex::Real cse693 = cse692 * state.xn[2];
+		const amrex::Real cse694 = 1.002560385050777e-22 * cse688;
+		const amrex::Real cse695 = cse694 * state.xn[3];
+		const amrex::Real cse696 = std::pow(10.0, 2.1892372 * cse617 + 0.19191374999999999 * cse620 - 0.16596184 * cse623 +
+							      0.29036281000000003 * cse625 - 0.81520437999999995 * cse627 - 23.689236999999999);
+		const amrex::Real cse697 = cse696 * state.xn[3];
+		const amrex::Real cse698 = cse654 * cse655;
+		const amrex::Real cse699 = 16.815729999999999 * cse617 + 983.67575999999997 * cse620 + 734.71650999999997 * cse623 + 343.1918 * cse625 +
+					   96.743155000000002 * cse627 + 364.14445999999998 * cse658 + 801.81246999999996 * cse661 +
+					   70.609154000000004 * cse698;
+		const amrex::Real cse700 = std::pow(10.0, std::min(30.0, cse699 - 21.928795999999998));
+		const amrex::Real cse701 = cse700 * state.xn[1];
+		const amrex::Real cse702 = state.T <= 500.0;
+		const amrex::Real cse703 = std::pow(10.0, 1.6802758 * cse617 - 8.8077017000000009 * cse620 - 4.7274035999999997 * cse623 +
+							      4.0406627000000004 * cse625 + 0.93310621999999999 * cse627 + 6.4380698000000001 * cse658 +
+							      8.9167182999999994 * cse661 - 6.3701156000000001 * cse698 - 22.921188999999998);
+		const amrex::Real cse704 = cse703 * state.xn[1];
+		const amrex::Real cse705 = ((cse702) ? (cse701) : (cse704));
+		const amrex::Real cse706 = cse628 * state.xn[0];
+		const amrex::Real cse707 = cse630 * state.xn[0];
+		const amrex::Real cse708 = cse632 * state.xn[0];
+		const amrex::Real cse709 = cse676 * cse705 + cse679 + ((cse691) ? (cse690) : ((cse663) ? (cse693) : (cse690))) +
+					   ((cse691) ? (cse695) : ((cse663) ? (cse697) : (cse695))) +
+					   ((cse629) ? (cse706) : ((cse631) ? (cse707) : ((cse633) ? (cse708) : (cse644 * state.xn[0]))));
+		const amrex::Real cse710 = cse667 + cse709;
+		const amrex::Real cse711 = 1.0 / cse710;
+		const amrex::Real cse712 = cse3 * std::log(1.8700000000000004e+19 * std::pow(cse594, 0.66666666666666663));
+		const amrex::Real cse713 = std::pow(10.0, h2_escape_omukai_interp2d(cse712, cse10));
+		const amrex::Real cse714 = cse667 * cse713;
+		const amrex::Real cse715 = cse714 * state.xn[7];
+		const amrex::Real cse716 = cse711 * cse715;
+		const amrex::Real cse717 = std::pow(cse710, -2);
+		const amrex::Real cse718 = (((cse593 - 9.9999999999999993e-41 < 0) ? (0) : ((cse593 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse719 = cse35 * cse590 * cse591 * cse597 * cse600 * cse718 / cse595;
+		const amrex::Real cse720 = (((cse585 - 9.9999999999999993e-41 < 0) ? (0) : ((cse585 - 9.9999999999999993e-41 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse721 = std::pow(cse596, -2);
+		const amrex::Real cse722 = 9.0963974101205294e-5 * cse598;
+		const amrex::Real cse723 = std::pow(cse601, -3);
+		const amrex::Real cse724 = (((cse602 - 1.0 > 0) ? (0) : ((cse602 - 1.0 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse725 = cse585 * cse590 * cse608 * cse723 * cse724;
+		const amrex::Real cse726 = 2.73 * redshift + 2.73;
+		const amrex::Real cse727 = state.T < cse726;
+		const amrex::Real cse728 = std::min(10000.0, state.T);
+		const amrex::Real cse729 = std::log(cse728);
+		const amrex::Real cse730 = cse3 * cse729;
+		const amrex::Real cse731 = cse621 * std::pow(cse729, 4);
+		const amrex::Real cse732 = std::pow(cse729, 3);
+		const amrex::Real cse733 = cse20 * cse732;
+		const amrex::Real cse734 = std::pow(cse729, 2);
+		const amrex::Real cse735 = cse22 * cse734;
+		const amrex::Real cse736 = 0.77951999999999999 * cse730 - 0.0083499999999999998 * cse731 + 0.11711000000000001 * cse733 -
+					   0.54262999999999995 * cse735 + 0.92432999999999998;
+		const amrex::Real cse737 = std::max(0.01, state.xn[0]);
+		const amrex::Real cse738 = std::min(10000000000.0, cse737);
+		const amrex::Real cse739 = (((cse737 - 10000000000.0 > 0) ? (0) : ((cse737 - 10000000000.0 == 0) ? (1.0 / 2.0) : (1)))) *
+					   (((state.xn[0] - 0.01 < 0) ? (0) : ((state.xn[0] - 0.01 == 0) ? (1.0 / 2.0) : (1)))) / cse738;
+		const amrex::Real cse740 = std::log(cse738);
+		const amrex::Real cse741 = -1.06447 * cse730 + 0.0106 * cse731 - 0.13768 * cse733 + 0.62343000000000004 * cse735 + 0.54962;
+		const amrex::Real cse742 =
+		    0.017590000000000001 * cse20 * cse732 + 0.11864 * cse3 * cse729 - 0.001482 * cse731 - 0.073660000000000003 * cse735 - 0.076759999999999995;
+		const amrex::Real cse743 = std::pow(cse740, 2);
+		const amrex::Real cse744 = -0.0036600000000000001 * cse730 + 6.1920000000000003e-5 * cse731 - 0.00066631000000000004 * cse733 +
+					   0.0025140000000000002 * cse735 + 0.0027499999999999998;
+		const amrex::Real cse745 = std::pow(cse740, 3);
+		const amrex::Real cse746 = cse3 * cse740;
+		const amrex::Real cse747 = cse20 * cse745;
+		const amrex::Real cse748 = cse621 * std::pow(cse740, 4);
+		const amrex::Real cse749 = cse22 * cse743;
+		const amrex::Real cse750 = std::pow(10.0, 21.93385 * cse730 - 0.17333999999999999 * cse731 + 2.1990599999999998 * cse733 - 10.19097 * cse735 +
+							      cse736 * cse746 + cse741 * cse749 + cse742 * cse747 + cse744 * cse748 - 42.567880000000002);
+		const amrex::Real cse751 = cse750 * state.xn[10];
+		const amrex::Real cse752 = 5.6500000000000001e-36 * std::pow(redshift + 1.0, 4);
+		const amrex::Real cse753 = cse592 + 4.0 * state.xn[5];
+		const amrex::Real cse754 = cse35 * state.xn[1];
+		const amrex::Real cse755 = 2.1299999999999999e-27 * cse753;
+		const amrex::Real cse756 = (((cse754 * cse755 < 0) ? (0) : ((cse754 * cse755 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse757 =
+		    500000.0 * cse16 * cse581 - cse614 * (-16800.0 * cse49 * cse577 / std::pow(cse576, 2) - 512000.0 * cse53 * cse574 * cse650);
+		const amrex::Real cse758 = 1.0 / cse728;
+		const amrex::Real cse759 = (((state.T - 10000.0 > 0) ? (0) : ((state.T - 10000.0 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse760 = cse758 * cse759;
+		const amrex::Real cse761 = cse3 * cse760;
+		const amrex::Real cse762 = cse22 * cse729 * cse760;
+		const amrex::Real cse763 = cse621 * cse732 * cse760;
+		const amrex::Real cse764 = cse20 * cse734 * cse760;
+		const amrex::Real cse765 = (((state.T - 10.0 < 0) ? (0) : ((state.T - 10.0 == 0) ? (1.0 / 2.0) : (1))));
+		const amrex::Real cse766 = cse352 * cse765;
+		const amrex::Real cse767 = std::pow(cse530, -3.5) * cse766;
+		const amrex::Real cse768 = cse167 * cse765;
+		const amrex::Real cse769 = std::pow(cse530, -5.5511151231257827e-17) / std::pow(cse545, 2);
+		const amrex::Real cse770 = cse546 / cse544;
+		const amrex::Real cse771 = cse765 * state.xn[1];
+		const amrex::Real cse772 = cse771 * state.xn[5];
+		const amrex::Real cse773 = std::pow(cse532, -2);
+		const amrex::Real cse774 = cse771 * cse773;
+		const amrex::Real cse775 = cse540 * state.xn[0];
+		const amrex::Real cse776 = cse560 * cse766;
+		const amrex::Real cse777 = cse551 * cse766;
+		const amrex::Real cse778 = cse533 * cse777;
+		const amrex::Real cse779 = 1.0 / cse531;
+		const amrex::Real cse780 = cse536 * state.xn[0];
+		const amrex::Real cse781 = std::pow(cse530, -3.0 / 2.0);
+		const amrex::Real cse782 = cse534 * cse765;
+		const amrex::Real cse783 = cse775 * cse782;
+		const amrex::Real cse784 = cse555 * cse782;
+		const amrex::Real cse785 = cse533 * cse776;
+		const amrex::Real cse786 = cse566 * cse765;
+		const amrex::Real cse787 = std::pow(cse530, -0.66869999999999996) * cse773 * cse786 * state.xn[4];
+		const amrex::Real cse788 = cse565 * cse786;
+		const amrex::Real cse789 = std::pow(cse530, -2.1686999999999999) * cse788;
+		const amrex::Real cse790 = std::pow(cse530, -1.1687000000000001) * cse788;
+		const amrex::Real cse791 = cse709 * cse711 * cse713;
+		const amrex::Real cse792 = cse667 * cse791;
+		const amrex::Real cse793 = cse792 * state.xn[7];
+		const amrex::Real cse794 = cse616 * cse63;
+		const amrex::Real cse795 = cse1 * cse654 * cse657;
+		const amrex::Real cse796 = cse1 * cse656 * cse660;
+		const amrex::Real cse797 = cse1 * cse619 * cse659;
+		const amrex::Real cse798 = cse1 * cse618 * cse622;
+		const amrex::Real cse799 = cse1 * cse621 * cse624;
+		const amrex::Real cse800 = cse1 * cse20 * cse626;
+		const amrex::Real cse801 =
+		    ((cse653) ? (1.8719999999999998e-14 * cse40 * cse646 + 3.9261999999999998e-15 * cse40 * cse647 + 1.53e-21 * cse40 * cse648 +
+				 3.2860556719809434e-26 * cse652 * std::pow(state.T, -0.24000000000000021) +
+				 1.8746122480121903e-32 * cse652 * std::pow(state.T, 2.7599999999999998) -
+				 6.2968615725975507e-40 * cse651 * std::pow(state.T, 4.8599999999999994) / std::pow(cse649, 2))
+			      : ((cse663) ? (cse662 * (11.55760367482214 * cse4 - 7.2479875549080308 * cse794 + 33.455408266588918 * cse795 -
+						       35.698903039375494 * cse796 - 54.526167351293466 * cse797 + 62.988078688261993 * cse798 +
+						       22.762583481781927 * cse799 - 32.574051224421225 * cse800))
+					  : (-1.106266735881297e-22 * cse665 * (((cse664 - 306.0 > 0) ? (0) : ((cse664 - 306.0 == 0) ? (1.0 / 2.0) : (1)))) /
+					     std::pow(cse666, 2))));
+		const amrex::Real cse802 = ((cse675) ? (0)
+						     : (cse674 * (2.7099730326467397e+23 * cse1 * cse3 * cse669 * cse673 / std::pow(cse670, 2) -
+								  1.944431659392777e-42 * cse4 * cse668 * cse671 / std::pow(cse672, 2))));
+		const amrex::Real cse803 = ((cse687) ? (0)
+						     : (cse686 * (603102293.46675003 * cse1 * cse3 * cse681 * cse685 / std::pow(cse682, 2) -
+								  3.8831498904252967e-28 * cse4 * cse680 * cse683 / std::pow(cse684, 2))));
+		const amrex::Real cse804 = 1.18250913938206e-21 * cse803 * state.xn[2];
+		const amrex::Real cse805 = 1.002560385050777e-22 * cse803 * state.xn[3];
+		const amrex::Real cse806 =
+		    cse676 * ((cse702) ? (2.3025850929940459 * cse701 *
+					  (16.815729999999999 * cse4 + 193.48631 * cse794 + 564.87323200000003 * cse795 + 2549.0112199999999 * cse796 +
+					   4810.87482 * cse797 + 4918.3787999999995 * cse798 + 2938.8660399999999 * cse799 + 1029.5753999999999 * cse800) *
+					  (((cse699 - 51.928795999999998 > 0) ? (0) : ((cse699 - 51.928795999999998 == 0) ? (1.0 / 2.0) : (1)))))
+				       : (cse704 * (3.8689780091986448 * cse4 + 4.297112944704045 * cse794 - 117.34186576967058 * cse795 +
+						    103.76942484394611 * cse796 + 123.18901581604325 * cse797 - 101.40241318979159 * cse798 -
+						    43.540996231705549 * cse799 + 27.91190909651122 * cse800))) +
+		    cse678 * cse802 +
+		    cse679 * (3.0182298984217999 * cse1 * cse20 * cse626 + 4.8223900769399082 * cse1 * cse3 - 3.5529549287336835 * cse794 -
+			      0.3872755400043702 * cse798 - 1.3735579540080118 * cse799) +
+		    cse705 * cse802 +
+		    ((cse691) ? (cse804)
+			      : ((cse663) ? (cse693 * (3.6184459289309552 * cse4 + 0.0708789387907936 * cse794 + 3.7035619079275177 * cse798 -
+						       4.6974781513675152 * cse799 - 1.6316107607322889 * cse800))
+					  : (cse804))) +
+		    ((cse691) ? (cse805)
+			      : ((cse663) ? (cse697 * (5.0409049417480247 * cse4 - 3.7541549062629067 * cse794 + 2.2094886994529301 * cse798 -
+						       1.528565035159452 * cse799 + 2.0057552335975877 * cse800))
+					  : (cse805))) +
+		    ((cse629)
+			 ? (cse706 * (86.079180274567719 * cse4 + 267.76838492252847 * cse794 + 44.301288185112313 * cse798 + 185.67890535151699 * cse799 +
+				      336.10445235294861 * cse800))
+			 : ((cse631) ? (cse707 * (8.2184944748967013 * cse1 * cse3 - 52.189748993977005 * cse794 - 48.951834264235494 * cse798 -
+						  196.44057098336626 * cse799 - 192.38155095558542 * cse800))
+				     : ((cse633) ? (cse708 * (10.695627721640689 * cse4 - 17.135767342440825 * cse794 + 17.889115159724135 * cse798 -
+							      50.756388852554174 * cse799 + 41.010708268606813 * cse800))
 						 : (1.862314467912518e-22 * state.xn[0] *
-						    ((cse656) ? (0)
-							      : (cse655 * (104.53720149407434 * cse1 * cse3 * cse647 * cse649 * cse654 / std::pow(cse650, 2) -
-									   2.016261114882693e-20 * cse4 * cse647 * cse651 * cse652 / std::pow(cse653, 2))))))));
-		const amrex::Real cse820 =
+						    ((cse643) ? (0)
+							      : (cse642 * (104.53720149407434 * cse1 * cse3 * cse634 * cse636 * cse641 / std::pow(cse637, 2) -
+									   2.016261114882693e-20 * cse4 * cse634 * cse638 * cse639 / std::pow(cse640, 2))))))));
+		const amrex::Real cse807 =
 		    cse0 *
-		    (8.9721891504000001e-13 * cse100 * cse17 * cse597 * state.xn[7] + 8.9721891504000001e-13 * cse100 * cse229 * cse624 * cse770 * state.xn[7] -
-		     cse109 * cse623 - 1.100349277405056e-21 * cse116 - 3.2067321798661635e-16 * cse117 + 7.1777513203200001e-12 * cse15 * cse17 * cse597 +
-		     7.1777513203200001e-12 * cse15 * cse229 * cse624 * cse770 + 7.6351727493269999e-21 * cse205 * cse207 * cse597 * state.xn[0] * state.xn[6] +
-		     7.6351727493269999e-21 * cse205 * cse211 * cse624 * cse770 * state.xn[0] * state.xn[6] +
-		     7.6351727493269999e-21 * cse209 * cse210 * cse211 * cse597 * state.xn[0] * state.xn[6] - 0.00090725990706950913 * cse30 * cse598 * cse617 -
-		     1.0649999999999999e-27 * cse36 * cse766 * cse769 * state.xn[1] -
-		     2.3025850929940459 * cse4 * cse806 * h2_escape_omukai_interp2d_partial_1(cse725, cse10) -
-		     cse585 * (-1.8600000000000002e-13 * std::pow(cse543, -2.5) * cse570 * cse779 +
-			       2.62395452e-11 * std::pow(cse543, -2.3970000000000002) * cse791 - 2.1993800000000001e-17 * std::pow(cse543, -1.397) * cse791 -
-			       8.7595091186664108e-20 * std::pow(cse543, -0.89700000000000002) * cse786 * cse790 +
-			       5.6528500000000003e-27 * std::pow(cse543, -0.63529999999999998) * cse779 - 1.4831082226189699e-24 * cse568 * cse787 +
-			       5.8280000000000003e-8 * cse570 * cse780 - 7.9215055387217896e-30 * cse576 * cse800 + 2.7724337999999999e-22 * cse576 * cse802 -
-			       8.4518699999999992e-28 * cse576 * cse803 - 1.4388363353766127e-29 * cse583 * cse800 + 1.199289e-22 * cse583 * cse802 -
-			       1.53517e-27 * cse583 * cse803 + 3.4968000000000002e-9 * cse780 * std::exp(-564000.0 * cse548) -
-			       1.5297388367893351e-30 * cse781 * cse782 + 1.0390597151446279e-26 * cse781 * cse783 - 6.1189553471573405e-30 * cse782 * cse785 +
-			       4.1562388605785114e-26 * cse783 * cse785 - 7.8266372089167394e-25 * cse786 * cse789 - 2.0080463142069211e-24 * cse787 * cse788 -
-			       1.1858541225631422e-21 * cse787 * cse792 * cse793 + 6.3500000000000003e-22 * cse792 * cse796 +
-			       4.6899999999999997e-22 * cse792 * cse797 + 2.4750000000000001e-22 * cse792 * cse798 + 2.0041755700000002e-16 * cse794 * cse796 +
-			       2.6764460520000001e-16 * cse794 * cse797 + 3.12599925e-16 * cse794 * cse798 +
-			       8.8760999999999989e-14 * cse793 * cse795 / std::pow(cse543, 2)) +
-		     1.0315995836216594e-8 * std::pow(cse598, 2) * cse604 * cse608 * cse610 * cse736 * cse737 * std::pow(state.T, 7.0 / 2.0) *
-			 ((cse599) ? (0.0) : (std::pow(10.0, 2.0000840000000002 * cse601 + 4.2997800000000002))) +
-		     1.8764692737407998e-21 * cse624 * cse770 * state.xn[0] * state.xn[8] - cse722 * cse728 * cse730 * (-cse814 - cse819) - cse729 * cse819 -
-		     cse765 * state.xn[1] - cse804 * cse814 * state.xn[7] - 7.1777513203200001e-12 * cse99 -
-		     ((cse740)
+		    (-1.100349277405056e-21 * cse105 - 3.2067321798661635e-16 * cse106 + 7.1777513203200001e-12 * cse15 * cse17 * cse584 +
+		     7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse757 + 8.9721891504000001e-13 * cse17 * cse584 * cse91 * state.xn[7] +
+		     7.6351727493269999e-21 * cse194 * cse196 * cse584 * state.xn[0] * state.xn[6] +
+		     7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse757 * state.xn[0] * state.xn[6] +
+		     7.6351727493269999e-21 * cse198 * cse199 * cse200 * cse584 * state.xn[0] * state.xn[6] +
+		     8.9721891504000001e-13 * cse218 * cse611 * cse757 * cse91 * state.xn[7] - 0.00090725990706950913 * cse30 * cse585 * cse604 -
+		     1.0649999999999999e-27 * cse36 * cse753 * cse756 * state.xn[1] -
+		     2.3025850929940459 * cse4 * cse793 * h2_escape_omukai_interp2d_partial_1(cse712, cse10) -
+		     cse572 * (-1.8600000000000002e-13 * std::pow(cse530, -2.5) * cse557 * cse766 +
+			       2.62395452e-11 * std::pow(cse530, -2.3970000000000002) * cse778 - 2.1993800000000001e-17 * std::pow(cse530, -1.397) * cse778 -
+			       8.7595091186664108e-20 * std::pow(cse530, -0.89700000000000002) * cse773 * cse777 +
+			       5.6528500000000003e-27 * std::pow(cse530, -0.63529999999999998) * cse766 - 1.4831082226189699e-24 * cse555 * cse774 +
+			       5.8280000000000003e-8 * cse557 * cse767 - 7.9215055387217896e-30 * cse563 * cse787 + 2.7724337999999999e-22 * cse563 * cse789 -
+			       8.4518699999999992e-28 * cse563 * cse790 - 1.4388363353766127e-29 * cse570 * cse787 + 1.199289e-22 * cse570 * cse789 -
+			       1.53517e-27 * cse570 * cse790 + 3.4968000000000002e-9 * cse767 * std::exp(-564000.0 * cse535) -
+			       1.5297388367893351e-30 * cse768 * cse769 + 1.0390597151446279e-26 * cse768 * cse770 - 6.1189553471573405e-30 * cse769 * cse772 +
+			       4.1562388605785114e-26 * cse770 * cse772 - 7.8266372089167394e-25 * cse773 * cse776 - 2.0080463142069211e-24 * cse774 * cse775 -
+			       1.1858541225631422e-21 * cse774 * cse779 * cse780 + 6.3500000000000003e-22 * cse779 * cse783 +
+			       4.6899999999999997e-22 * cse779 * cse784 + 2.4750000000000001e-22 * cse779 * cse785 + 2.0041755700000002e-16 * cse781 * cse783 +
+			       2.6764460520000001e-16 * cse781 * cse784 + 3.12599925e-16 * cse781 * cse785 +
+			       8.8760999999999989e-14 * cse780 * cse782 / std::pow(cse530, 2)) +
+		     1.0315995836216594e-8 * std::pow(cse585, 2) * cse591 * cse595 * cse597 * cse723 * cse724 * std::pow(state.T, 7.0 / 2.0) *
+			 ((cse586) ? (0.0) : (std::pow(10.0, 2.0000840000000002 * cse588 + 4.2997800000000002))) -
+		     cse610 * cse98 + 1.8764692737407998e-21 * cse611 * cse757 * state.xn[0] * state.xn[8] - cse709 * cse715 * cse717 * (-cse801 - cse806) -
+		     cse716 * cse806 - cse752 * state.xn[1] - cse791 * cse801 * state.xn[7] - 7.1777513203200001e-12 * cse90 -
+		     ((cse727)
 			  ? (0)
-			  : (cse764 *
-			     (2.3025850929940459 * cse759 *
-				  (0.35133000000000003 * cse20 * cse747 * cse771 * cse772 + 0.77951999999999999 * cse3 * cse771 * cse772 -
-				   1.0852599999999999 * cse775 - 0.033399999999999999 * cse776) +
-			      2.3025850929940459 * cse760 *
-				  (0.052770000000000004 * cse20 * cse747 * cse771 * cse772 + 0.11864 * cse3 * cse771 * cse772 - 0.14732000000000001 * cse775 -
-				   0.0059280000000000001 * cse776) +
-			      2.3025850929940459 * cse761 *
-				  (-0.0036600000000000001 * cse774 + 0.0050280000000000004 * cse775 + 0.00024768000000000001 * cse776 -
-				   0.0019989300000000003 * cse777) +
-			      2.3025850929940459 * cse762 * (-1.06447 * cse774 + 1.2468600000000001 * cse775 + 0.0424 * cse776 - 0.41303999999999996 * cse777) +
-			      50.504556041967454 * cse774 - 46.931151210299063 * cse775 - 1.5965204000783517 * cse776 + 15.190568323798459 * cse777))));
-		const amrex::Real cse821 = cse820 * state.T;
-		const amrex::Real cse822 = 1.5350567286626973 * cse3 * 1.0 / cse607 * cse731 * cse806 * h2_escape_omukai_interp2d_partial_0(cse725, cse10);
-		const amrex::Real cse823 = 2.0709734999999996e-16 * cse821 + cse822;
-		const amrex::Real cse824 = cse546 * state.xn[0];
-		const amrex::Real cse825 = cse566 * cse580;
-		const amrex::Real cse826 = 3.14385507830016e-21 * cse280;
-		const amrex::Real cse827 = ((cse599) ? (0) : (2.0976012092516549e-27 * cse619));
-		const amrex::Real cse828 = cse598 * cse622;
-		const amrex::Real cse829 = ((cse715) ? (cse713) : (cse716));
-		const amrex::Real cse830 = cse598 * cse735;
-		const amrex::Real cse831 = cse585 * state.xn[1];
-		const amrex::Real cse832 = ((cse599) ? (0) : (3.8520690258465435e-24 * cse619));
-		const amrex::Real cse833 = ((cse704) ? (cse702) : ((cse676) ? (cse705) : (cse702)));
-		const amrex::Real cse834 = cse767 * cse769;
-		const amrex::Real cse835 = cse823 + 2.1299999999999999e-27 * cse834;
-		const amrex::Real cse836 = 1000000.0 * cse227 * cse235 * cse593 - cse626 * cse627;
-		const amrex::Real cse837 =
-		    -8.9721891504000001e-13 * cse100 * cse229 * cse624 * cse836 * state.xn[7] - 7.1777513203200001e-12 * cse15 * cse229 * cse624 * cse836 -
-		    7.6351727493269999e-21 * cse205 * cse211 * cse624 * cse836 * state.xn[0] * state.xn[6] + 7.1777513203200001e-12 * cse297 + cse298 * cse623 -
-		    1.8764692737407998e-21 * cse624 * cse836 * state.xn[0] * state.xn[8];
-		const amrex::Real cse838 = ((cse599) ? (0) : (1.5304712421712748e-23 * cse619));
-		const amrex::Real cse839 = ((cse704) ? (cse707) : ((cse676) ? (cse709) : (cse707)));
-		const amrex::Real cse840 = cse546 * cse581;
-		const amrex::Real cse841 = ((cse599) ? (0) : (1.5302614820503497e-23 * cse619));
-		const amrex::Real cse842 = ((cse599) ? (0) : (1.5300517219294247e-23 * cse619));
-		const amrex::Real cse843 = ((cse599) ? (0) : (3.8562642282650475e-24 * cse619));
-		const amrex::Real cse844 = ((cse599) ? (0) : (7.708333254111591e-24 * cse619));
-		const amrex::Real cse845 = 2.7999999999999998 * cse236 * cse590 + 3.2000000000000002 * cse239 * cse587;
-		const amrex::Real cse846 = 2000000.0 * cse227 * cse625 - cse627 * (-cse52 * cse591 + cse845);
-		const amrex::Real cse847 = 3.4516225000000006e-16 * cse821 + cse822;
-		const amrex::Real cse848 = ((cse599) ? (0) : (7.706235652902339e-24 * cse619));
-		const amrex::Real cse849 = 2000000.0 * cse227 * cse235 * cse593 - cse627 * cse845;
-		const amrex::Real cse850 = ((cse599) ? (0) : (7.6971170329681303e-24 * cse619));
-		const amrex::Real cse851 = ((cse599) ? (0) : (1.1553381261233178e-23 * cse619));
-		const amrex::Real cse852 = cse837 + cse847;
-		const amrex::Real cse853 = ((cse599) ? (0) : (7.6992146341773837e-24 * cse619));
-		const amrex::Real cse854 = ((cse599) ? (0) : (1.1551283660023927e-23 * cse619));
-		const amrex::Real cse855 = ((cse599) ? (0) : (7.7013122353866343e-24 * cse619));
-		jac(0, 0) = 2 * cse110 * cse252 * state.xn[0] * state.xn[7] + 2 * cse110 * state.xn[7] - cse222 - cse224 + cse226 - 6 * cse230 +
-			    2 * cse245 * cse96 * cse97 - 0.5 * cse246 - cse248 - cse255 - cse260 - cse263 - cse266 - cse272;
-		jac(0, 1) = cse157 + cse274 + cse276 + cse277 + cse278 * cse28 + cse281 * state.xn[7] - cse282 + cse285;
-		jac(0, 2) = cse287 + cse289 - cse290 + 2 * cse292 + cse300 + cse306;
-		jac(0, 3) = -cse222 + cse307;
-		jac(0, 4) = -cse222 - cse308 + cse310;
-		jac(0, 5) = cse277;
-		jac(0, 6) = cse300 + cse311 + cse313 + cse315 + 2 * cse316 + cse317;
-		jac(0, 7) = 2 * cse111 + cse112 * cse331 - 0.25 * cse230 + cse281 * state.xn[1] + cse319 + cse320 + cse321 + 4 * cse322 + 2 * cse329 + cse334;
-		jac(0, 8) = cse112 * cse342 + cse321 + cse336 + cse337 + 2 * cse338 + 2 * cse343;
-		jac(0, 9) = -cse222 - cse346;
-		jac(0, 10) = cse348 + cse349;
-		jac(0, 11) = cse277 - cse350 + cse351 + cse352 + cse353;
-		jac(0, 12) = cse336 + cse349 + cse354;
-		jac(0, 13) = -cse222 + cse355 - cse358;
-		jac(0, 14) = cse220;
-		jac(1, 0) = cse193 + cse259 + cse395 + cse396;
-		jac(1, 1) = -cse285 - cse394 - cse397 - cse399 - cse403 - cse404 - cse407 - cse410;
-		jac(1, 2) = -cse305 - cse394 + cse412;
-		jac(1, 3) = -cse394 + cse413;
-		jac(1, 4) = -cse394 - cse414 - cse416;
-		jac(1, 5) = -cse394 - cse417;
-		jac(1, 6) = cse395 + cse418 + cse419 + cse420;
-		jac(1, 7) = -cse332 - cse421;
-		jac(1, 8) = -cse338 - cse421;
-		jac(1, 9) = -cse394 - cse422;
-		jac(1, 10) = -cse421;
-		jac(1, 11) = -cse394 + cse423 - cse424;
-		jac(1, 12) = -cse354 - cse421;
-		jac(1, 13) = cse356 + cse395;
-		jac(1, 14) = cse392;
-		jac(2, 0) = cse254 + cse261 + cse266 + cse436 + cse437;
-		jac(2, 1) = -cse285 - cse435;
-		jac(2, 2) = -cse306 - cse425 - cse435 - cse438 - cse441 - cse442;
-		jac(2, 3) = -cse307 - cse435;
-		jac(2, 4) = cse436 + cse443;
-		jac(2, 5) = cse436;
-		jac(2, 6) = -cse435 - cse444;
-		jac(2, 7) = cse320 - cse333 + cse446 - cse447;
-		jac(2, 8) = cse448;
-		jac(2, 9) = cse345 + cse436 + cse449;
-		jac(2, 10) = -cse447 - cse450;
-		jac(2, 11) = -cse435 - cse452;
-		jac(2, 12) = cse448;
-		jac(2, 13) = -cse355 - cse435;
-		jac(2, 14) = cse433;
-		jac(3, 0) = cse265 + cse457;
-		jac(3, 1) = -cse377 + cse409 - cse456;
-		jac(3, 2) = -cse302 - cse456;
-		jac(3, 3) = -cse456 - cse458;
-		jac(3, 4) = cse457 + cse460;
-		jac(3, 5) = cse457;
-		jac(3, 6) = cse457;
-		jac(3, 7) = cse461 + cse463;
-		jac(3, 8) = cse461;
-		jac(3, 9) = cse457;
-		jac(3, 10) = cse461;
-		jac(3, 11) = cse457;
-		jac(3, 12) = cse461;
-		jac(3, 13) = cse457;
-		jac(3, 14) = cse454;
-		jac(4, 0) = -cse265 - cse466;
-		jac(4, 1) = -cse400 + cse402 - cse410 - cse466;
-		jac(4, 2) = cse302 - cse466;
-		jac(4, 3) = cse458 + cse467;
-		jac(4, 4) = -cse415 - cse460 - cse466;
-		jac(4, 5) = cse417 - cse466;
-		jac(4, 6) = cse467;
-		jac(4, 7) = -cse463 - cse468;
-		jac(4, 8) = cse469;
-		jac(4, 9) = cse467;
-		jac(4, 10) = cse469;
-		jac(4, 11) = cse467;
-		jac(4, 12) = cse469;
-		jac(4, 13) = cse467;
-		jac(4, 14) = cse464;
-		jac(5, 0) = cse473;
-		jac(5, 1) = -cse403 - cse472;
-		jac(5, 2) = cse473;
-		jac(5, 3) = cse473;
-		jac(5, 4) = -cse416 - cse472;
-		jac(5, 5) = -cse417 - cse472;
-		jac(5, 6) = cse473;
-		jac(5, 7) = cse474;
-		jac(5, 8) = cse474;
-		jac(5, 9) = cse473;
-		jac(5, 10) = cse474;
-		jac(5, 11) = cse473;
-		jac(5, 12) = cse474;
-		jac(5, 13) = cse473;
-		jac(5, 14) = cse470;
-		jac(6, 0) = cse257 - cse396 - cse478;
-		jac(6, 1) = cse404 + cse479;
-		jac(6, 2) = -cse438 - cse478;
-		jac(6, 3) = cse479;
-		jac(6, 4) = cse479;
-		jac(6, 5) = cse479;
-		jac(6, 6) = -cse313 - cse420 - cse444 - cse478 - cse480;
-		jac(6, 7) = cse332 + cse482;
-		jac(6, 8) = -cse337 - cse481;
-		jac(6, 9) = cse479;
-		jac(6, 10) = cse482;
-		jac(6, 11) = -cse478 - cse483;
-		jac(6, 12) = cse482;
-		jac(6, 13) = cse357 + cse479;
-		jac(6, 14) = cse476;
-		jac(7, 0) = 3 * cse230 + 0.25 * cse246 - cse252 * cse486 + cse272 - cse484 - cse485 + cse491;
-		jac(7, 1) = -cse276 - cse490 - cse492 * state.xn[7];
-		jac(7, 2) = -cse289 + cse440 - cse494;
-		jac(7, 3) = cse491;
-		jac(7, 4) = -cse310 - cse459 - cse490;
-		jac(7, 5) = cse491;
-		jac(7, 6) = cse313 - cse315 - cse494;
+			  : (cse751 *
+			     (2.3025850929940459 * cse746 *
+				  (0.35133000000000003 * cse20 * cse734 * cse758 * cse759 + 0.77951999999999999 * cse3 * cse758 * cse759 -
+				   1.0852599999999999 * cse762 - 0.033399999999999999 * cse763) +
+			      2.3025850929940459 * cse747 *
+				  (0.052770000000000004 * cse20 * cse734 * cse758 * cse759 + 0.11864 * cse3 * cse758 * cse759 - 0.14732000000000001 * cse762 -
+				   0.0059280000000000001 * cse763) +
+			      2.3025850929940459 * cse748 *
+				  (-0.0036600000000000001 * cse761 + 0.0050280000000000004 * cse762 + 0.00024768000000000001 * cse763 -
+				   0.0019989300000000003 * cse764) +
+			      2.3025850929940459 * cse749 * (-1.06447 * cse761 + 1.2468600000000001 * cse762 + 0.0424 * cse763 - 0.41303999999999996 * cse764) +
+			      50.504556041967454 * cse761 - 46.931151210299063 * cse762 - 1.5965204000783517 * cse763 + 15.190568323798459 * cse764))));
+		const amrex::Real cse808 = cse807 * state.T;
+		const amrex::Real cse809 = 1.5350567286626973 * cse3 * 1.0 / cse594 * cse718 * cse793 * h2_escape_omukai_interp2d_partial_0(cse712, cse10);
+		const amrex::Real cse810 = 2.0709734999999996e-16 * cse808 + cse809;
+		const amrex::Real cse811 = cse533 * state.xn[0];
+		const amrex::Real cse812 = cse553 * cse567;
+		const amrex::Real cse813 = 3.14385507830016e-21 * cse266;
+		const amrex::Real cse814 = ((cse586) ? (0) : (2.0976012092516549e-27 * cse606));
+		const amrex::Real cse815 = cse585 * cse609;
+		const amrex::Real cse816 = ((cse702) ? (cse700) : (cse703));
+		const amrex::Real cse817 = cse585 * cse722;
+		const amrex::Real cse818 = cse572 * state.xn[1];
+		const amrex::Real cse819 = ((cse586) ? (0) : (3.8520690258465435e-24 * cse606));
+		const amrex::Real cse820 = ((cse691) ? (cse689) : ((cse663) ? (cse692) : (cse689)));
+		const amrex::Real cse821 = cse754 * cse756;
+		const amrex::Real cse822 = cse810 + 2.1299999999999999e-27 * cse821;
+		const amrex::Real cse823 = 1000000.0 * cse216 * cse224 * cse580 - cse613 * cse614;
+		const amrex::Real cse824 = -7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse823 -
+					   7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse823 * state.xn[0] * state.xn[6] -
+					   8.9721891504000001e-13 * cse218 * cse611 * cse823 * cse91 * state.xn[7] + 7.1777513203200001e-12 * cse283 +
+					   cse284 * cse610 - 1.8764692737407998e-21 * cse611 * cse823 * state.xn[0] * state.xn[8];
+		const amrex::Real cse825 = ((cse586) ? (0) : (1.5304712421712748e-23 * cse606));
+		const amrex::Real cse826 = ((cse691) ? (cse694) : ((cse663) ? (cse696) : (cse694)));
+		const amrex::Real cse827 = cse533 * cse568;
+		const amrex::Real cse828 = ((cse586) ? (0) : (1.5302614820503497e-23 * cse606));
+		const amrex::Real cse829 = ((cse586) ? (0) : (1.5300517219294247e-23 * cse606));
+		const amrex::Real cse830 = ((cse586) ? (0) : (3.8562642282650475e-24 * cse606));
+		const amrex::Real cse831 = ((cse586) ? (0) : (7.708333254111591e-24 * cse606));
+		const amrex::Real cse832 = 2.7999999999999998 * cse225 * cse577 + 3.2000000000000002 * cse228 * cse574;
+		const amrex::Real cse833 = 2000000.0 * cse216 * cse612 - cse614 * (-cse48 * cse578 + cse832);
+		const amrex::Real cse834 = 3.4516225000000006e-16 * cse808 + cse809;
+		const amrex::Real cse835 = ((cse586) ? (0) : (7.706235652902339e-24 * cse606));
+		const amrex::Real cse836 = 2000000.0 * cse216 * cse224 * cse580 - cse614 * cse832;
+		const amrex::Real cse837 = ((cse586) ? (0) : (7.6971170329681303e-24 * cse606));
+		const amrex::Real cse838 = ((cse586) ? (0) : (1.1553381261233178e-23 * cse606));
+		const amrex::Real cse839 = cse824 + cse834;
+		const amrex::Real cse840 = ((cse586) ? (0) : (7.6992146341773837e-24 * cse606));
+		const amrex::Real cse841 = ((cse586) ? (0) : (1.1551283660023927e-23 * cse606));
+		const amrex::Real cse842 = ((cse586) ? (0) : (7.7013122353866343e-24 * cse606));
+		jac(0, 0) = -cse211 - cse213 + cse215 - 6 * cse219 + 2 * cse233 * cse87 * cse88 - 0.5 * cse234 - cse236 +
+			    2 * cse238 * cse99 * state.xn[0] * state.xn[7] - cse241 - cse246 - cse249 - cse252 - cse258 + 2 * cse99 * state.xn[7];
+		jac(0, 1) = cse146 + cse260 + cse262 + cse263 + cse264 * cse28 + cse267 * state.xn[7] - cse268 + cse271;
+		jac(0, 2) = cse273 + cse275 - cse276 + 2 * cse278 + cse286 + cse292;
+		jac(0, 3) = -cse211 + cse293;
+		jac(0, 4) = -cse211 - cse294 + cse296;
+		jac(0, 5) = cse263;
+		jac(0, 6) = cse286 + cse297 + cse299 + cse301 + 2 * cse302 + cse303;
+		jac(0, 7) = 2 * cse100 + cse101 * cse318 - 0.25 * cse219 + cse267 * state.xn[1] + cse305 + cse306 + cse307 + 4 * cse308 + 2 * cse316 + cse321;
+		jac(0, 8) = cse101 * cse329 + cse307 + cse323 + cse324 + 2 * cse325 + 2 * cse330;
+		jac(0, 9) = -cse211 - cse333;
+		jac(0, 10) = cse335 + cse336;
+		jac(0, 11) = cse263 - cse337 + cse338 + cse339 + cse340;
+		jac(0, 12) = cse323 + cse336 + cse341;
+		jac(0, 13) = -cse211 + cse342 - cse345;
+		jac(0, 14) = cse209;
+		jac(1, 0) = cse182 + cse245 + cse382 + cse383;
+		jac(1, 1) = -cse271 - cse381 - cse384 - cse386 - cse390 - cse391 - cse394 - cse397;
+		jac(1, 2) = -cse291 - cse381 + cse399;
+		jac(1, 3) = -cse381 + cse400;
+		jac(1, 4) = -cse381 - cse401 - cse403;
+		jac(1, 5) = -cse381 - cse404;
+		jac(1, 6) = cse382 + cse405 + cse406 + cse407;
+		jac(1, 7) = -cse319 - cse408;
+		jac(1, 8) = -cse325 - cse408;
+		jac(1, 9) = -cse381 - cse409;
+		jac(1, 10) = -cse408;
+		jac(1, 11) = -cse381 + cse410 - cse411;
+		jac(1, 12) = -cse341 - cse408;
+		jac(1, 13) = cse343 + cse382;
+		jac(1, 14) = cse379;
+		jac(2, 0) = cse240 + cse247 + cse252 + cse423 + cse424;
+		jac(2, 1) = -cse271 - cse422;
+		jac(2, 2) = -cse292 - cse412 - cse422 - cse425 - cse428 - cse429;
+		jac(2, 3) = -cse293 - cse422;
+		jac(2, 4) = cse423 + cse430;
+		jac(2, 5) = cse423;
+		jac(2, 6) = -cse422 - cse431;
+		jac(2, 7) = cse306 - cse320 + cse433 - cse434;
+		jac(2, 8) = cse435;
+		jac(2, 9) = cse332 + cse423 + cse436;
+		jac(2, 10) = -cse434 - cse437;
+		jac(2, 11) = -cse422 - cse439;
+		jac(2, 12) = cse435;
+		jac(2, 13) = -cse342 - cse422;
+		jac(2, 14) = cse420;
+		jac(3, 0) = cse251 + cse444;
+		jac(3, 1) = -cse364 + cse396 - cse443;
+		jac(3, 2) = -cse288 - cse443;
+		jac(3, 3) = -cse443 - cse445;
+		jac(3, 4) = cse444 + cse447;
+		jac(3, 5) = cse444;
+		jac(3, 6) = cse444;
+		jac(3, 7) = cse448 + cse450;
+		jac(3, 8) = cse448;
+		jac(3, 9) = cse444;
+		jac(3, 10) = cse448;
+		jac(3, 11) = cse444;
+		jac(3, 12) = cse448;
+		jac(3, 13) = cse444;
+		jac(3, 14) = cse441;
+		jac(4, 0) = -cse251 - cse453;
+		jac(4, 1) = -cse387 + cse389 - cse397 - cse453;
+		jac(4, 2) = cse288 - cse453;
+		jac(4, 3) = cse445 + cse454;
+		jac(4, 4) = -cse402 - cse447 - cse453;
+		jac(4, 5) = cse404 - cse453;
+		jac(4, 6) = cse454;
+		jac(4, 7) = -cse450 - cse455;
+		jac(4, 8) = cse456;
+		jac(4, 9) = cse454;
+		jac(4, 10) = cse456;
+		jac(4, 11) = cse454;
+		jac(4, 12) = cse456;
+		jac(4, 13) = cse454;
+		jac(4, 14) = cse451;
+		jac(5, 0) = cse460;
+		jac(5, 1) = -cse390 - cse459;
+		jac(5, 2) = cse460;
+		jac(5, 3) = cse460;
+		jac(5, 4) = -cse403 - cse459;
+		jac(5, 5) = -cse404 - cse459;
+		jac(5, 6) = cse460;
+		jac(5, 7) = cse461;
+		jac(5, 8) = cse461;
+		jac(5, 9) = cse460;
+		jac(5, 10) = cse461;
+		jac(5, 11) = cse460;
+		jac(5, 12) = cse461;
+		jac(5, 13) = cse460;
+		jac(5, 14) = cse457;
+		jac(6, 0) = cse243 - cse383 - cse465;
+		jac(6, 1) = cse391 + cse466;
+		jac(6, 2) = -cse425 - cse465;
+		jac(6, 3) = cse466;
+		jac(6, 4) = cse466;
+		jac(6, 5) = cse466;
+		jac(6, 6) = -cse299 - cse407 - cse431 - cse465 - cse467;
+		jac(6, 7) = cse319 + cse469;
+		jac(6, 8) = -cse324 - cse468;
+		jac(6, 9) = cse466;
+		jac(6, 10) = cse469;
+		jac(6, 11) = -cse465 - cse470;
+		jac(6, 12) = cse469;
+		jac(6, 13) = cse344 + cse466;
+		jac(6, 14) = cse463;
+		jac(7, 0) = 3 * cse219 + 0.25 * cse234 - cse238 * cse473 + cse258 - cse471 - cse472 + cse478;
+		jac(7, 1) = -cse262 - cse477 - cse479 * state.xn[7];
+		jac(7, 2) = -cse275 + cse427 - cse481;
+		jac(7, 3) = cse478;
+		jac(7, 4) = -cse296 - cse446 - cse477;
+		jac(7, 5) = cse478;
+		jac(7, 6) = cse299 - cse301 - cse481;
 		jac(7, 7) =
-		    0.125 * cse100 * cse229 - cse111 - cse329 - cse331 * cse486 - cse334 - cse46 * cse96 - cse463 - cse492 * state.xn[1] - cse495 - cse496;
-		jac(7, 8) = -cse336 + cse337 - cse342 * cse486 - cse343 - cse495;
-		jac(7, 9) = -cse449 - cse490;
-		jac(7, 10) = -cse348 - cse497 - cse498;
-		jac(7, 11) = -cse352 - cse490;
-		jac(7, 12) = -cse498;
-		jac(7, 13) = cse491;
-		jac(7, 14) = cse488;
-		jac(8, 0) = -cse437 - cse501;
-		jac(8, 1) = -cse397 - cse501;
-		jac(8, 2) = cse412 + cse442 + cse502;
-		jac(8, 3) = cse502;
-		jac(8, 4) = cse459 - cse501;
-		jac(8, 5) = cse502;
-		jac(8, 6) = -cse313 + cse419 - cse501;
-		jac(8, 7) = cse333 + cse462 + cse504;
-		jac(8, 8) = -cse335 - cse337 - cse338 - cse503;
-		jac(8, 9) = cse502;
-		jac(8, 10) = cse504;
-		jac(8, 11) = cse502;
-		jac(8, 12) = cse504;
-		jac(8, 13) = cse502;
-		jac(8, 14) = cse499;
-		jac(9, 0) = -cse255 - cse510;
-		jac(9, 1) = -cse406 - cse510;
-		jac(9, 2) = cse441 + cse511;
-		jac(9, 3) = cse511;
-		jac(9, 4) = cse511;
-		jac(9, 5) = cse511;
-		jac(9, 6) = cse511;
-		jac(9, 7) = -cse446 - cse512;
-		jac(9, 8) = cse513;
-		jac(9, 9) = -cse346 - cse422 - cse449 - cse510 - cse515;
-		jac(9, 10) = -cse497 - cse512;
-		jac(9, 11) = cse353 - cse510;
-		jac(9, 12) = cse513;
-		jac(9, 13) = -cse510 - cse516;
-		jac(9, 14) = cse508;
-		jac(10, 0) = cse259 + cse263 - cse271 + cse520;
-		jac(10, 1) = cse520;
-		jac(10, 2) = -cse440 - cse519;
-		jac(10, 3) = cse520;
-		jac(10, 4) = cse520;
-		jac(10, 5) = cse520;
-		jac(10, 6) = cse418 + cse520;
-		jac(10, 7) = cse496 + cse522;
-		jac(10, 8) = cse522;
-		jac(10, 9) = cse449 - cse519;
-		jac(10, 10) = -cse347 - cse450 - cse521;
-		jac(10, 11) = cse423 + cse520 + cse523;
-		jac(10, 12) = -cse336 - cse521;
-		jac(10, 13) = cse356 + cse520;
-		jac(10, 14) = cse517;
-		jac(11, 0) = cse254 + cse257 - cse262 + cse271 + cse529;
-		jac(11, 1) = -cse399 + cse407 + cse529;
-		jac(11, 2) = -cse287 + cse304 - cse425 - cse528;
-		jac(11, 3) = cse529;
-		jac(11, 4) = cse529;
-		jac(11, 5) = cse529;
-		jac(11, 6) = -cse480 - cse528;
-		jac(11, 7) = -cse319 - cse530;
-		jac(11, 8) = -cse530;
-		jac(11, 9) = cse345 + cse422 + cse529 + cse531 * state.xn[13];
-		jac(11, 10) = -cse348 - cse530;
-		jac(11, 11) = -cse424 - cse452 - cse483 - cse523 - cse528;
-		jac(11, 12) = cse354 - cse530;
-		jac(11, 13) = cse355 + cse357 + cse529 + cse531 * state.xn[9];
-		jac(11, 14) = cse526;
-		jac(12, 0) = cse12 - cse261 - cse534;
-		jac(12, 1) = -cse274 - cse534;
-		jac(12, 2) = cse425 + cse535;
-		jac(12, 3) = cse535;
-		jac(12, 4) = cse535;
-		jac(12, 5) = cse535;
-		jac(12, 6) = cse535;
-		jac(12, 7) = cse537;
-		jac(12, 8) = cse537;
-		jac(12, 9) = cse344 + cse535;
-		jac(12, 10) = cse537;
-		jac(12, 11) = cse451 + cse535;
-		jac(12, 12) = -cse335 - cse354 - cse536;
-		jac(12, 13) = cse535;
-		jac(12, 14) = cse532;
-		jac(13, 0) = -cse260 - cse540;
-		jac(13, 1) = cse399 + cse541;
-		jac(13, 2) = -cse304 - cse540;
-		jac(13, 3) = cse541;
-		jac(13, 4) = cse541;
-		jac(13, 5) = cse541;
-		jac(13, 6) = cse311 + cse541;
-		jac(13, 7) = cse542;
-		jac(13, 8) = cse542;
-		jac(13, 9) = -cse515 - cse540;
-		jac(13, 10) = cse542;
-		jac(13, 11) = cse351 + cse424 + cse541;
-		jac(13, 12) = cse542;
-		jac(13, 13) = -cse355 - cse358 - cse516 - cse540;
-		jac(13, 14) = cse538;
+		    -cse100 + 0.125 * cse218 * cse91 - cse316 - cse318 * cse473 - cse321 - cse42 * cse87 - cse450 - cse479 * state.xn[1] - cse482 - cse483;
+		jac(7, 8) = -cse323 + cse324 - cse329 * cse473 - cse330 - cse482;
+		jac(7, 9) = -cse436 - cse477;
+		jac(7, 10) = -cse335 - cse484 - cse485;
+		jac(7, 11) = -cse339 - cse477;
+		jac(7, 12) = -cse485;
+		jac(7, 13) = cse478;
+		jac(7, 14) = cse475;
+		jac(8, 0) = -cse424 - cse488;
+		jac(8, 1) = -cse384 - cse488;
+		jac(8, 2) = cse399 + cse429 + cse489;
+		jac(8, 3) = cse489;
+		jac(8, 4) = cse446 - cse488;
+		jac(8, 5) = cse489;
+		jac(8, 6) = -cse299 + cse406 - cse488;
+		jac(8, 7) = cse320 + cse449 + cse491;
+		jac(8, 8) = -cse322 - cse324 - cse325 - cse490;
+		jac(8, 9) = cse489;
+		jac(8, 10) = cse491;
+		jac(8, 11) = cse489;
+		jac(8, 12) = cse491;
+		jac(8, 13) = cse489;
+		jac(8, 14) = cse486;
+		jac(9, 0) = -cse241 - cse497;
+		jac(9, 1) = -cse393 - cse497;
+		jac(9, 2) = cse428 + cse498;
+		jac(9, 3) = cse498;
+		jac(9, 4) = cse498;
+		jac(9, 5) = cse498;
+		jac(9, 6) = cse498;
+		jac(9, 7) = -cse433 - cse499;
+		jac(9, 8) = cse500;
+		jac(9, 9) = -cse333 - cse409 - cse436 - cse497 - cse502;
+		jac(9, 10) = -cse484 - cse499;
+		jac(9, 11) = cse340 - cse497;
+		jac(9, 12) = cse500;
+		jac(9, 13) = -cse497 - cse503;
+		jac(9, 14) = cse495;
+		jac(10, 0) = cse245 + cse249 - cse257 + cse507;
+		jac(10, 1) = cse507;
+		jac(10, 2) = -cse427 - cse506;
+		jac(10, 3) = cse507;
+		jac(10, 4) = cse507;
+		jac(10, 5) = cse507;
+		jac(10, 6) = cse405 + cse507;
+		jac(10, 7) = cse483 + cse509;
+		jac(10, 8) = cse509;
+		jac(10, 9) = cse436 - cse506;
+		jac(10, 10) = -cse334 - cse437 - cse508;
+		jac(10, 11) = cse410 + cse507 + cse510;
+		jac(10, 12) = -cse323 - cse508;
+		jac(10, 13) = cse343 + cse507;
+		jac(10, 14) = cse504;
+		jac(11, 0) = cse240 + cse243 - cse248 + cse257 + cse516;
+		jac(11, 1) = -cse386 + cse394 + cse516;
+		jac(11, 2) = -cse273 + cse290 - cse412 - cse515;
+		jac(11, 3) = cse516;
+		jac(11, 4) = cse516;
+		jac(11, 5) = cse516;
+		jac(11, 6) = -cse467 - cse515;
+		jac(11, 7) = -cse305 - cse517;
+		jac(11, 8) = -cse517;
+		jac(11, 9) = cse332 + cse409 + cse516 + cse518 * state.xn[13];
+		jac(11, 10) = -cse335 - cse517;
+		jac(11, 11) = -cse411 - cse439 - cse470 - cse510 - cse515;
+		jac(11, 12) = cse341 - cse517;
+		jac(11, 13) = cse342 + cse344 + cse516 + cse518 * state.xn[9];
+		jac(11, 14) = cse513;
+		jac(12, 0) = cse12 - cse247 - cse521;
+		jac(12, 1) = -cse260 - cse521;
+		jac(12, 2) = cse412 + cse522;
+		jac(12, 3) = cse522;
+		jac(12, 4) = cse522;
+		jac(12, 5) = cse522;
+		jac(12, 6) = cse522;
+		jac(12, 7) = cse524;
+		jac(12, 8) = cse524;
+		jac(12, 9) = cse331 + cse522;
+		jac(12, 10) = cse524;
+		jac(12, 11) = cse438 + cse522;
+		jac(12, 12) = -cse322 - cse341 - cse523;
+		jac(12, 13) = cse522;
+		jac(12, 14) = cse519;
+		jac(13, 0) = -cse246 - cse527;
+		jac(13, 1) = cse386 + cse528;
+		jac(13, 2) = -cse290 - cse527;
+		jac(13, 3) = cse528;
+		jac(13, 4) = cse528;
+		jac(13, 5) = cse528;
+		jac(13, 6) = cse297 + cse528;
+		jac(13, 7) = cse529;
+		jac(13, 8) = cse529;
+		jac(13, 9) = -cse502 - cse527;
+		jac(13, 10) = cse529;
+		jac(13, 11) = cse338 + cse411 + cse528;
+		jac(13, 12) = cse529;
+		jac(13, 13) = -cse342 - cse345 - cse503 - cse527;
+		jac(13, 14) = cse525;
 		jac(14, 0) =
-		    2.1533253960959999e-11 * cse100 * cse229 * cse597 + 8.9721891504000001e-13 * cse100 * cse229 * cse624 * cse628 * state.xn[7] +
-		    7.1777513203200001e-12 * cse15 * cse229 * cse624 * cse628 + 7.6351727493269999e-21 * cse205 * cse211 * cse597 * state.xn[6] +
-		    7.6351727493269999e-21 * cse205 * cse211 * cse624 * cse628 * state.xn[0] * state.xn[6] +
-		    1.79443783008e-12 * cse229 * cse597 * state.xn[0] * state.xn[7] - cse252 * cse623 - 7.1777513203200001e-12 * cse485 -
-		    cse585 * (cse551 + cse555) - cse586 + 1.8764692737407998e-21 * cse597 * state.xn[8] - 3.7963678410886333e-28 * cse618 - cse620 * cse622 +
-		    1.8764692737407998e-21 * cse624 * cse628 * state.xn[0] * state.xn[8] + cse658 * cse680 * cse722 * cse726 * cse730 * state.xn[7] -
-		    cse658 * cse729 -
-		    cse738 * (1.5225304382329667e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 1.5225304382329667e-28 * cse612 -
-			      cse620 * cse735 - cse732) -
-		    cse823 -
-		    ((cse740) ? (0)
-			      : (cse764 * (6.9077552789821377 * cse20 * cse752 * cse755 * cse756 + 4.6051701859880918 * cse22 * cse752 * cse753 * cse754 +
-					   9.2103403719761836 * cse634 * cse752 * cse757 * cse758 + cse66 * cse749 * cse752)));
-		jac(14, 1) = -cse35 * cse768 * cse769 -
-			     cse585 * (cse544 * cse554 * cse824 + cse550 * cse824 + cse556 * state.xn[4] + cse561 * state.xn[2] + cse563 + cse565 * cse578 +
-				       cse569 * cse572 + cse571 * state.xn[4] + cse575 * state.xn[4] + 1.0019999999999999e-26 * cse576 * cse825 +
-				       1.82e-26 * cse583 * cse825) -
-			     2.0661446545487749e-31 * cse618 + cse680 * cse689 * cse722 * cse726 * cse730 * cse829 * state.xn[7] - cse689 * cse729 * cse829 -
-			     cse738 * (8.2862574387438134e-32 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 8.2862574387438134e-32 * cse612 -
-				       cse732 - cse827 * cse830) -
-			     cse765 * (-cse143 - cse739) - cse823 - cse826 * state.xn[7] - cse827 * cse828;
-		jac(14, 2) = -cse561 * cse831 - 3.7943016964340845e-28 * cse618 + cse680 * cse722 * cse726 * cse730 * cse833 * state.xn[7] - cse729 * cse833 -
-			     cse738 * (1.5217018124890923e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 1.5217018124890923e-28 * cse612 -
-				       cse732 - cse830 * cse832) -
-			     cse828 * cse832 - cse835 - cse837;
-		jac(14, 3) = -9.3799999999999993e-22 * cse552 * cse567 * cse585 - 1.5075196190800003e-27 * cse618 +
-			     cse680 * cse722 * cse726 * cse730 * cse839 * state.xn[7] - cse729 * cse839 -
-			     cse738 * (6.0458959783636022e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 6.0458959783636022e-28 * cse612 -
-				       cse732 - cse830 * cse838) -
-			     cse823 - cse828 * cse838;
-		jac(14, 4) = -cse585 * (cse547 * cse565 + cse552 * cse574 + cse556 * state.xn[1] + cse571 * state.xn[1] + cse577 * cse840 + cse584 * cse840) -
-			     1.5073130046145454e-27 * cse618 -
-			     cse738 * (6.0450673526197277e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 6.0450673526197277e-28 * cse612 -
-				       cse732 - cse830 * cse841) -
-			     cse828 * cse841 - cse835;
-		jac(14, 5) = -cse562 * cse831 - 1.5071063901490905e-27 * cse618 -
-			     cse738 * (6.0442387268758533e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 6.0442387268758533e-28 * cse612 -
-				       cse732 - cse830 * cse842) -
-			     cse823 - cse828 * cse842 - 8.5199999999999994e-27 * cse834;
-		jac(14, 6) = 7.6351727493269999e-21 * cse205 * cse211 * cse597 * state.xn[0] - 3.7984339857431822e-28 * cse618 -
-			     cse738 * (1.5233590639768411e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 1.5233590639768411e-28 * cse612 -
-				       cse732 - cse830 * cse843) -
-			     cse823 - cse828 * cse843 - cse837;
-		jac(14, 7) = 8.9721891504000001e-13 * cse100 * cse229 * cse597 + 8.9721891504000001e-13 * cse100 * cse229 * cse624 * cse846 * state.xn[7] -
-			     7.1777513203200001e-12 * cse111 + 7.1777513203200001e-12 * cse15 * cse229 * cse624 * cse846 +
-			     7.6351727493269999e-21 * cse205 * cse211 * cse624 * cse846 * state.xn[0] * state.xn[6] - 1.435550264064e-11 * cse322 -
-			     7.1777513203200001e-12 * cse329 - cse331 * cse623 - 7.5927356821772667e-28 * cse618 +
-			     1.8764692737407998e-21 * cse624 * cse846 * state.xn[0] * state.xn[8] +
-			     cse680 * cse689 * cse690 * cse722 * cse726 * cse730 * state.xn[7] - cse692 * cse724 * cse727 -
-			     cse738 * (3.0450608764659334e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 3.0450608764659334e-28 * cse612 -
-				       cse732 - cse830 * cse844) -
-			     cse805 - cse826 * state.xn[1] - cse828 * cse844 - cse847;
-		jac(14, 8) = 8.9721891504000001e-13 * cse100 * cse229 * cse624 * cse849 * state.xn[7] +
-			     7.1777513203200001e-12 * cse15 * cse229 * cse624 * cse849 +
-			     7.6351727493269999e-21 * cse205 * cse211 * cse624 * cse849 * state.xn[0] * state.xn[6] - cse342 * cse623 -
-			     7.1777513203200001e-12 * cse343 + 1.8764692737407998e-21 * cse597 * state.xn[0] - 7.5906695375227178e-28 * cse618 +
-			     1.8764692737407998e-21 * cse624 * cse849 * state.xn[0] * state.xn[8] -
-			     cse738 * (3.044232250722059e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 3.044232250722059e-28 * cse612 -
-				       cse732 - cse830 * cse848) -
-			     cse828 * cse848 - cse847;
-		jac(14, 9) = -7.5816876644427308e-28 * cse618 -
-			     cse738 * (3.0406300773476517e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 3.0406300773476517e-28 * cse612 -
-				       cse732 - cse830 * cse850) -
-			     cse828 * cse850 - cse835;
-		jac(14, 10) = -1.1380121650185914e-27 * cse618 -
-			      cse738 * (4.5639891413244932e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 4.5639891413244932e-28 * cse612 -
-					cse732 - cse830 * cse851) -
-			      cse828 * cse851 - cse852 - ((cse740) ? (0) : (cse763));
-		jac(14, 11) = -7.5837538090972796e-28 * cse618 -
-			      cse738 * (3.0414587030915262e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 3.0414587030915262e-28 * cse612 -
-					cse732 - cse830 * cse853) -
-			      cse823 - cse828 * cse853;
-		jac(14, 12) = -1.1378055505531365e-27 * cse618 -
-			      cse738 * (4.5631605155806188e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 4.5631605155806188e-28 * cse612 -
-					cse732 - cse830 * cse854) -
-			      cse828 * cse854 - cse852;
-		jac(14, 13) = -7.5858199537518286e-28 * cse618 -
-			      cse738 * (3.0422873288354006e-28 * cse35 * cse598 * cse603 * cse604 * cse608 * cse733 * cse734 - 3.0422873288354006e-28 * cse612 -
-					cse732 - cse830 * cse855) -
-			      cse823 - cse828 * cse855;
-		jac(14, 14) = cse820;
+		    7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse615 + 7.6351727493269999e-21 * cse194 * cse200 * cse584 * state.xn[6] +
+		    7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse615 * state.xn[0] * state.xn[6] + 2.1533253960959999e-11 * cse218 * cse584 * cse91 +
+		    1.79443783008e-12 * cse218 * cse584 * state.xn[0] * state.xn[7] + 8.9721891504000001e-13 * cse218 * cse611 * cse615 * cse91 * state.xn[7] -
+		    cse238 * cse610 - 7.1777513203200001e-12 * cse472 - cse572 * (cse538 + cse542) - cse573 + 1.8764692737407998e-21 * cse584 * state.xn[8] -
+		    3.7963678410886333e-28 * cse605 - cse607 * cse609 + 1.8764692737407998e-21 * cse611 * cse615 * state.xn[0] * state.xn[8] +
+		    cse645 * cse667 * cse709 * cse713 * cse717 * state.xn[7] - cse645 * cse716 -
+		    cse725 * (1.5225304382329667e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 1.5225304382329667e-28 * cse599 -
+			      cse607 * cse722 - cse719) -
+		    cse810 -
+		    ((cse727) ? (0)
+			      : (cse751 * (6.9077552789821377 * cse20 * cse739 * cse742 * cse743 + 4.6051701859880918 * cse22 * cse739 * cse740 * cse741 +
+					   2.3025850929940459 * cse3 * cse736 * cse739 + 9.2103403719761836 * cse621 * cse739 * cse744 * cse745)));
+		jac(14, 1) = -cse35 * cse755 * cse756 -
+			     cse572 * (cse531 * cse541 * cse811 + cse537 * cse811 + cse543 * state.xn[4] + cse548 * state.xn[2] + cse550 + cse552 * cse565 +
+				       cse556 * cse559 + cse558 * state.xn[4] + cse562 * state.xn[4] + 1.0019999999999999e-26 * cse563 * cse812 +
+				       1.82e-26 * cse570 * cse812) -
+			     2.0661446545487749e-31 * cse605 + cse667 * cse676 * cse709 * cse713 * cse717 * cse816 * state.xn[7] - cse676 * cse716 * cse816 -
+			     cse725 * (8.2862574387438134e-32 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 8.2862574387438134e-32 * cse599 -
+				       cse719 - cse814 * cse817) -
+			     cse752 * (-cse132 - cse726) - cse810 - cse813 * state.xn[7] - cse814 * cse815;
+		jac(14, 2) = -cse548 * cse818 - 3.7943016964340845e-28 * cse605 + cse667 * cse709 * cse713 * cse717 * cse820 * state.xn[7] - cse716 * cse820 -
+			     cse725 * (1.5217018124890923e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 1.5217018124890923e-28 * cse599 -
+				       cse719 - cse817 * cse819) -
+			     cse815 * cse819 - cse822 - cse824;
+		jac(14, 3) = -9.3799999999999993e-22 * cse539 * cse554 * cse572 - 1.5075196190800003e-27 * cse605 +
+			     cse667 * cse709 * cse713 * cse717 * cse826 * state.xn[7] - cse716 * cse826 -
+			     cse725 * (6.0458959783636022e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 6.0458959783636022e-28 * cse599 -
+				       cse719 - cse817 * cse825) -
+			     cse810 - cse815 * cse825;
+		jac(14, 4) = -cse572 * (cse534 * cse552 + cse539 * cse561 + cse543 * state.xn[1] + cse558 * state.xn[1] + cse564 * cse827 + cse571 * cse827) -
+			     1.5073130046145454e-27 * cse605 -
+			     cse725 * (6.0450673526197277e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 6.0450673526197277e-28 * cse599 -
+				       cse719 - cse817 * cse828) -
+			     cse815 * cse828 - cse822;
+		jac(14, 5) = -cse549 * cse818 - 1.5071063901490905e-27 * cse605 -
+			     cse725 * (6.0442387268758533e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 6.0442387268758533e-28 * cse599 -
+				       cse719 - cse817 * cse829) -
+			     cse810 - cse815 * cse829 - 8.5199999999999994e-27 * cse821;
+		jac(14, 6) = 7.6351727493269999e-21 * cse194 * cse200 * cse584 * state.xn[0] - 3.7984339857431822e-28 * cse605 -
+			     cse725 * (1.5233590639768411e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 1.5233590639768411e-28 * cse599 -
+				       cse719 - cse817 * cse830) -
+			     cse810 - cse815 * cse830 - cse824;
+		jac(14, 7) = -7.1777513203200001e-12 * cse100 + 7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse833 +
+			     7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse833 * state.xn[0] * state.xn[6] +
+			     8.9721891504000001e-13 * cse218 * cse584 * cse91 + 8.9721891504000001e-13 * cse218 * cse611 * cse833 * cse91 * state.xn[7] -
+			     1.435550264064e-11 * cse308 - 7.1777513203200001e-12 * cse316 - cse318 * cse610 - 7.5927356821772667e-28 * cse605 +
+			     1.8764692737407998e-21 * cse611 * cse833 * state.xn[0] * state.xn[8] +
+			     cse667 * cse676 * cse677 * cse709 * cse713 * cse717 * state.xn[7] - cse679 * cse711 * cse714 -
+			     cse725 * (3.0450608764659334e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0450608764659334e-28 * cse599 -
+				       cse719 - cse817 * cse831) -
+			     cse792 - cse813 * state.xn[1] - cse815 * cse831 - cse834;
+		jac(14, 8) = 7.1777513203200001e-12 * cse15 * cse218 * cse611 * cse836 +
+			     7.6351727493269999e-21 * cse194 * cse200 * cse611 * cse836 * state.xn[0] * state.xn[6] +
+			     8.9721891504000001e-13 * cse218 * cse611 * cse836 * cse91 * state.xn[7] - cse329 * cse610 - 7.1777513203200001e-12 * cse330 +
+			     1.8764692737407998e-21 * cse584 * state.xn[0] - 7.5906695375227178e-28 * cse605 +
+			     1.8764692737407998e-21 * cse611 * cse836 * state.xn[0] * state.xn[8] -
+			     cse725 * (3.044232250722059e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.044232250722059e-28 * cse599 -
+				       cse719 - cse817 * cse835) -
+			     cse815 * cse835 - cse834;
+		jac(14, 9) = -7.5816876644427308e-28 * cse605 -
+			     cse725 * (3.0406300773476517e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0406300773476517e-28 * cse599 -
+				       cse719 - cse817 * cse837) -
+			     cse815 * cse837 - cse822;
+		jac(14, 10) = -1.1380121650185914e-27 * cse605 -
+			      cse725 * (4.5639891413244932e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 4.5639891413244932e-28 * cse599 -
+					cse719 - cse817 * cse838) -
+			      cse815 * cse838 - cse839 - ((cse727) ? (0) : (cse750));
+		jac(14, 11) = -7.5837538090972796e-28 * cse605 -
+			      cse725 * (3.0414587030915262e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0414587030915262e-28 * cse599 -
+					cse719 - cse817 * cse840) -
+			      cse810 - cse815 * cse840;
+		jac(14, 12) = -1.1378055505531365e-27 * cse605 -
+			      cse725 * (4.5631605155806188e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 4.5631605155806188e-28 * cse599 -
+					cse719 - cse817 * cse841) -
+			      cse815 * cse841 - cse839;
+		jac(14, 13) = -7.5858199537518286e-28 * cse605 -
+			      cse725 * (3.0422873288354006e-28 * cse35 * cse585 * cse590 * cse591 * cse595 * cse720 * cse721 - 3.0422873288354006e-28 * cse599 -
+					cse719 - cse817 * cse842) -
+			      cse810 - cse815 * cse842;
+		jac(14, 14) = cse807;
 		// $$JAFF END
 		// jaff's energy row and column are those of E = rho e: the row is d(dE/dt) and the column
 		// d/dE. Change them to e, with rho fixed during the burn: the row divides by rho, the column
