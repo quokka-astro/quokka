@@ -5,8 +5,10 @@ label = "ThermophotochemistryISMGenerated"
 # read from the burn state (ISMPhotochemBurnState): the FUV field G0 [Habing units] of the cell, and the gas density
 # rho_gas = state.rho [g cm^-3] for the dust absorption (the .jfunc's rho would be the mass of the network's species only)
 state_variables = { G0 = "G0", rho_gas = "rho" }
-# no analytic Jacobian: the burn uses finite differences (Microphysics_Traits::analytic_jacobian = false)
-analytic_jacobian = false
+# the Jacobian is analytic except for the heatingCoolingRate term (all of the ISM cooling and heating, recombination
+# and free-free cooling), which the generated jac differentiates by forward differences: no derivatives of the table
+# lookup, max() or piecewise fits
+cooling_jacobian = "numerical"
 
 [network.radiation]
 bands = [13.6, 26.0]

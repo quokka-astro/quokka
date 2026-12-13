@@ -13,9 +13,11 @@
 /// \brief A jaff-generated network: its constants, runtime parameters, right-hand side and
 /// Jacobian. A Quokka problem names the network type with Microphysics_Traits::Network.
 
-#include <cmath> // INFINITY, for an open top band edge; NAN and std::isnan, for a parameter without a default
+#include <cmath>  // INFINITY, for an open top band edge; NAN and std::isnan, for a parameter without a default
+#include <limits> // the step of the finite differences of the heating and cooling
 
 #include <AMReX.H>
+#include <AMReX_Algorithm.H>
 #include <AMReX_Array.H>
 #include <AMReX_Extension.H>
 #include <AMReX_GpuQualifiers.H>
@@ -41,7 +43,7 @@ namespace quokka::networks
 // radiation bands ([network.radiation] in jaffgen.toml) gets a density and a flux moment per band,
 // interleaved in state.rn, so it integrates the photon flux (integrate_rad_flux). A network without
 // them is chemistry only: NumChemBands = 0 and no radiation equations.
-// $$JAFF DEFINE quokka {
+// $$JAFF DEFINE quokka_names {
 // REPLACE {
 // "radeden\[\s*(\d+)\s*\]" -> "state.rn[2*\1]"
 // "photden\[\s*(\d+)\s*\]" -> "state.rn[2*\1]"
@@ -50,6 +52,8 @@ namespace quokka::networks
 // "tgas" -> "state.T"
 // "c_hat" -> "state.c_hat"
 // }
+// }
+// $$JAFF DEFINE quokka_equations {
 // THERMAL { MODE -> dedt  ENERGY -> volumetric }
 // RADIATION { ENABLED -> auto }
 // }
@@ -235,7 +239,10 @@ struct ThermophotochemistryISMGenerated {
 		const amrex::Real G0 = state.G0;
 		const amrex::Real rho_gas = state.rho;
 		// $$JAFF END
-		// $$JAFF REPEAT idx, rhs, cse IN rhses { USE quokka }
+		// $$JAFF REPEAT idx, rhs, cse IN rhses {
+		// USE quokka_names
+		// USE quokka_equations
+		// }
 		const amrex::Real cse0 = state.c_hat * state.rn[2 * 0];
 		const amrex::Real cse1 = 3.2385396673401957e-18 * state.xn[0];
 		const amrex::Real cse2 = cse0 * cse1;
@@ -317,11 +324,160 @@ struct ThermophotochemistryISMGenerated {
 		ydot[NumSpec] /= state.rho;
 	}
 
+	// With cooling_jacobian = "numerical" in [network] of jaffgen.toml, the heating and cooling not tied to a reaction
+	// (the .jfunc's heatingCoolingRate) are left out of the analytic Jacobian, and jac adds their derivatives by forward
+	// differences. This keeps table lookups, max() and piecewise fits out of the symbolic derivatives.
+	// $$JAFF SUB numerical_cooling
+#if 1 // NOLINT(readability-avoid-unconditional-preprocessor-if)
+      // $$JAFF END
+      /// The heating minus cooling not tied to a reaction [erg cm^-3 s^-1], at the species and temperature of state.
+	template <typename BurnT>
+	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static auto heating_cooling_rate(const BurnT &state, [[maybe_unused]] const Params &p) -> amrex::Real
+	{
+		// $$JAFF REPEAT idx, parameter IN parameters
+		[[maybe_unused]] const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
+		[[maybe_unused]] const amrex::Real cr_heating_switch = p.cr_heating_switch;
+		[[maybe_unused]] const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
+		[[maybe_unused]] const amrex::Real dust_kappa = p.dust_kappa;
+		[[maybe_unused]] const amrex::Real energy_switch = p.energy_switch;
+		[[maybe_unused]] const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
+		[[maybe_unused]] const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
+		[[maybe_unused]] const amrex::Real ism_metallicity = p.ism_metallicity;
+		[[maybe_unused]] const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
+		[[maybe_unused]] const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
+		[[maybe_unused]] const amrex::Real pe_heating_switch = p.pe_heating_switch;
+		[[maybe_unused]] const amrex::Real photoheating_switch = p.photoheating_switch;
+		[[maybe_unused]] const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real recombination_switch = p.recombination_switch;
+		[[maybe_unused]] const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
+		// $$JAFF END
+		// $$JAFF REPEAT idx, state_variable, state_member IN state_variables
+		[[maybe_unused]] const amrex::Real G0 = state.G0;
+		[[maybe_unused]] const amrex::Real rho_gas = state.rho;
+		// $$JAFF END
+		// $$JAFF REPEAT idx, expr, cse IN cooling { USE quokka_names }
+		const amrex::Real cse0 = std::sqrt(state.T);
+		const amrex::Real cse1 = state.xn[1] * state.xn[2];
+		const amrex::Real cse2 = ((state.xn[0] > 0) ? (state.xn[0]) : (0.0));
+		const amrex::Real cse3 = 1.0 / state.T;
+		const amrex::Real cse4 = ((state.xn[1] > 0) ? (state.xn[1]) : (0.0));
+		const amrex::Real cse5 = cse2 + cse4;
+		const amrex::Real cse6 = cse5 * ism_metallicity;
+		const amrex::Real cse7 = 0.0001 * state.T;
+		const amrex::Real cse8 = std::max(
+		    1.0000000000000001e-30,
+		    std::max(cse4,
+			     std::max(0.00016000000000000001 * cse6,
+				      std::max(cse5 * xe_cie_interp2d(cse5, state.T),
+					       1949943.9399175795 * std::sqrt(cr_ionization_rate_HI * cse5 *
+									      std::pow(cse7, 0.69999999999999996 * recombination_temperature_dependent))))));
+		const amrex::Real cse9 = std::log(cse7);
+		const amrex::Real cse10 = state.T < 10000.0;
+		const amrex::Real cse11 = G0 * ((cse10) ? (cse0) : (100.0));
+		const amrex::Real cse12 = 1.0 / cse8;
+		const amrex::Real cse13 = std::log(G0 * cse0 * cse12 + 50);
+		const amrex::Real cse14 = (1.0 / 100.0) * state.T;
+		const amrex::Real cse15 = std::log(cse14);
+		const amrex::Real cse16 = 7.5799999999999997e-10 * std::pow(cse14, 0.0086999999999999994 * cse15 + 0.12809999999999999) * cse2 +
+					  4.5299999999999998e-6 * std::sqrt(cse3) * cse8;
+		const amrex::Real cse17 = cse16 * std::exp(-91.261428502102987 * cse3);
+		const amrex::Real cse18 = 3.5700000000000001e-10 * std::pow(cse14, 0.41899999999999998 - 0.0030000000000000001 * cse15) * cse2 +
+					  5.1199999999999999e-10 * cse8 * std::pow(state.T, -0.074999999999999997);
+		const amrex::Real cse19 = 4.34e-10 * std::pow(cse14, 0.755 - 0.16 * cse15) * cse2 + 1.08e-14 * cse8 * std::pow(state.T, 0.92600000000000005);
+		const amrex::Real cse20 = 3.1899999999999998e-10 * std::pow(cse14, 0.36899999999999999 - 0.0060000000000000001 * cse15) * cse2 +
+					  4.8599999999999998e-10 * cse8 * std::pow(state.T, -0.025999999999999999);
+		const amrex::Real cse21 = cse18 + 8.9099999999999997e-5;
+		const amrex::Real cse22 = 0.20000000000000001 * cse20 * std::exp(-326.58554056823999 * cse3);
+		const amrex::Real cse23 = 0.19999999999999998 * cse18 * cse19 * std::exp(-326.58554056824005 * cse3) +
+					  0.066666666666666666 * cse19 * cse20 * std::exp(-425.45208811218492 * cse3) + cse21 * cse22;
+		const amrex::Real cse24 = cse19 + 1.7499999999999998e-5;
+		const amrex::Real cse25 = cse20 + 1.34e-10;
+		const amrex::Real cse26 = 0.59999999999999998 * cse18 * std::exp(-227.71899302429512 * cse3);
+		const amrex::Real cse27 = cse22 * cse24 + cse24 * cse26 + cse25 * cse26;
+		const amrex::Real cse28 =
+		    1.0 / ((1.0 / 3.0) * cse19 * cse25 * std::exp(-98.866547543944918 * cse3) + cse21 * cse24 + cse21 * cse25 + cse23 + cse27);
+		return energy_switch *
+		       (-3.6800000000000004e-21 *
+			    std::pow(10, cse9 * (cse9 * (cse9 * (cse9 * (cse9 * (0.0076600000000000001 - 0.0050800000000000003 * cse9) + 0.11799999999999999) -
+								 0.505) +
+							 0.81599999999999995) -
+						 0.58599999999999997) +
+					     0.69199999999999995) *
+			    cse4 * cse8 * ism_metallicity * nebular_cooling_switch * std::exp(-38600.0 * cse3) /
+			    (cse0 * (0.12 * std::pow((1.0 / 100.0) * cse8, 0.38 - 0.12 * cse9) + 1)) +
+			8.8400000000000007e-25 * G0 * cse5 * ism_metallicity * pe_heating_switch *
+			    (5.7848601524830664e-5 * ((cse10) ? (std::pow(state.T, 0.69999999999999996)) : (630.957344480193)) /
+				 (0.00040000000000000002 * cse11 * cse12 + 1) +
+			     0.0487 / (0.0066345563665155339 * std::pow(cse11, 0.72999999999999998) * std::pow(cse8, -0.72999999999999998) + 1)) +
+			1.6022000000000001e-11 * cr_heating_switch * cr_ionization_rate_HI * cse2 - 1.8551e-27 * cse0 * cse1 * ion_ff_cooling_switch -
+			cse1 * recombination_cooling_switch * ((state.T < 100) ? (0.0) : (8.4219589e-26 * std::pow(state.T, 0.10999999999999999))) -
+			2.1797419707376752e-19 * cse2 * cse8 * lya_cooling_switch * std::pow(state.T, 0.14999999999999999) * std::exp(-118400.0 * cse3) /
+			    (0.00088240812266906664 * std::pow(state.T, 0.65000000000000002) + 1) -
+			1.8998126555754158e-31 * cse6 * cse8 * grain_recombination_cooling_switch * std::pow(state.T, 0.45350000000000001 + 2.234 / cse13) *
+			    std::exp(cse13 * (1.4419999999999999 - 0.050889999999999998 * cse13)) -
+			fine_structure_cooling_switch *
+			    (9.2736000000000017e-24 * cse17 * cse6 / (cse16 + 2 * cse17 + 2.3e-6) +
+			     cse2 * ism_metallicity * (7.6441933459200008e-23 * cse23 * cse28 + 8.9641728000000019e-22 * cse27 * cse28)));
+		// $$JAFF END
+	}
+
+	/// The forward difference of heating_cooling_rate in species j, with step h; s is a copy of state, restored on return.
+	template <typename BurnT>
+	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static auto CoolingSpeciesDerivative(const BurnT &state, const Params &p, BurnT &s, const amrex::Real x0,
+										      const int j, const amrex::Real h) -> amrex::Real
+	{
+		s.xn[j] = state.xn[j] + h;
+		const amrex::Real d = (heating_cooling_rate(s, p) - x0) / (s.xn[j] - state.xn[j]);
+		s.xn[j] = state.xn[j];
+		return d;
+	}
+
+	/// Add to jac (in jaff's variables: the species and the volumetric energy E) the derivatives of heating_cooling_rate,
+	/// by forward differences in T and in each species it depends on. At fixed E the temperature changes with the
+	/// species, through the EOS: dX/dn_j|_E = dX/dn_j|_T - (dX/dT) (dE/dn_j) / (dE/dT), and dX/dE = (dX/dT) / (dE/dT).
+	template <typename BurnT, typename MatrixType>
+	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void add_cooling_jacobian(const BurnT &state, const Params &p, MatrixType &jac)
+	{
+		// the derivatives of E(n, T) of the EOS: dE/dn_j for each species, then dE/dT
+		amrex::GpuArray<amrex::Real, NumSpec + 1> deos{};
+		// $$JAFF REPEAT idx, expr, cse IN cooling_eos { USE quokka_names }
+		const amrex::Real cse0 = 2.0709734999999996e-16 * state.T;
+		deos[0] = cse0;
+		deos[1] = cse0;
+		deos[2] = cse0;
+		deos[3] = 2.0709734999999996e-16 * state.xn[0] + 2.0709734999999996e-16 * state.xn[1] + 2.0709734999999996e-16 * state.xn[2];
+		// $$JAFF END
+		// the relative step of a forward difference, sqrt of the machine epsilon; the species steps are relative to the
+		// total density, so that a trace species gets a step that registers
+		const amrex::Real rel_step = std::sqrt(std::numeric_limits<amrex::Real>::epsilon());
+		amrex::Real ntot = 0.0;
+		for (int j = 0; j < NumSpec; ++j) {
+			ntot += std::abs(state.xn[j]);
+		}
+		const amrex::Real x0 = heating_cooling_rate(state, p);
+		BurnT s = state;
+		s.T = state.T * (1.0 + rel_step);
+		const amrex::Real dx_dT = (heating_cooling_rate(s, p) - x0) / (s.T - state.T);
+		s.T = state.T;
+		// one line per species: REPEAT emits each line of its body for all the items before the next line
+		// $$JAFF REPEAT idx, species_index IN cooling_species
+		jac(NumSpec, 0) += CoolingSpeciesDerivative(state, p, s, x0, 0, rel_step * amrex::max(std::abs(state.xn[0]), ntot));
+		jac(NumSpec, 1) += CoolingSpeciesDerivative(state, p, s, x0, 1, rel_step * amrex::max(std::abs(state.xn[1]), ntot));
+		jac(NumSpec, 2) += CoolingSpeciesDerivative(state, p, s, x0, 2, rel_step * amrex::max(std::abs(state.xn[2]), ntot));
+		// $$JAFF END
+		for (int j = 0; j < NumSpec; ++j) {
+			jac(NumSpec, j) -= dx_dT * deos[j] / deos[NumSpec];
+		}
+		jac(NumSpec, NumSpec) += dx_dT / deos[NumSpec];
+	}
+#endif
+
 	// Without an analytic Jacobian ([network] analytic_jacobian = false in jaffgen.toml) the network has no jac, and
 	// the problem must set Microphysics_Traits::analytic_jacobian = false, so that the burn uses finite differences.
 	// The condition is a constant once generated, so clang-tidy's check for constant conditions is off on it.
 	// $$JAFF SUB analytic_jacobian
-#if 0 // NOLINT(readability-avoid-unconditional-preprocessor-if)
+#if 1 // NOLINT(readability-avoid-unconditional-preprocessor-if)
       // $$JAFF END
       /// The Jacobian of rhs. The caller zeroes jac first, so only the nonzero entries are written.
 	template <typename BurnT, typename MatrixType>
@@ -351,8 +507,76 @@ struct ThermophotochemistryISMGenerated {
 		const amrex::Real G0 = state.G0;
 		const amrex::Real rho_gas = state.rho;
 		// $$JAFF END
-		// $$JAFF REPEAT idx, expr, cse IN jacobian { USE quokka }
+		// $$JAFF REPEAT idx, expr, cse IN jacobian {
+		// USE quokka_names
+		// USE quokka_equations
+		// }
+		const amrex::Real cse0 =
+		    1.0 / (2.0709734999999996e-16 * state.xn[0] + 2.0709734999999996e-16 * state.xn[1] + 2.0709734999999996e-16 * state.xn[2]);
+		const amrex::Real cse1 = 1.0 / state.T;
+		const amrex::Real cse2 = std::exp(-157896.75724967025 * cse1);
+		const amrex::Real cse3 = collisional_ionization_switch * cse2 * state.xn[2];
+		const amrex::Real cse4 = cse3 * state.xn[0];
+		const amrex::Real cse5 = cse4 / std::pow(state.T, 3.0 / 2.0);
+		const amrex::Real cse6 = std::sqrt(state.T);
+		const amrex::Real cse7 = cse4 / cse6;
+		const amrex::Real cse8 = std::pow(0.0001 * state.T, -0.69999999999999996 * recombination_temperature_dependent);
+		const amrex::Real cse9 =
+		    1.8409999999999999e-13 * cse1 * cse8 * recombination_switch * recombination_temperature_dependent * state.xn[1] * state.xn[2] +
+		    9.2211706233807419e-6 * cse5 + 2.92e-11 * cse7;
+		const amrex::Real cse10 = -cse0 * cse9;
+		const amrex::Real cse11 = 2.0709734999999996e-16 * state.T;
+		const amrex::Real cse12 = cse10 * cse11;
+		const amrex::Real cse13 = 3.2385396673401957e-18 * state.c_hat;
+		const amrex::Real cse14 = cse13 * state.rn[2 * 0];
+		const amrex::Real cse15 = 5.84e-11 * cse6;
+		const amrex::Real cse16 = cse14 + cse15 * cse3;
+		const amrex::Real cse17 = 2.6299999999999999e-13 * cse8 * recombination_switch;
+		const amrex::Real cse18 = cse17 * state.xn[2];
+		const amrex::Real cse19 = cse17 * state.xn[1];
+		const amrex::Real cse20 = collisional_ionization_switch * cse2 * state.xn[0];
+		const amrex::Real cse21 = cse15 * cse20;
+		const amrex::Real cse22 = cse13 * state.xn[0];
+		const amrex::Real cse23 = cse0 * cse9;
+		const amrex::Real cse24 = cse11 * cse23;
+		const amrex::Real cse25 = cse16 - cse24;
+		const amrex::Real cse26 = -cse18 - cse24;
+		const amrex::Real cse27 = -cse19 + cse21 - cse24;
+		const amrex::Real cse28 = 1.27251276978816e-21 * cse6 * energy_switch;
+		const amrex::Real cse29 = cse0 * (-2.0092563990834663e-16 * cse5 * energy_switch - 6.3625638489408001e-22 * cse7 * energy_switch);
+		const amrex::Real cse30 = cse11 * cse29;
+		const amrex::Real cse31 = -1.0 * state.c_hat * dust_kappa * rho_gas - cse22;
+		jac(0, 0) = -cse12 - cse16;
+		jac(0, 1) = -cse12 + cse18;
+		jac(0, 2) = -cse12 + cse19 - cse21;
+		jac(0, 3) = cse10;
+		jac(0, 4) = -cse22;
+		jac(1, 0) = cse25;
+		jac(1, 1) = cse26;
+		jac(1, 2) = cse27;
+		jac(1, 3) = cse23;
+		jac(1, 4) = cse22;
+		jac(2, 0) = cse25;
+		jac(2, 1) = cse26;
+		jac(2, 2) = cse27;
+		jac(2, 3) = cse23;
+		jac(2, 4) = cse22;
+		jac(3, 0) = 2.5316840555840673e-29 * state.c_hat * energy_switch * photoheating_switch * state.rn[2 * 0] - cse28 * cse3 - cse30;
+		jac(3, 1) = -cse30;
+		jac(3, 2) = -cse20 * cse28 - cse30;
+		jac(3, 3) = cse29;
+		jac(3, 4) = 2.5316840555840673e-29 * state.c_hat * energy_switch * photoheating_switch * state.xn[0];
+		jac(4, 0) = -cse14;
+		jac(4, 4) = cse31;
+		jac(5, 0) = -cse13 * state.rn[2 * 0 + 1];
+		jac(5, 5) = cse31;
 		// $$JAFF END
+		// $$JAFF SUB numerical_cooling
+#if 1 // NOLINT(readability-avoid-unconditional-preprocessor-if)
+      // $$JAFF END
+      // the heating and cooling not tied to a reaction, which the analytic entries above leave out
+		add_cooling_jacobian(state, p, jac);
+#endif
 		// jaff's energy row and column are those of E = rho e: the row is d(dE/dt) and the column
 		// d/dE. Change them to e, with rho fixed during the burn: the row divides by rho, the column
 		// multiplies by rho, and d(de/dt)/de = d(dE/dt)/dE is unchanged. The equations are the

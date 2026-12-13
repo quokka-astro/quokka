@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// \file testISMCoolingOneZone.cpp
-/// \brief Tests of the jaff-generated network thermophotochemistry_ism (ThermophotochemistryISM), selected by ism_test.mode. The network has no
-/// analytic Jacobian, so the burns use finite differences (Microphysics_Traits::analytic_jacobian = false).
+/// \brief Tests of the jaff-generated network thermophotochemistry_ism (ThermophotochemistryISM), selected by ism_test.mode. Its Jacobian is
+/// analytic except for the heating and cooling not tied to a reaction, which it differentiates by forward differences.
 ///
 /// Mode "startup" constructs a QuokkaSimulation with a uniform gas cell and runs one step. It exercises the startup checks of the photochemistry
 /// cooling path (G0_external, ism_cooling.grackle_nT_table and the metallicity of the table), which abort with a message naming the parameter.
@@ -24,12 +24,14 @@
 /// heating, Lambda_net > 0 at every T of the table, so the hot-cell step must stop cooling at max(temperature_floor, table T_min): the step must finish
 /// with a finite T >= temperature_floor. It is 1D only.
 ///
-/// Mode "rhs" is a host-only unit test:
+/// Mode "jacobian" is a host-only unit test:
 ///
-/// For six gas states, chosen so that every branch of n_e^max is active in at least one (asserted), with G0 = 1, it checks that the specific
-/// energy rate of Network::rhs equals the sum of the rate functions of cooling/ISMCooling.hpp called directly, with n_gamma = 1e-3 and again with
-/// no photons (so that photoheating does not set the scale of the energy row). This ties the generated network to the rate functions, which
-/// ISMCoolingRates checks against the Python reference.
+/// For six gas states, chosen so that every branch of n_e^max is active in at least one (asserted), with G0 = 1, it checks, with n_gamma = 1e-3
+/// and again with no photons (so that photoheating does not set the scale of the energy row), that
+///  - every entry of Network::jac matches a centred finite difference of Network::rhs in the variables of the generated Jacobian (the
+///    species at fixed E = rho e, then e and the radiation), and
+///  - the specific energy rate of Network::rhs equals the sum of the rate functions of cooling/ISMCooling.hpp called directly. This ties the
+///    generated network to the rate functions, which ISMCoolingRates checks against the Python reference.
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
@@ -67,8 +69,6 @@ struct ISMCoolingOneZone {};
 template <> struct Microphysics_Traits<ISMCoolingOneZone> : DefaultMicrophysicsTraits {
 	using Network = quokka::networks::ThermophotochemistryISM;
 	static constexpr bool photochemistry = true;
-	/// the network has no analytic Jacobian
-	static constexpr bool analytic_jacobian = false;
 };
 
 using Network = Microphysics_Traits<ISMCoolingOneZone>::Network;
@@ -105,6 +105,12 @@ template <> struct ISM_Traits<ISMCoolingOneZone> {
 	static constexpr bool enable_photoelectric_heating = false;
 };
 
+constexpr Real fd_step = 1.0e-6;
+constexpr Real jac_rtol = 1.0e-4;
+// Roundoff floor of the finite difference, relative to the size of the terms in the row: a difference of two values of size f taken over a
+// step h = 1e-6 x has an error of about 1e-10 f / x, and the floor leaves a margin of ten.
+constexpr Real fd_noise_floor = 1.0e-9;
+constexpr int max_reports = 10;
 constexpr Real sum_rtol = 1.0e-12;
 constexpr Real G0_test = 1.0;
 constexpr Real n_gamma_test = 1.0e-3;
@@ -121,6 +127,7 @@ using IsmBurnState = quokka::microphysics::ISMPhotochemBurnState<Network::NumSpe
 /// the number of integrated variables: species, energy, photon number, flux attenuation factor
 constexpr int neqs = quokka::microphysics::BurnIndexMap<IsmBurnState>::neqs;
 using RhsVector = amrex::GpuArray<Real, neqs>;
+using JacMatrix = amrex::Array2D<Real, 0, neqs - 1, 0, neqs - 1>;
 
 struct GasState {
 	const char *name;
@@ -163,6 +170,88 @@ auto MakeState(const GasState &g, bool photons = true) -> IsmBurnState
 	state.e = quokka::EOS<ISMCoolingOneZone>::EnergyFromTemperature(state.T, state.xn);
 	state.dedT = quokka::EOS<ISMCoolingOneZone>::dEnergy_dT(state.xn);
 	return state;
+}
+
+/// k_B sum_i n_i / (gamma_i - 1) = dE/dT of the volumetric internal energy E, the heat capacity of jaff's EOS.
+auto HeatCapacity(const IsmBurnState &state) -> Real
+{
+	constexpr auto gamma = Network::SpeciesGamma();
+	Real c = 0.0;
+	for (int i = 0; i < Network::NumSpec; ++i) {
+		c += state.xn[i] / (gamma[i] - 1.0);
+	}
+	return c * C::k_B;
+}
+
+/// Variable `col` of the generated Jacobian: a species, the specific energy e = E / rho with rho = state.rho, the photon number or the
+/// flux attenuation factor.
+auto Variable(const IsmBurnState &state, int col) -> Real
+{
+	if (col < Network::NumSpec) {
+		return state.xn[col];
+	}
+	if (col == Network::NumSpec) {
+		return HeatCapacity(state) * state.T / state.rho;
+	}
+	return state.rn[col - Network::NumSpec - 1];
+}
+
+/// Perturb variable `col` by `delta`, keeping the others. The generated Jacobian takes the species columns at fixed E = rho e (jaff's
+/// chain rule through its EOS E = k_B T sum_i n_i / (gamma_i - 1)), so a species step moves T to keep E.
+void Perturb(IsmBurnState &state, int col, Real delta)
+{
+	if (col < Network::NumSpec) {
+		const Real E = HeatCapacity(state) * state.T;
+		state.xn[col] += delta;
+		state.T = E / HeatCapacity(state);
+	} else if (col == Network::NumSpec) {
+		state.T += delta * state.rho / HeatCapacity(state);
+	} else {
+		state.rn[col - Network::NumSpec - 1] += delta;
+	}
+}
+
+/// Every entry of Network::jac against a centred finite difference of Network::rhs.
+auto CheckJacobian(const GasState &g, bool photons) -> int
+{
+	const IsmBurnState state = MakeState(g, photons);
+	const Network::Params p = TestParams();
+	JacMatrix jac{}; // the network writes only the nonzero entries
+	Network::jac(state, p, jac);
+
+	int failures = 0;
+	for (int col = 0; col < neqs; ++col) {
+		const Real h = fd_step * std::abs(Variable(state, col));
+		if (h == 0.0) {
+			continue; // the photon variables of the pass without photons: no relative step is defined
+		}
+		IsmBurnState sp = state;
+		IsmBurnState sm = state;
+		Perturb(sp, col, h);
+		Perturb(sm, col, -h);
+		RhsVector yp{};
+		RhsVector ym{};
+		Network::rhs(sp, p, yp);
+		Network::rhs(sm, p, ym);
+		const Real dvar = Variable(sp, col) - Variable(sm, col);
+		for (int row = 0; row < neqs; ++row) {
+			const Real fd = (yp[row] - ym[row]) / dvar;
+			// the size of the terms in this row: sum over the variables of |d ydot / d x| x
+			Real row_scale = 0.0;
+			for (int c = 0; c < neqs; ++c) {
+				row_scale += std::abs(jac(row, c) * Variable(state, c));
+			}
+			const Real err = std::abs(fd - jac(row, col));
+			if (!(err <= jac_rtol * std::abs(jac(row, col)) + fd_noise_floor * row_scale / std::abs(Variable(state, col)))) {
+				if (failures < max_reports) {
+					std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": jac(" << row << ", " << col << ") = " << jac(row, col)
+						  << ", finite difference " << fd << '\n';
+				}
+				++failures;
+			}
+		}
+	}
+	return failures;
 }
 
 auto ElectronDensityOf(const IsmBurnState &state) -> ISM::ElectronDensity
@@ -413,8 +502,8 @@ auto RunStartupMode() -> int
 	return 0;
 }
 
-/// Mode "rhs": builds burn states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
-auto RunRhsMode() -> int
+/// Mode "jacobian": builds burn states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
+auto RunJacobianMode() -> int
 {
 	amrex::ParmParse const pp_cooling("ism_cooling");
 	std::string table_path;
@@ -437,9 +526,11 @@ auto RunRhsMode() -> int
 	int failures = 0;
 	for (const GasState &g : gas_states) {
 		const int branch_failures = CheckBranch(g);
+		const int jac_failures = CheckJacobian(g, true) + CheckJacobian(g, false);
 		const int sum_failures = CheckEnergySum(g, true) + CheckEnergySum(g, false);
-		std::cout << "ISMCoolingOneZone " << g.name << ": " << branch_failures << " branch and " << sum_failures << " energy sums failed\n";
-		failures += branch_failures + sum_failures;
+		std::cout << "ISMCoolingOneZone " << g.name << ": " << branch_failures << " branch, " << jac_failures << " Jacobian entries and "
+			  << sum_failures << " energy sums failed\n";
+		failures += branch_failures + jac_failures + sum_failures;
 	}
 	std::cout << (failures == 0 ? "ISMCoolingOneZone: PASSED\n" : "ISMCoolingOneZone: FAILED\n");
 	return (failures == 0) ? 0 : 1;
@@ -730,8 +821,8 @@ auto problem_main() -> int
 	amrex::ParmParse const pp("ism_test");
 	std::string mode;
 	pp.get("mode", mode);
-	if (mode == "rhs") {
-		return RunRhsMode();
+	if (mode == "jacobian") {
+		return RunJacobianMode();
 	}
 	if (mode == "startup") {
 		return RunStartupMode();

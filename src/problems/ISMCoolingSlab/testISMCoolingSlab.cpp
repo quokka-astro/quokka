@@ -45,8 +45,6 @@ struct ISMCoolingSlab {};
 template <> struct Microphysics_Traits<ISMCoolingSlab> : DefaultMicrophysicsTraits {
 	using Network = quokka::networks::ThermophotochemistryISM;
 	static constexpr bool photochemistry = true;
-	/// the network has no analytic Jacobian
-	static constexpr bool analytic_jacobian = false;
 };
 
 using Network = Microphysics_Traits<ISMCoolingSlab>::Network;
