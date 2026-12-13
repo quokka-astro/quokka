@@ -120,11 +120,11 @@ template <typename problem_t> auto HeatingOnlyParams() -> typename ISMNetwork<pr
 /// as in cold cells. At or below T_cool_min the table term can only heat (net cooling is set to zero), so that cooling cannot drive T below
 /// T_cool_min: without a heating source a cell with t_cool << dt would otherwise reach E_int = 0.
 template <typename problem_t> struct HotGasCoolingRHS {
-	amrex::Real rho;	       ///< gas density [g cm^-3]
-	amrex::Real nH;		       ///< hydrogen number density [cm^-3]
-	NumberDensities<problem_t> xn; ///< species number densities, fully ionized [cm^-3]
-	amrex::Real G0;		       ///< FUV field [Habing units]
-	amrex::Real T_cool_min;	       ///< no net cooling at or below this temperature [K]: max(temperature_floor, table T_min, T_CMB)
+	amrex::Real rho;				       ///< gas density [g cm^-3]
+	amrex::Real nH;					       ///< hydrogen number density [cm^-3]
+	NumberDensities<problem_t> xn;			       ///< species number densities, fully ionized [cm^-3]
+	amrex::Real G0;					       ///< FUV field [Habing units]
+	amrex::Real T_cool_min;				       ///< no net cooling at or below this temperature [K]: max(temperature_floor, table T_min, T_CMB)
 	typename ISMNetwork<problem_t>::Params heating_params; ///< the network's parameters, with its cooling off (HeatingOnlyParams)
 
 	/// The internal energy density [erg cm^-3] at temperature T.
@@ -255,12 +255,8 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 			}
 			const amrex::Real Eint = detail::CellInternalEnergy<problem_t>(s, i, j, k, cons_fc);
 			const amrex::Real G0 = amrex::max(G0Rate(i, j, k), 0.0);
-			const detail::HotGasCoolingRHS<problem_t> rhs{.rho = rho,
-								      .nH = nH,
-								      .xn = xn,
-								      .G0 = G0,
-								      .T_cool_min = T_cool_min,
-								      .heating_params = heating_params};
+			const detail::HotGasCoolingRHS<problem_t> rhs{
+			    .rho = rho, .nH = nH, .xn = xn, .G0 = G0, .T_cool_min = T_cool_min, .heating_params = heating_params};
 			const amrex::Real Eint_floor = (tempFloor > 0.0) ? rhs.InternalEnergy(tempFloor) : 0.0;
 			quokka::valarray<amrex::Real, 1> y = {Eint};
 			quokka::valarray<amrex::Real, 1> const abstol = {reltol_floor * amrex::max(Eint_floor, std::numeric_limits<amrex::Real>::min())};

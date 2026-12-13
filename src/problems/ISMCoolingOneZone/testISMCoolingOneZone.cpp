@@ -289,7 +289,6 @@ auto CheckJacobian(const GasState &g, bool photons) -> int
 	return failures;
 }
 
-
 } // namespace
 
 /// The gas of every cell along x, in cell order: number densities and temperature from the pure-H photochemistry EOS, as the burn sees them.

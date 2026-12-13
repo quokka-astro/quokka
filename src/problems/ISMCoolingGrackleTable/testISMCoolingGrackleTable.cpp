@@ -53,8 +53,8 @@ auto ReadGrackleCSV(const std::string &path) -> std::vector<GrackleRow>
 	std::string line;
 	std::getline(file, line);
 	if (line != expected_grackle_header) {
-		std::cout << "ISMCoolingGrackleTable: unexpected header in '" << path << "'\n  got:      " << line << "\n  expected: " << expected_grackle_header
-			  << '\n';
+		std::cout << "ISMCoolingGrackleTable: unexpected header in '" << path << "'\n  got:      " << line
+			  << "\n  expected: " << expected_grackle_header << '\n';
 		return rows;
 	}
 	while (std::getline(file, line)) {
