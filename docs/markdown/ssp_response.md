@@ -59,3 +59,30 @@ A rejection test passes only if the run ends through the intended `amrex::Abort`
 ./scripts/bash/quokka build -d 1d SSPResponse
 ./scripts/bash/quokka run -d 1d --filter '^SSPResponse' -j 4
 ```
+
+## Fixed stellar disk and AGB return (beta)
+
+The 3D test problems use a separate, non-gravitating catalogue. Sources stay at their initial
+positions. Existing simulation drivers do not read these settings.
+
+- Set `old_stars.enabled = 1` and provide a nonnegative `seed`, `surface_density_Msun_pc2`
+  (present-day mass of the full vertical column per unit area) and `particle_mass_Msun`
+  (target present-day source mass) under `old_stars`. The optional `midplane_z` is in cm and defaults to zero.
+- For a single population, specify `age` in seconds or as a time expression, `metallicity` as a mass
+  fraction, `scale_height_pc` and `surviving_fraction` (current mass divided by birth mass).
+  See `inputs/FixedAGBReturn.toml`.
+- For multiple populations, replace those four fields with the arrays in `inputs/FixedAGBGroups.toml`.
+  Set `old_stars.cohorts.n` to 1 through 64 and supply strictly increasing, nonnegative IDs.
+  The positive `current_mass_weight` values sum to one. Given formed masses and survival fractions,
+  multiply each formed mass by its surviving fraction before normalizing the weights.
+
+Each group samples the part of its vertical profile inside the box. Apply the spatial cut only once.
+A small remainder gets its own source. The replicated checkpoint catalogue holds up to 100,000 sources.
+The AGB ledger uses the birth mass and initial age of each group to compute interval returns.
+The tests specify the tracked isotope order in `old_agb.isotopes` and use synthetic inventories.
+On restart the catalogue, response, isotope order, prior losses and elapsed time must agree.
+
+```bash
+./scripts/bash/quokka build -d 3d FixedStellarDisk FixedAGBReturn
+./scripts/bash/quokka run -d 3d --filter '^Fixed(StellarDisk|AGBReturn)' -j 2
+```

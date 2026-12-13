@@ -1,0 +1,11 @@
+# Synthetic coeval population. The trial response starts at 5 Gyr, with a nonzero
+# cumulative yield there. Only later material may enter the source ledger.
+old_stars.enabled = 1
+old_stars.age = "5*Gyr"
+old_stars.metallicity = 0.014
+old_stars.seed = 20261011
+old_stars.surface_density_Msun_pc2 = 42.0
+old_stars.scale_height_pc = 245.0
+old_stars.particle_mass_Msun = 2000.0
+old_stars.surviving_fraction = 0.6
+old_agb.isotopes = ["C12", "N14"]

@@ -1,0 +1,14 @@
+# Synthetic test. Weights are fractions of the current mass in the full column.
+test.groups = 1
+old_stars.enabled = 1
+old_stars.seed = 42
+old_stars.surface_density_Msun_pc2 = 1.0
+old_stars.particle_mass_Msun = 40000.0
+old_stars.cohorts.n = 2
+old_stars.cohorts.id = [3, 7]
+old_stars.cohorts.age = ["5*Gyr", "5*Gyr+Myr"]
+old_stars.cohorts.metallicity = [0.014, 0.014]
+old_stars.cohorts.current_mass_weight = [0.25, 0.75]
+old_stars.cohorts.surviving_fraction = [0.8, 0.6]
+old_stars.cohorts.scale_height_pc = [400.0, 225.0]
+old_agb.isotopes = ["C12", "N14"]
