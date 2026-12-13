@@ -29,7 +29,7 @@
 #include "hydro/EOS.hpp"
 #include "microphysics/burn_state.hpp"
 #include "microphysics/microphysics_traits.hpp"
-#include "networks/thermophotochemistry_ism_handwritten/network.hpp"
+#include "networks/thermophotochemistry_ism/ism_network.hpp"
 #include "physics_info.hpp"
 #include "radiation/photochemistry.hpp"
 #include "radiation/radiation_system.hpp"
@@ -43,8 +43,10 @@
 struct ISMCoolingSlab {};
 
 template <> struct Microphysics_Traits<ISMCoolingSlab> : DefaultMicrophysicsTraits {
-	using Network = quokka::networks::ThermophotochemistryISMHandwrittenNoFlux;
+	using Network = quokka::networks::ThermophotochemistryISM;
 	static constexpr bool photochemistry = true;
+	/// the network has no analytic Jacobian
+	static constexpr bool analytic_jacobian = false;
 };
 
 using Network = Microphysics_Traits<ISMCoolingSlab>::Network;

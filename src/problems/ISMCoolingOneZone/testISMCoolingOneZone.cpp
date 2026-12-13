@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /// \file testISMCoolingOneZone.cpp
-/// \brief Tests of the network thermophotochemistry_ism_handwritten, selected by ism_test.mode.
+/// \brief Tests of the jaff-generated network thermophotochemistry_ism (ThermophotochemistryISM), selected by ism_test.mode. The network has no
+/// analytic Jacobian, so the burns use finite differences (Microphysics_Traits::analytic_jacobian = false).
 ///
 /// Mode "startup" constructs a QuokkaSimulation with a uniform gas cell and runs one step. It exercises the startup checks of the photochemistry
 /// cooling path (G0_external, ism_cooling.grackle_nT_table and the metallicity of the table), which abort with a message naming the parameter.
@@ -23,13 +24,12 @@
 /// heating, Lambda_net > 0 at every T of the table, so the hot-cell step must stop cooling at max(temperature_floor, table T_min): the step must finish
 /// with a finite T >= temperature_floor. It is 1D only.
 ///
-/// Mode "jacobian" is a host-only unit test:
+/// Mode "rhs" is a host-only unit test:
 ///
-/// For six gas states, chosen so that every branch of n_e^max is active in at least one (asserted), with G0 = 1, it checks that
-///  - every entry of Network::jac matches a centred finite difference of Network::rhs, with n_gamma = 1e-3 and again with no photons (so that
-///    photoheating does not set the scale of the energy row and the entries of the ISM terms are resolved),
-///  - get_ism_energy_terms matches a centred finite difference of its own value in T, n_HI and n_H+, and
-///  - the specific energy rate of Network::rhs equals the sum of the rate functions of cooling/ISMCooling.hpp called directly.
+/// For six gas states, chosen so that every branch of n_e^max is active in at least one (asserted), with G0 = 1, it checks that the specific
+/// energy rate of Network::rhs equals the sum of the rate functions of cooling/ISMCooling.hpp called directly, with n_gamma = 1e-3 and again with
+/// no photons (so that photoheating does not set the scale of the energy row). This ties the generated network to the rate functions, which
+/// ISMCoolingRates checks against the Python reference.
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
@@ -44,7 +44,6 @@
 #include "microphysics/burn_state.hpp"
 #include "microphysics/burner.hpp"
 #include "microphysics/microphysics_traits.hpp"
-#include "networks/thermophotochemistry_ism_handwritten/network.hpp"
 #include "networks/thermophotochemistry_ism/ism_network.hpp"
 #include "radiation/photochemistry.hpp"
 #include "util/fextract.hpp"
@@ -66,8 +65,10 @@ namespace ISM = quokka::ISMCooling;
 struct ISMCoolingOneZone {};
 
 template <> struct Microphysics_Traits<ISMCoolingOneZone> : DefaultMicrophysicsTraits {
-	using Network = quokka::networks::ThermophotochemistryISMHandwritten;
+	using Network = quokka::networks::ThermophotochemistryISM;
 	static constexpr bool photochemistry = true;
+	/// the network has no analytic Jacobian
+	static constexpr bool analytic_jacobian = false;
 };
 
 using Network = Microphysics_Traits<ISMCoolingOneZone>::Network;
@@ -104,28 +105,21 @@ template <> struct ISM_Traits<ISMCoolingOneZone> {
 	static constexpr bool enable_photoelectric_heating = false;
 };
 
-constexpr Real fd_step = 1.0e-6;
-constexpr Real jac_rtol = 1.0e-4;
-// Roundoff floor of the finite difference, relative to the size of the terms in the row: a difference of two values of size f taken over a
-// step h = 1e-6 x has an error of about 1e-10 f / x, and the floor leaves a margin of ten.
-constexpr Real fd_noise_floor = 1.0e-9;
 constexpr Real sum_rtol = 1.0e-12;
 constexpr Real G0_test = 1.0;
 constexpr Real n_gamma_test = 1.0e-3;
 constexpr Real n_gamma_flux_test = 5.0e-4;
 constexpr Real dust_kappa_test = 1.0e-2;
-constexpr int max_reports = 10;
 
 namespace
 {
 
 /// The burn state of the network: per chemical band the photon number and the flux attenuation factor, and G0.
 constexpr int vars_per_group = Network::integrate_rad_flux ? 2 : 1;
-static_assert(vars_per_group == 2, "the Jacobian test perturbs the flux attenuation factor rn[1]");
+static_assert(vars_per_group == 2, "the test states set the flux attenuation factor rn[1]");
 using IsmBurnState = quokka::microphysics::ISMPhotochemBurnState<Network::NumSpec, Network::NumChemBands, vars_per_group, Network::NumThermalBands>;
 /// the number of integrated variables: species, energy, photon number, flux attenuation factor
 constexpr int neqs = quokka::microphysics::BurnIndexMap<IsmBurnState>::neqs;
-using JacMatrix = amrex::Array2D<Real, 0, neqs - 1, 0, neqs - 1>;
 using RhsVector = amrex::GpuArray<Real, neqs>;
 
 struct GasState {
@@ -171,81 +165,14 @@ auto MakeState(const GasState &g, bool photons = true) -> IsmBurnState
 	return state;
 }
 
-/// Perturb variable `col` (a column of the Jacobian) of the state by `delta`. Energy is perturbed through T, with dT = delta / dedT.
-void Perturb(IsmBurnState &state, int col, Real delta)
-{
-	if (col < Network::NumSpec) {
-		state.xn[col] += delta;
-	} else if (col == Network::ienuc) {
-		state.T += delta / state.dedT;
-	} else if (col == Network::i_ngamma) {
-		state.rn[0] += delta;
-	} else {
-		state.rn[1] += delta;
-	}
-}
-
-auto Variable(const IsmBurnState &state, int col) -> Real
-{
-	if (col < Network::NumSpec) {
-		return state.xn[col];
-	}
-	if (col == Network::ienuc) {
-		return state.T * state.dedT;
-	}
-	return (col == Network::i_ngamma) ? state.rn[0] : state.rn[1];
-}
-
-auto CheckJacobian(const GasState &g, bool photons) -> int
-{
-	const IsmBurnState state = MakeState(g, photons);
-	const Network::Params p = TestParams();
-	JacMatrix jac{}; // the network writes only the nonzero entries
-	Network::jac(state, p, jac);
-
-	int failures = 0;
-	for (int col = 0; col < neqs; ++col) {
-		IsmBurnState sp = state;
-		IsmBurnState sm = state;
-		const Real h = fd_step * std::abs(Variable(state, col));
-		if (h == 0.0) {
-			continue; // the photon variables of the pass without photons: no relative step is defined
-		}
-		Perturb(sp, col, h);
-		Perturb(sm, col, -h);
-		RhsVector yp{};
-		RhsVector ym{};
-		Network::rhs(sp, p, yp);
-		Network::rhs(sm, p, ym);
-		// the actual step in the variable, which differs from h by roundoff
-		const Real dvar = (col == Network::ienuc) ? (sp.T - sm.T) * state.dedT : Variable(sp, col) - Variable(sm, col);
-		for (int row = 0; row < neqs; ++row) {
-			const Real fd = (yp[row] - ym[row]) / dvar;
-			// the size of the terms in this row: sum over the variables of |d ydot / d x| x
-			Real row_scale = 0.0;
-			for (int c = 0; c < neqs; ++c) {
-				row_scale += std::abs(jac(row, c) * Variable(state, c));
-			}
-			const Real err = std::abs(fd - jac(row, col));
-			if (!(err <= jac_rtol * std::abs(jac(row, col)) + fd_noise_floor * row_scale / std::abs(Variable(state, col)))) {
-				if (failures < max_reports) {
-					std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": jac(" << row << ", " << col
-						  << ") = " << jac(row, col) << ", finite difference " << fd << '\n';
-				}
-				++failures;
-			}
-		}
-	}
-	return failures;
-}
-
 auto ElectronDensityOf(const IsmBurnState &state) -> ISM::ElectronDensity
 {
 	const Network::Params &p = Network::Parameters();
 	const Real T = state.T;
 	const auto nt = ISM::LookupGrackleNT(state.xn[Network::H] + state.xn[Network::H_p], T, *ISM::GetGrackleNTTable());
+	const auto alphaB = ISM::CaseBRecombinationCoefficient(T, p.recombination_temperature_dependent != 0);
 	return ISM::ElectronDensityMax(state.xn[Network::H], state.xn[Network::H_p], nt.xe, nt.dxe_dT, nt.dxe_dnH, p.ism_metallicity, p.cr_ionization_rate_HI,
-				       Network::get_recombination_coefficient(T, p), Network::dRecombination_coefficient_dT(T, p));
+				       alphaB.val, alphaB.dT);
 }
 
 auto CheckBranch(const GasState &g) -> int
@@ -258,45 +185,10 @@ auto CheckBranch(const GasState &g) -> int
 	return 0;
 }
 
-/// get_ism_energy_terms against a centred finite difference of its value in T, n_HI and n_H+.
-auto CheckIsmTerms(const GasState &g) -> int
-{
-	const IsmBurnState state = MakeState(g);
-	const Network::Params p = TestParams();
-	const auto an = Network::get_ism_energy_terms(state, p);
-	const Real T = state.T;
-	const Real nHI = state.xn[Network::H];
-	const Real nHp = state.xn[Network::H_p];
-	// the size of the terms: roundoff floor of the finite differences
-	const Real scale = std::abs(an.dT * T) + std::abs(an.dnHI * nHI) + std::abs(an.dnHp * nHp);
-	const std::array<Real, 3> x_all = {T, nHI, nHp};
-	const std::array<Real, 3> analytic_all = {an.dT, an.dnHI, an.dnHp};
-	int failures = 0;
-	for (int v = 0; v < 3; ++v) {
-		IsmBurnState sp = state;
-		IsmBurnState sm = state;
-		const Real x0 = x_all.at(v);
-		const Real h = fd_step * x0;
-		const int species = (v == 1) ? Network::H : Network::H_p;
-		Real &xp = (v == 0) ? sp.T : sp.xn[species];
-		Real &xm = (v == 0) ? sm.T : sm.xn[species];
-		xp += h;
-		xm -= h;
-		const Real fd = (Network::get_ism_energy_terms(sp, p).val - Network::get_ism_energy_terms(sm, p).val) / (xp - xm);
-		const Real analytic = analytic_all.at(v);
-		if (!(std::abs(fd - analytic) <= jac_rtol * std::abs(analytic) + fd_noise_floor * scale / x0)) {
-			std::cout << "  " << g.name << ": get_ism_energy_terms partial " << v << " (T, nHI, nHp): analytic " << analytic
-				  << ", finite difference " << fd << '\n';
-			++failures;
-		}
-	}
-	return failures;
-}
-
 /// The energy rate [erg cm^-3 s^-1] from the rate functions, written out independently of Network::rhs.
-auto DirectEnergySum(const GasState &g) -> Real
+auto DirectEnergySum(const GasState &g, bool photons) -> Real
 {
-	const IsmBurnState state = MakeState(g);
+	const IsmBurnState state = MakeState(g, photons);
 	const Network::Params p = TestParams();
 	const Real T = state.T;
 	const Real n_e = state.xn[Network::e];
@@ -306,8 +198,9 @@ auto DirectEnergySum(const GasState &g) -> Real
 	// the new terms, on n_e^max
 	const auto *table = ISM::GetGrackleNTTable();
 	const auto nt = ISM::LookupGrackleNT(n_HI + n_Hp, T, *table);
-	const auto ne_max = ISM::ElectronDensityMax(n_HI, n_Hp, nt.xe, nt.dxe_dT, nt.dxe_dnH, p.ism_metallicity, p.cr_ionization_rate_HI,
-						    Network::get_recombination_coefficient(T, p), Network::dRecombination_coefficient_dT(T, p));
+	const auto alphaB = ISM::CaseBRecombinationCoefficient(T, p.recombination_temperature_dependent != 0);
+	const auto ne_max =
+	    ISM::ElectronDensityMax(n_HI, n_Hp, nt.xe, nt.dxe_dT, nt.dxe_dnH, p.ism_metallicity, p.cr_ionization_rate_HI, alphaB.val, alphaB.dT);
 	const Real Zp = p.ism_metallicity;
 	Real sum = 0.0;
 	sum -= ISM::LyaCooling(n_HI, ne_max.ne, T).val;
@@ -318,59 +211,33 @@ auto DirectEnergySum(const GasState &g) -> Real
 	sum += ISM::PEHeating(n_HI, n_Hp, ne_max.ne, T, G0_test, Zp).val;
 	sum += ISM::CRHeating(n_HI, p.cr_ionization_rate_HI, 0.0).val;
 
-	// the kept H terms, on the network n_e
-	const Real photoionization = state.c_hat * Network::get_photoionization_coefficient(T) * n_HI * state.rn[0];
-	const Real collisional = n_e * n_HI * Network::get_collisional_ionization_coefficient(T);
-	sum += Network::get_ionization_heating_coefficient() * photoionization;
-	sum -= Network::get_recombination_cooling_coefficient(T) * n_e * n_Hp;
-	sum -= Network::RydbergEnergy * collisional;
+	// the kept H terms, on the network n_e: photoheating by the 13.6-26 eV band (cross-section of the case B networks, mean photon energy of a
+	// flat photon-number spectrum), collisional ionization (Krumholz et al. 2007), recombination cooling (Krumholz et al. 2007) and free-free
+	constexpr Real sigma_photo = 3.2385396673401957e-18;
+	const Real E_photon = 13.6 * 26.0 * std::log(26.0 / 13.6) / (26.0 - 13.6) * C::ev2erg;
+	const Real rydberg = 13.6 * C::ev2erg;
+	const Real photoionization = state.c_hat * sigma_photo * n_HI * state.rn[0];
+	const Real collisional = n_e * n_HI * 5.84e-11 * std::sqrt(T) * std::exp(-2.18e-11 / (C::k_B * T));
+	sum += (E_photon - rydberg) * photoionization;
+	sum -= ((T < 100.0) ? 0.0 : 6.1e-10 * C::k_B * T * std::pow(T, -0.89)) * n_e * n_Hp;
+	sum -= rydberg * collisional;
 	sum -= 1.3 * 1.427e-27 * std::sqrt(T) * n_e * n_Hp;
 	return sum;
 }
 
-auto CheckEnergySum(const GasState &g) -> int
+auto CheckEnergySum(const GasState &g, bool photons) -> int
 {
-	const IsmBurnState state = MakeState(g);
+	const IsmBurnState state = MakeState(g, photons);
 	RhsVector ydot{};
 	Network::rhs(state, TestParams(), ydot);
-	const Real got = ydot[Network::ienuc] * state.rho;
-	const Real expected = DirectEnergySum(g);
+	const Real got = ydot[Network::NumSpec] * state.rho;
+	const Real expected = DirectEnergySum(g, photons);
 	if (!(std::abs(got - expected) <= sum_rtol * std::abs(expected))) {
-		std::cout << "  " << g.name << ": energy rate " << got << ", sum of the rate functions " << expected << '\n';
+		std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": energy rate " << got << ", sum of the rate functions " << expected
+			  << '\n';
 		return 1;
 	}
 	return 0;
-}
-
-/// The right-hand side of the jaff-generated network (ThermophotochemistryISM) must equal that of the hand-written one to round-off. Prints the
-/// largest relative difference of each state. TODO: temporary, until the generated network replaces the hand-written one.
-constexpr Real generated_rtol = 1.0e-12;
-auto CheckGeneratedRhs(const GasState &g, bool photons) -> int
-{
-	using Generated = quokka::networks::ThermophotochemistryISM;
-	const IsmBurnState state = MakeState(g, photons);
-	RhsVector expected{};
-	Network::rhs(state, TestParams(), expected);
-	Generated::Params gp = Generated::Parameters();
-	gp.dust_kappa = dust_kappa_test;
-	RhsVector got{};
-	Generated::rhs(state, gp, got);
-	int failures = 0;
-	Real worst = 0.0;
-	for (int i = 0; i < neqs; ++i) {
-		const Real diff = std::abs(got[i] - expected[i]);
-		const Real scale = amrex::max(std::abs(got[i]), std::abs(expected[i]));
-		if (scale > 0.0) {
-			worst = amrex::max(worst, diff / scale);
-		}
-		if (!(diff <= generated_rtol * scale)) {
-			std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": rhs[" << i << "] generated " << got[i] << ", hand-written "
-				  << expected[i] << '\n';
-			++failures;
-		}
-	}
-	std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": largest relative difference of the generated rhs " << worst << '\n';
-	return failures;
 }
 
 } // namespace
@@ -546,8 +413,8 @@ auto RunStartupMode() -> int
 	return 0;
 }
 
-/// Mode "jacobian": builds burn states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
-auto RunJacobianMode() -> int
+/// Mode "rhs": builds burn states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
+auto RunRhsMode() -> int
 {
 	amrex::ParmParse const pp_cooling("ism_cooling");
 	std::string table_path;
@@ -570,12 +437,9 @@ auto RunJacobianMode() -> int
 	int failures = 0;
 	for (const GasState &g : gas_states) {
 		const int branch_failures = CheckBranch(g);
-		const int jac_failures = CheckJacobian(g, true) + CheckJacobian(g, false);
-		const int ism_failures = CheckIsmTerms(g);
-		const int sum_failures = CheckEnergySum(g) + CheckGeneratedRhs(g, true) + CheckGeneratedRhs(g, false);
-		std::cout << "ISMCoolingOneZone " << g.name << ": " << branch_failures << " branch, " << jac_failures << " Jacobian entries, " << ism_failures
-			  << " ISM-term partials and " << sum_failures << " energy sums failed\n";
-		failures += branch_failures + jac_failures + ism_failures + sum_failures;
+		const int sum_failures = CheckEnergySum(g, true) + CheckEnergySum(g, false);
+		std::cout << "ISMCoolingOneZone " << g.name << ": " << branch_failures << " branch and " << sum_failures << " energy sums failed\n";
+		failures += branch_failures + sum_failures;
 	}
 	std::cout << (failures == 0 ? "ISMCoolingOneZone: PASSED\n" : "ISMCoolingOneZone: FAILED\n");
 	return (failures == 0) ? 0 : 1;
@@ -866,8 +730,8 @@ auto problem_main() -> int
 	amrex::ParmParse const pp("ism_test");
 	std::string mode;
 	pp.get("mode", mode);
-	if (mode == "jacobian") {
-		return RunJacobianMode();
+	if (mode == "rhs") {
+		return RunRhsMode();
 	}
 	if (mode == "startup") {
 		return RunStartupMode();
