@@ -2,15 +2,23 @@
 // SPDX-License-Identifier: MIT
 
 /// \file testISMCoolingOneZone.cpp
-/// \brief Tests of the jaff-generated network thermophotochemistry_ism (ThermophotochemistryISM), selected by ism_test.mode. Its Jacobian is
-/// analytic except for the heating and cooling not tied to a reaction, which it differentiates by forward differences.
+/// \brief Tests of the jaff-generated ISM networks, selected by ism_test.mode. The target ISMCoolingOneZone tests thermophotochemistry_ism
+/// (ThermophotochemistryISM, atomic gas), and ISMCoolingOneZoneMolecular, the same source compiled with ISM_COOLING_MOLECULAR, tests
+/// thermophotochemistry_ism_molecular (ThermophotochemistryISMMolecular, with H2 and CO). Their Jacobians are analytic except for the heating and
+/// cooling not tied to a reaction, which they differentiate by forward differences.
+///
+/// Mode "rates" compares Network::heating_cooling_rate, the net rate of all heating and cooling not tied to a reaction (the ISM terms with the CMB
+/// floor, recombination and free-free cooling), with extern/cooling/ism_network_rates_reference.csv: the independent numpy implementation of
+/// extern/cooling/ism_network_reference.py, on a grid of states, parameters and single-term switches. It is host-only.
 ///
 /// Mode "startup" constructs a QuokkaSimulation with a uniform gas cell and runs one step. It exercises the startup checks of the photochemistry
 /// cooling path (G0_external, ism_cooling.grackle_nT_table and the metallicity of the table), which abort with a message naming the parameter.
 ///
-/// Mode "equilibrium" evolves a row of cells at fixed n_H from 1e-2 to 1e2 cm^-3 for 1 Gyr (G0 = 1, Z' = 1, no photons, hydro off) and compares their
-/// temperatures with the Python integration of the same ODE (extern/cooling/ism_cooling_reference.py, ism_equilibrium_reference.csv), then checks that
-/// they have settled and that the curve has a warm and a cold phase. It is 1D only.
+/// Mode "equilibrium" evolves a row of cells at fixed n_H, log-spaced (1e-2 to 1e2 cm^-3 for the atomic network, to 1e5 for the molecular one), for
+/// 1 Gyr (G0 = 1, Z' = 1, no photons, hydro off) and compares their temperatures with the Python integration of the same ODE (ism_equilibrium_reference.csv
+/// of extern/cooling/ism_cooling_reference.py, or the files of ism_network_reference.py), then checks that they have settled (ism_test.drift_rtol) and,
+/// with ism_test.check_phases, that the curve has a warm and a cold phase. With ism_test.T_min > 0 (the CMB runs), no cell may go below T_min at any
+/// step. It is 1D only.
 ///
 /// Mode "hot_cell" takes one step of fixed length of a row of hot cells (n_H = 1e-2, T = 1e6 K, x_H+ = 0.5, G0 = 1) with a uniform chemical-band
 /// photon field. The hot-cell step must ionize them fully and bring E_int to the Python integration of the same ODE (hot_cell_reference in
@@ -30,8 +38,10 @@
 /// and again with no photons (so that photoheating does not set the scale of the energy row), that
 ///  - every entry of Network::jac matches a centred finite difference of Network::rhs in the variables of the generated Jacobian (the
 ///    species at fixed E = rho e, then e and the radiation), and
-///  - the specific energy rate of Network::rhs equals the sum of the rate functions of cooling/ISMCooling.hpp called directly. This ties the
-///    generated network to the rate functions, which ISMCoolingRates checks against the Python reference.
+///  - the specific energy rate of Network::rhs, without the CMB floor, equals the sum of the rate functions of cooling/ISMCooling.hpp called
+///    directly. This ties the generated network to the rate functions, which ISMCoolingRates checks against the Python reference.
+/// The molecular network checks only the Jacobian, at molecular states (H2, CO, dense warm gas, the warm-gas taper of f_H2, and gas near T_CMB)
+/// and at two atomic ones.
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
@@ -46,7 +56,11 @@
 #include "microphysics/burn_state.hpp"
 #include "microphysics/burner.hpp"
 #include "microphysics/microphysics_traits.hpp"
+#ifdef ISM_COOLING_MOLECULAR
+#include "networks/thermophotochemistry_ism_molecular/ism_network.hpp"
+#else
 #include "networks/thermophotochemistry_ism/ism_network.hpp"
+#endif
 #include "radiation/photochemistry.hpp"
 #include "util/fextract.hpp"
 #include "util/fundamental_constants.hpp"
@@ -57,6 +71,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -67,11 +82,20 @@ namespace ISM = quokka::ISMCooling;
 struct ISMCoolingOneZone {};
 
 template <> struct Microphysics_Traits<ISMCoolingOneZone> : DefaultMicrophysicsTraits {
+#ifdef ISM_COOLING_MOLECULAR
+	using Network = quokka::networks::ThermophotochemistryISMMolecular;
+#else
 	using Network = quokka::networks::ThermophotochemistryISM;
+#endif
 	static constexpr bool photochemistry = true;
 };
 
 using Network = Microphysics_Traits<ISMCoolingOneZone>::Network;
+#ifdef ISM_COOLING_MOLECULAR
+constexpr bool molecular_network = true;
+#else
+constexpr bool molecular_network = false;
+#endif
 using amrex::literals::operator""_rt;
 
 constexpr double c_hat = C::c_light;
@@ -110,6 +134,9 @@ constexpr Real jac_rtol = 1.0e-4;
 // Roundoff floor of the finite difference, relative to the size of the terms in the row: a difference of two values of size f taken over a
 // step h = 1e-6 x has an error of about 1e-10 f / x, and the floor leaves a margin of ten.
 constexpr Real fd_noise_floor = 1.0e-9;
+// The energy row of jac takes the heating and cooling by forward differences of step sqrt(eps) |x| (generated add_cooling_jacobian), whose roundoff
+// error is about sqrt(eps) times the size of the terms over x: the floor of that row is ten times that.
+const Real fd_noise_floor_cooling = 10.0 * std::sqrt(std::numeric_limits<Real>::epsilon());
 constexpr int max_reports = 10;
 constexpr Real sum_rtol = 1.0e-12;
 constexpr Real G0_test = 1.0;
@@ -134,7 +161,7 @@ struct GasState {
 	Real nH;
 	Real T;
 	Real xHp;
-	int branch; ///< the active branch of n_e^max: 0 network, 1 CIE, 2 C+ floor, 3 CR floor
+	int branch; ///< the active branch of n_e^max of the atomic network: 0 network, 1 CIE, 2 C+ floor, 3 CR floor; -1 not checked
 };
 
 constexpr std::array<GasState, 6> gas_states = {{
@@ -144,6 +171,19 @@ constexpr std::array<GasState, 6> gas_states = {{
     {.name = "partial", .nH = 1.0, .T = 1.2e4, .xHp = 0.5, .branch = 0},
     {.name = "CIE", .nH = 1.0, .T = 2.0e4, .xHp = 1.0e-3, .branch = 1},
     {.name = "CR", .nH = 1.0, .T = 120.0, .xHp = 1.0e-5, .branch = 3}, // not T = 100 K: the recombination cooling fit switches on there,
+}};
+
+/// The states of the molecular network: f_H2 between 0 and 1, CO-dominated cooling, dense warm gas, the warm-gas taper of f_H2, and gas near T_CMB,
+/// then two atomic states. None sits on a node of the CO tables (dense-warm is at 320 K, not 300 K), where the one-sided difference of jac and the
+/// centred difference of the test legitimately differ.
+constexpr std::array<GasState, 7> molecular_gas_states = {{
+    {.name = "H2-partial", .nH = 40.0, .T = 50.0, .xHp = 1.0e-4, .branch = -1},
+    {.name = "CO", .nH = 1.0e4, .T = 15.0, .xHp = 1.0e-6, .branch = -1},
+    {.name = "dense-warm", .nH = 1.0e3, .T = 320.0, .xHp = 1.0e-5, .branch = -1},
+    {.name = "taper", .nH = 300.0, .T = 2500.0, .xHp = 1.0e-4, .branch = -1},
+    {.name = "near-CMB", .nH = 1.0e4, .T = 4.0, .xHp = 1.0e-6, .branch = -1},
+    {.name = "WNM", .nH = 0.5, .T = 8000.0, .xHp = 0.02, .branch = -1},
+    {.name = "HII", .nH = 10.0, .T = 9000.0, .xHp = 0.999, .branch = -1},
 }};
 
 /// The network parameters of the run, with the dust opacity of the test.
@@ -242,7 +282,8 @@ auto CheckJacobian(const GasState &g, bool photons) -> int
 				row_scale += std::abs(jac(row, c) * Variable(state, c));
 			}
 			const Real err = std::abs(fd - jac(row, col));
-			if (!(err <= jac_rtol * std::abs(jac(row, col)) + fd_noise_floor * row_scale / std::abs(Variable(state, col)))) {
+			const Real noise_floor = (row == Network::NumSpec) ? fd_noise_floor_cooling : fd_noise_floor;
+			if (!(err <= jac_rtol * std::abs(jac(row, col)) + noise_floor * row_scale / std::abs(Variable(state, col)))) {
 				if (failures < max_reports) {
 					std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": jac(" << row << ", " << col
 						  << ") = " << jac(row, col) << ", finite difference " << fd << '\n';
@@ -264,6 +305,7 @@ auto ElectronDensityOf(const IsmBurnState &state) -> ISM::ElectronDensity
 				       alphaB.val, alphaB.dT);
 }
 
+#ifndef ISM_COOLING_MOLECULAR
 auto CheckBranch(const GasState &g) -> int
 {
 	const int branch = ElectronDensityOf(MakeState(g)).branch;
@@ -318,7 +360,10 @@ auto CheckEnergySum(const GasState &g, bool photons) -> int
 {
 	const IsmBurnState state = MakeState(g, photons);
 	RhsVector ydot{};
-	Network::rhs(state, TestParams(), ydot);
+	// the rate functions of ISMCooling.hpp have no CMB floor
+	Network::Params p = TestParams();
+	p.cmb_temperature = 0.0;
+	Network::rhs(state, p, ydot);
 	const Real got = ydot[Network::NumSpec] * state.rho;
 	const Real expected = DirectEnergySum(g, photons);
 	if (!(std::abs(got - expected) <= sum_rtol * std::abs(expected))) {
@@ -328,6 +373,7 @@ auto CheckEnergySum(const GasState &g, bool photons) -> int
 	}
 	return 0;
 }
+#endif // ISM_COOLING_MOLECULAR
 
 } // namespace
 
@@ -502,12 +548,23 @@ auto RunStartupMode() -> int
 	return 0;
 }
 
-/// Mode "jacobian": builds burn states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
-auto RunJacobianMode() -> int
+/// Register the Grackle table of ism_cooling.grackle_nT_table, for the host-only modes, which have no simulation to register it. The caller keeps the
+/// returned table alive while it uses it, and frees it before amrex::Finalize.
+auto RegisterTable()
 {
 	amrex::ParmParse const pp_cooling("ism_cooling");
 	std::string table_path;
 	pp_cooling.get("grackle_nT_table", table_path);
+	auto data = ISM::ReadGrackleNTTable(table_path);
+	const auto attrs = ISM::ReadGrackleNTAttributes(table_path);
+	ISM::RegisterGrackleNTTable({.table = data->const_tables_host(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction},
+				    {.table = data->const_tables(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction});
+	return data;
+}
+
+/// Mode "jacobian": builds burn states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
+auto RunJacobianMode() -> int
+{
 
 	// G0_external is G0 in Habing units: the one the states carry in G0 must be the one the input asks for
 	amrex::ParmParse const pp_top;
@@ -518,12 +575,16 @@ auto RunJacobianMode() -> int
 		return 1;
 	}
 
-	const auto data = ISM::ReadGrackleNTTable(table_path);
-	const auto attrs = ISM::ReadGrackleNTAttributes(table_path);
-	ISM::RegisterGrackleNTTable({.table = data->const_tables_host(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction},
-				    {.table = data->const_tables(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction});
+	const auto table = RegisterTable();
 
 	int failures = 0;
+#ifdef ISM_COOLING_MOLECULAR
+	for (const GasState &g : molecular_gas_states) {
+		const int jac_failures = CheckJacobian(g, true) + CheckJacobian(g, false);
+		std::cout << "ISMCoolingOneZone " << g.name << ": " << jac_failures << " Jacobian entries failed\n";
+		failures += jac_failures;
+	}
+#else
 	for (const GasState &g : gas_states) {
 		const int branch_failures = CheckBranch(g);
 		const int jac_failures = CheckJacobian(g, true) + CheckJacobian(g, false);
@@ -532,8 +593,87 @@ auto RunJacobianMode() -> int
 			  << sum_failures << " energy sums failed\n";
 		failures += branch_failures + jac_failures + sum_failures;
 	}
+#endif
 	std::cout << (failures == 0 ? "ISMCoolingOneZone: PASSED\n" : "ISMCoolingOneZone: FAILED\n");
 	return (failures == 0) ? 0 : 1;
+}
+
+/// Mode "rates": Network::heating_cooling_rate against each row of ism_test.reference_file (ism_network_rates_reference.csv) for this network, to
+/// rtol of the sum of the sizes of the terms of the row.
+auto RunRatesMode() -> int
+{
+	constexpr Real rtol = 1.0e-10;
+	const auto table = RegisterTable();
+	amrex::ParmParse const pp("ism_test");
+	std::string reference_path;
+	pp.get("reference_file", reference_path);
+	std::ifstream file(reference_path);
+	if (!file.is_open()) {
+		amrex::Abort("ISMCoolingOneZone: could not open " + reference_path + "; run the test from the <quokka-root>/tests/ folder.");
+	}
+	// molecular, nH, T, xHp, rho, G0, Zp, zeta, cmb, L_max, T_mol, the switches lya, neb, fs, grain, pe, cr, rec, ff, value, scale
+	constexpr int ncols = 21;
+	std::string line;
+	std::getline(file, line); // header
+	int rows = 0;
+	int failures = 0;
+	Real max_err = 0.0;
+	while (std::getline(file, line)) {
+		std::stringstream ss(line);
+		std::string value;
+		std::array<Real, ncols> r{};
+		for (Real &v : r) {
+			std::getline(ss, value, ',');
+			v = std::stod(value);
+		}
+		if ((r[0] != 0.0) != molecular_network) {
+			continue;
+		}
+		const Real nH = r[1];
+		const Real xHp = r[3];
+		IsmBurnState state{};
+		state.xn[Network::H] = (1.0 - xHp) * nH;
+		state.xn[Network::H_p] = xHp * nH;
+		state.xn[Network::e] = xHp * nH;
+		state.T = r[2];
+		state.rho = r[4];
+		state.G0 = r[5];
+		Network::Params p = Network::Parameters();
+		p.ism_metallicity = r[6];
+		p.cr_ionization_rate_HI = r[7];
+		p.cmb_temperature = r[8];
+#ifdef ISM_COOLING_MOLECULAR
+		p.shielding_length_max = r[9];
+		p.molecular_temperature = r[10];
+#endif
+		p.lya_cooling_switch = r[11];
+		p.nebular_cooling_switch = r[12];
+		p.fine_structure_cooling_switch = r[13];
+		p.grain_recombination_cooling_switch = r[14];
+		p.pe_heating_switch = r[15];
+		p.cr_heating_switch = r[16];
+		p.recombination_cooling_switch = r[17];
+		p.ion_ff_cooling_switch = r[18];
+		const Real got = Network::heating_cooling_rate(state, p);
+		// a row whose terms are all zero (a single term below its threshold) has scale 0 and must give exactly 0
+		const Real diff = std::abs(got - r[19]);
+		if (r[20] > 0.0) {
+			max_err = std::max(max_err, diff / r[20]);
+		}
+		if (!(diff <= rtol * r[20])) {
+			if (failures < max_reports) {
+				std::cout << "  n_H = " << nH << ", T = " << state.T << ", x_H+ = " << xHp << ", G0 = " << state.G0 << ", cmb = " << p.cmb_temperature
+					  << ": heating_cooling_rate " << got << ", reference " << r[19] << " (scale " << r[20] << ")\n";
+			}
+			++failures;
+		}
+		++rows;
+	}
+	std::cout << "ISMCoolingOneZone rates (" << (molecular_network ? "molecular" : "atomic") << " network): " << failures << " of " << rows
+		  << " rows failed, largest error " << max_err << " of the scale\n";
+	const bool passed = (failures == 0) && (rows > 0);
+	std::cout << (passed ? "ISMCoolingOneZone rates: PASSED\n" : "ISMCoolingOneZone rates: FAILED\n");
+	return passed ? 0 : 1;
 }
 
 /// A reference table of extern/cooling/ism_cooling_reference.py: a header line, then rows of 8 numbers. For ism_equilibrium_reference.csv, one row per
@@ -567,7 +707,6 @@ auto ReadReference(std::string const &path) -> std::vector<std::array<Real, 8>>
 auto RunEquilibriumMode() -> int
 {
 	constexpr Real temperature_rtol = 1.0e-3;
-	constexpr Real drift_rtol = 1.0e-4;
 	QuokkaSimulation<ISMCoolingOneZone> sim;
 	if (ISM::GetGrackleNTTable() == nullptr) {
 		std::cout << "ISMCoolingOneZone: the simulation did not register the Grackle table\n";
@@ -577,6 +716,12 @@ auto RunEquilibriumMode() -> int
 	std::string reference_path;
 	pp.get("reference_file", reference_path);
 	const auto reference = ReadReference(reference_path);
+	Real drift_rtol = 1.0e-4; // the largest change of T over the last tenth of the run
+	bool check_phases = true; // a warm phase at n_H <= 1 and a cold one at 10 <= n_H <= 100
+	Real T_min = 0.0;	  // no cell may go below T_min at any step (the CMB floor)
+	pp.query("drift_rtol", drift_rtol);
+	pp.query("check_phases", check_phases);
+	pp.query("T_min", T_min);
 
 	sim.setInitialConditions();
 	const CellGas initial = ReadCellGas(sim.state_new_cc_[0], sim.geom[0]);
@@ -636,11 +781,26 @@ auto RunEquilibriumMode() -> int
 		has_cold_phase = has_cold_phase || (n_H >= 10.0 && n_H <= 100.0 && T >= 30.0 && T <= 100.0);
 		has_warm_phase = has_warm_phase || (n_H <= 1.0 && T >= 5000.0 && T <= 9000.0);
 	}
-	if (!has_cold_phase) {
+	// the CMB floor: T_min_rtol allows for the burn's tolerance; recombination and free-free cooling are not floored, but negligible at T_min
+	constexpr Real T_min_rtol = 1.0e-3;
+	Real T_lowest = std::numeric_limits<Real>::infinity();
+	for (const CellGas &gas : sim.userData_.gas_history_) {
+		for (const Real T : gas.T) {
+			T_lowest = std::min(T_lowest, T);
+		}
+	}
+	if (T_min > 0.0) {
+		std::cout << "  lowest T of any cell at any step: " << T_lowest << " K (T_min = " << T_min << " K)\n";
+		if (!(T_lowest >= T_min * (1.0 - T_min_rtol))) {
+			std::cout << "  a cell went below T_min\n";
+			++failures;
+		}
+	}
+	if (check_phases && !has_cold_phase) {
 		std::cout << "  no cell with 10 <= n_H <= 100 cm^-3 has 30 <= T <= 100 K (no CNM)\n";
 		++failures;
 	}
-	if (!has_warm_phase) {
+	if (check_phases && !has_warm_phase) {
 		std::cout << "  no cell with n_H <= 1 cm^-3 has 5000 <= T <= 9000 K (no WNM)\n";
 		++failures;
 	}
@@ -801,8 +961,10 @@ auto RunHotCellNoG0Mode() -> int
 	for (size_t i = 0; i < final_gas.T.size(); ++i) {
 		const Real T = final_gas.T[i];
 		std::cout << "  " << std::setw(4) << i << "   " << std::setprecision(10) << T << '\n';
-		if (!std::isfinite(T) || !(T >= T_floor) || !(T < T_th)) {
-			std::cout << "    T is not finite, below temperature_floor, or not cooled below T_th\n";
+		// the hot-cell step stops cooling at max(temperature_floor, table T_min, T_CMB)
+		const Real T_cmb = Network::Parameters().cmb_temperature;
+		if (!std::isfinite(T) || !(T >= T_floor) || !(T >= T_cmb) || !(T < T_th)) {
+			std::cout << "    T is not finite, below temperature_floor or T_CMB, or not cooled below T_th\n";
 			++failures;
 		}
 	}
@@ -823,6 +985,9 @@ auto problem_main() -> int
 	pp.get("mode", mode);
 	if (mode == "jacobian") {
 		return RunJacobianMode();
+	}
+	if (mode == "rates") {
+		return RunRatesMode();
 	}
 	if (mode == "startup") {
 		return RunStartupMode();

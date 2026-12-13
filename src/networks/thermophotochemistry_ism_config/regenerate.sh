@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Regenerates the thermophotochemistry_ism network (network.hpp) from this directory's
-# jaffgen.toml/thermophotochemistry_ism.jet. By default, clones jaff at the
+# Regenerates the two ISM networks (their network.hpp) from this directory's thermophotochemistry_ism.jet:
+# thermophotochemistry_ism (atomic gas) from jaffgen.toml, and thermophotochemistry_ism_molecular (with H2 and CO) from
+# jaffgen_molecular.toml. Both read ism_common.jfunc, then their own ism_atomic.jfunc or ism_molecular.jfunc. By default, clones jaff at the
 # pinned commit into a temp dir and runs jaffgen there. Pass --jaff-path to
 # use an existing local jaff checkout instead, bypassing the clone.
 #
@@ -29,12 +30,12 @@ while [[ $# -gt 0 ]]; do
 done
 
 JAFF_REPO="https://github.com/jaff-chemistry/jaff.git"
-JAFF_COMMIT="b7d63b8eb6316b68bfcd4fdd0bd41c5610998f1a"
+JAFF_COMMIT="535f848c3ebecfd419a64052ecb052fd48d917f6"
 # Pin sympy version so that jaffgen's output is reproducible
 SYMPY_VERSION="1.14.0"
 
 CONFIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUTDIR="$(cd "${CONFIG_DIR}/../thermophotochemistry_ism" && pwd)"
+NETWORKS_DIR="$(cd "${CONFIG_DIR}/.." && pwd)"
 
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "${TMPDIR}"' EXIT
@@ -64,14 +65,23 @@ echo "==> Installing jaff from ${JAFF_DIR}"
 echo "==> Pinning sympy==${SYMPY_VERSION}"
 "${TMPDIR}/venv/bin/pip" install --quiet "sympy==${SYMPY_VERSION}"
 
-echo "==> Running jaffgen, output to ${OUTDIR}"
-"${TMPDIR}/venv/bin/jaffgen" \
-	--config "${CONFIG_DIR}/jaffgen.toml" \
-	--network "${CONFIG_DIR}/thermophotochemistry_ism.jet" \
-	--template quokka \
-	--outdir "${OUTDIR}"
+# generate <config> <output folder>
+generate() {
+	local outdir="${NETWORKS_DIR}/$2"
+	echo "==> Running jaffgen with $1, output to ${outdir}"
+	"${TMPDIR}/venv/bin/jaffgen" \
+		--config "${CONFIG_DIR}/$1" \
+		--network "${CONFIG_DIR}/thermophotochemistry_ism.jet" \
+		--template quokka \
+		--outdir "${outdir}"
+	echo "==> Running clang-format on ${outdir}/network.hpp"
+	clang-format -i --style="file:${NETWORKS_DIR}/../.clang-format" "${outdir}/network.hpp"
+}
 
-echo "==> Running clang-format on generated files"
-clang-format -i --style="file:${CONFIG_DIR}/../../.clang-format" "${OUTDIR}/network.hpp"
+generate jaffgen.toml thermophotochemistry_ism
+generate jaffgen_molecular.toml thermophotochemistry_ism_molecular
+# jaffgen also writes the quokka template's default jaffgen.toml; in the molecular folder it is not overwritten by the
+# config (named jaffgen_molecular.toml there) and is not used
+rm -f "${NETWORKS_DIR}/thermophotochemistry_ism_molecular/jaffgen.toml"
 
 echo "==> Done"

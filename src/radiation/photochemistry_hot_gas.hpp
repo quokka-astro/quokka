@@ -105,7 +105,7 @@ template <typename problem_t> struct HotGasCoolingRHS {
 	amrex::Real G0;		       ///< FUV field [Habing units]
 	amrex::Real Zp;		       ///< metallicity [Z_sun]
 	amrex::Real zetaHI;	       ///< cosmic-ray ionization rate of HI [s^-1]
-	amrex::Real T_cool_min;	       ///< no net cooling at or below this temperature [K]: max(temperature_floor, table T_min)
+	amrex::Real T_cool_min;	       ///< no net cooling at or below this temperature [K]: max(temperature_floor, table T_min, T_CMB)
 	bool alphaB_T_dependent;       ///< network.recombination_temperature_dependent != 0
 	bool pe_heating;	       ///< network.pe_heating_switch != 0
 	bool cr_heating;	       ///< network.cr_heating_switch != 0
@@ -206,7 +206,8 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 	const bool energy_on = (params.energy_switch != 0);
 	const bool alphaB_T_dependent = (params.recombination_temperature_dependent != 0);
 	const amrex::Real T_table_min = std::exp(quokka::ISMCooling::GetGrackleNTTable()->table.coord_min[1]);
-	const amrex::Real T_cool_min = amrex::max(tempFloor, T_table_min);
+	// the CMB floor of the network (cmb_temperature > 0): its cooling stops at T_CMB, so the hot-cell step does not cool below it either
+	const amrex::Real T_cool_min = amrex::max(amrex::max(tempFloor, T_table_min), (params.cmb_temperature > 0) ? params.cmb_temperature : 0.0);
 
 	amrex::iMultiFab nsubstepsMF(hotMask.boxArray(), hotMask.DistributionMap(), 1, 0);
 	nsubstepsMF.setVal(0);

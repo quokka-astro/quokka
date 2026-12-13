@@ -39,6 +39,8 @@ density_floor = 1e-32  # g cm^-3
 # Photochemistry Properties
 # *****************************************************************
 network.energy_switch = 1
+# the reference is the network of Quokka PR #2460, without the CMB floor
+network.cmb_temperature = 0.0
 
 # G0 in Habing units, as a parser expression of x, y, z, time, dt
 G0_external = "1.0"

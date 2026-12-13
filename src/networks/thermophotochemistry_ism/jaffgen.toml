@@ -2,6 +2,8 @@
 # the network's type name in Quokka (quokka::networks::ThermophotochemistryISMGenerated); network.hpp of
 # thermophotochemistry_ism wraps it as ThermophotochemistryISM
 label = "ThermophotochemistryISMGenerated"
+# the auxiliary functions: the shared part, then the net ISM rate of atomic gas
+funcfile = ["ism_common.jfunc", "ism_atomic.jfunc"]
 # read from the burn state (ISMPhotochemBurnState): the FUV field G0 [Habing units] of the cell, and the gas density
 # rho_gas = state.rho [g cm^-3] for the dust absorption (the .jfunc's rho would be the mass of the network's species only)
 state_variables = { G0 = "G0", rho_gas = "rho" }
@@ -34,3 +36,4 @@ grain_recombination_cooling_switch = 1.0
 pe_heating_switch = 1.0
 cr_heating_switch = 1.0
 dust_kappa = 0.0
+cmb_temperature = 2.725

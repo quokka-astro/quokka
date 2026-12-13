@@ -1,0 +1,10 @@
+# *****************************************************************
+# heating_cooling_rate of the ISM networks (ISMCoolingOneZone and ISMCoolingOneZoneMolecular, mode "rates") against
+# extern/cooling/ism_network_rates_reference.csv, written by extern/cooling/ism_network_reference.py; each executable takes
+# the rows of its own network. The Grackle (nH, T) table gives x_e,CIE of n_e^max (path relative to the tests/ working directory).
+# *****************************************************************
+ism_test.mode = "rates"
+ism_test.reference_file = "../extern/cooling/ism_network_rates_reference.csv"  # relative to the tests/ working directory
+# G0 in Habing units of every gas state; the states carry it in their burn state member G0
+G0_external = "1.0"
+ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_nT_Z1.h5"

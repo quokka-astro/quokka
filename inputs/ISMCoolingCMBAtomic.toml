@@ -1,0 +1,64 @@
+# *****************************************************************
+# The CMB floor of the atomic network (ISMCoolingOneZone, mode "equilibrium"), 1D only: 5 cells at fixed n_H,
+# log-spaced from 1 to 1e4 cm^-3, start at T = 300 K and x_H+ = 1e-3, with T_CMB = 20 K and no heating (pe_heating_switch = cr_heating_switch = 0),
+# evolved for 1 Gyr. Each cell cools towards T_CMB and must never go below it; its T at the end must match
+# extern/cooling/ism_cmb_equilibrium_reference_atomic.csv (extern/cooling/ism_network_reference.py). T approaches T_CMB ever more slowly, so the drift
+# is not checked, and there are no phases to check.
+# *****************************************************************
+ism_test.mode = "equilibrium"
+ism_test.n_H_min = 1.0
+ism_test.n_H_max = 1.0e4
+ism_test.x_Hp = 1.0e-3
+ism_test.temperature = 300.0
+ism_test.reference_file = "../extern/cooling/ism_cmb_equilibrium_reference_atomic.csv"  # relative to the tests/ working directory
+ism_test.check_phases = 0
+ism_test.drift_rtol = 1.0
+ism_test.T_min = 20.0
+
+geometry.prob_lo     =  [0.0, 0.0, 0.0]
+geometry.prob_hi     =  [1e19, 1e19, 1e19]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v              = 0
+amr.n_cell          = [5, 8, 8]
+amr.max_level       = 0
+amr.blocking_factor = 1
+amr.max_grid_size   = 5
+do_reflux = 0
+do_subcycle = 0
+suppress_output = 0
+
+# 1 Gyr in steps of 0.1 Myr
+stop_time = 3.15576e16  # s
+constant_dt = 3.15576e12  # s
+max_timesteps = 100000
+plotfile_interval = -1
+plotfile_prefix = "ISMCoolingCMBAtomic"
+
+temperature_floor = 1.0
+density_floor = 1e-32  # g cm^-3
+
+# *****************************************************************
+# Photochemistry Properties
+# *****************************************************************
+network.energy_switch = 1
+network.cmb_temperature = 20.0
+network.pe_heating_switch = 0
+network.cr_heating_switch = 0
+
+# G0 in Habing units, as a parser expression of x, y, z, time, dt
+G0_external = "1.0"
+ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_nT_Z1.h5"
+
+integrator.X_reject_buffer = 1e100
+integrator.ode_max_steps = 50000
+
+integrator.rtol_spec     = 1e-6
+integrator.rtol_rad_num  = 1e-6
+integrator.rtol_enuc     = 1e-6
+
+integrator.atol_spec                     = 1.0e-12  # cm^-3
+integrator.atol_enuc                     = 1.0e3    # erg/g
+integrator.atol_rad_num                  = 1.0e-18  # cm^-3
+integrator.species_failure_tolerance     = 1.0e-3
+integrator.radiation_failure_tolerance   = 0.5

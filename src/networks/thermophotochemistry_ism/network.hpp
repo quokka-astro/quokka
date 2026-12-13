@@ -126,6 +126,7 @@ struct ThermophotochemistryISMGenerated {
 		// from network.<name>. Its default is from [network.parameters] in jaffgen.toml; a parameter
 		// without one is NAN here, and the inputs must set it.
 		// $$JAFF REPEAT idx, parameter, parameter_default IN parameters
+		amrex::Real cmb_temperature = 2.725;
 		amrex::Real collisional_ionization_switch = 1.0;
 		amrex::Real cr_heating_switch = 1.0;
 		amrex::Real cr_ionization_rate_HI = 1.78e-18;
@@ -151,6 +152,7 @@ struct ThermophotochemistryISMGenerated {
 			const amrex::ParmParse pp("network");
 			pp.query("small_x", p.small_x);
 			// $$JAFF REPEAT idx, parameter IN parameters
+			pp.query("cmb_temperature", p.cmb_temperature);
 			pp.query("collisional_ionization_switch", p.collisional_ionization_switch);
 			pp.query("cr_heating_switch", p.cr_heating_switch);
 			pp.query("cr_ionization_rate_HI", p.cr_ionization_rate_HI);
@@ -167,6 +169,7 @@ struct ThermophotochemistryISMGenerated {
 			pp.query("recombination_cooling_switch", p.recombination_cooling_switch);
 			pp.query("recombination_switch", p.recombination_switch);
 			pp.query("recombination_temperature_dependent", p.recombination_temperature_dependent);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!std::isnan(p.cmb_temperature), "network.cmb_temperature has no default, so the inputs must set it");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!std::isnan(p.collisional_ionization_switch),
 							 "network.collisional_ionization_switch has no default, so the inputs must set it");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!std::isnan(p.cr_heating_switch),
@@ -216,6 +219,7 @@ struct ThermophotochemistryISMGenerated {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void rhs(const BurnT &state, [[maybe_unused]] const Params &p, Vector &ydot)
 	{
 		// $$JAFF REPEAT idx, parameter IN parameters
+		const amrex::Real cmb_temperature = p.cmb_temperature;
 		const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
 		const amrex::Real cr_heating_switch = p.cr_heating_switch;
 		const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
@@ -261,64 +265,115 @@ struct ThermophotochemistryISMGenerated {
 		    1.0000000000000001e-30,
 		    std::max(cse11, std::max(0.00016000000000000001 * cse13, std::max(cse12 * xe_cie_interp2d(cse12, state.T),
 										      1949943.9399175795 * std::sqrt(cr_ionization_rate_HI * cse12 * cse4)))));
-		const amrex::Real cse15 = std::log(cse3);
-		const amrex::Real cse16 = state.T < 10000.0;
-		const amrex::Real cse17 = G0 * ((cse16) ? (cse5) : (100.0));
-		const amrex::Real cse18 = 1.0 / cse14;
-		const amrex::Real cse19 = std::log(G0 * cse18 * cse5 + 50);
-		const amrex::Real cse20 = (1.0 / 100.0) * state.T;
-		const amrex::Real cse21 = std::log(cse20);
-		const amrex::Real cse22 = 7.5799999999999997e-10 * cse10 * std::pow(cse20, 0.0086999999999999994 * cse21 + 0.12809999999999999) +
-					  4.5299999999999998e-6 * cse14 * std::sqrt(cse6);
-		const amrex::Real cse23 = cse22 * std::exp(-91.261428502102987 * cse6);
-		const amrex::Real cse24 = 3.5700000000000001e-10 * cse10 * std::pow(cse20, 0.41899999999999998 - 0.0030000000000000001 * cse21) +
-					  5.1199999999999999e-10 * cse14 * std::pow(state.T, -0.074999999999999997);
-		const amrex::Real cse25 = 4.34e-10 * cse10 * std::pow(cse20, 0.755 - 0.16 * cse21) + 1.08e-14 * cse14 * std::pow(state.T, 0.92600000000000005);
-		const amrex::Real cse26 = 3.1899999999999998e-10 * cse10 * std::pow(cse20, 0.36899999999999999 - 0.0060000000000000001 * cse21) +
-					  4.8599999999999998e-10 * cse14 * std::pow(state.T, -0.025999999999999999);
-		const amrex::Real cse27 = cse24 + 8.9099999999999997e-5;
-		const amrex::Real cse28 = 0.20000000000000001 * cse26 * std::exp(-326.58554056823999 * cse6);
-		const amrex::Real cse29 = 0.19999999999999998 * cse24 * cse25 * std::exp(-326.58554056824005 * cse6) +
-					  0.066666666666666666 * cse25 * cse26 * std::exp(-425.45208811218492 * cse6) + cse27 * cse28;
-		const amrex::Real cse30 = cse25 + 1.7499999999999998e-5;
-		const amrex::Real cse31 = cse26 + 1.34e-10;
-		const amrex::Real cse32 = 0.59999999999999998 * cse24 * std::exp(-227.71899302429512 * cse6);
-		const amrex::Real cse33 = cse28 * cse30 + cse30 * cse32 + cse31 * cse32;
+		const amrex::Real cse15 = 2.1797419707376752e-19 * cse10 * cse14 * lya_cooling_switch;
+		const amrex::Real cse16 = std::log(cse3);
+		const amrex::Real cse17 = (1.0 / 100.0) * cse14;
+		const amrex::Real cse18 = 3.6800000000000004e-21 * cse11 * cse14 * ism_metallicity * nebular_cooling_switch;
+		const amrex::Real cse19 = state.T < 10000.0;
+		const amrex::Real cse20 = G0 * ((cse19) ? (cse5) : (100.0));
+		const amrex::Real cse21 = 1.0 / cse14;
+		const amrex::Real cse22 = G0 * cse21;
+		const amrex::Real cse23 = std::log(cse22 * cse5 + 50);
+		const amrex::Real cse24 = 1.8998126555754158e-31 * cse13 * cse14 * grain_recombination_cooling_switch;
+		const amrex::Real cse25 = (1.0 / 100.0) * state.T;
+		const amrex::Real cse26 = std::log(cse25);
+		const amrex::Real cse27 = 7.5799999999999997e-10 * cse10;
+		const amrex::Real cse28 = 4.5299999999999998e-6 * cse14;
+		const amrex::Real cse29 = std::pow(cse25, 0.0086999999999999994 * cse26 + 0.12809999999999999) * cse27 + cse28 * std::sqrt(cse6);
+		const amrex::Real cse30 = cse29 * std::exp(-91.261428502102987 * cse6);
+		const amrex::Real cse31 = 9.2736000000000017e-24 * cse13;
+		const amrex::Real cse32 = 3.5700000000000001e-10 * cse10;
+		const amrex::Real cse33 = 5.1199999999999999e-10 * cse14;
 		const amrex::Real cse34 =
-		    1.0 / ((1.0 / 3.0) * cse25 * cse31 * std::exp(-98.866547543944918 * cse6) + cse27 * cse30 + cse27 * cse31 + cse29 + cse33);
-		const amrex::Real cse35 = 1.0 * dust_kappa * rho_gas;
-		const amrex::Real cse36 = state.c_hat * state.rn[2 * 0 + 1];
+		    std::pow(cse25, 0.41899999999999998 - 0.0030000000000000001 * cse26) * cse32 + cse33 * std::pow(state.T, -0.074999999999999997);
+		const amrex::Real cse35 = 4.34e-10 * cse10;
+		const amrex::Real cse36 = 1.08e-14 * cse14;
+		const amrex::Real cse37 = std::pow(cse25, 0.755 - 0.16 * cse26) * cse35 + cse36 * std::pow(state.T, 0.92600000000000005);
+		const amrex::Real cse38 = 3.1899999999999998e-10 * cse10;
+		const amrex::Real cse39 = 4.8599999999999998e-10 * cse14;
+		const amrex::Real cse40 =
+		    std::pow(cse25, 0.36899999999999999 - 0.0060000000000000001 * cse26) * cse38 + cse39 * std::pow(state.T, -0.025999999999999999);
+		const amrex::Real cse41 = cse34 + 8.9099999999999997e-5;
+		const amrex::Real cse42 = 0.20000000000000001 * cse40 * std::exp(-326.58554056823999 * cse6);
+		const amrex::Real cse43 = 0.19999999999999998 * cse34 * cse37 * std::exp(-326.58554056824005 * cse6) +
+					  0.066666666666666666 * cse37 * cse40 * std::exp(-425.45208811218492 * cse6) + cse41 * cse42;
+		const amrex::Real cse44 = cse37 + 1.7499999999999998e-5;
+		const amrex::Real cse45 = cse40 + 1.34e-10;
+		const amrex::Real cse46 = 0.59999999999999998 * cse34 * std::exp(-227.71899302429512 * cse6);
+		const amrex::Real cse47 = cse42 * cse44 + cse44 * cse46 + cse45 * cse46;
+		const amrex::Real cse48 =
+		    1.0 / ((1.0 / 3.0) * cse37 * cse45 * std::exp(-98.866547543944918 * cse6) + cse41 * cse44 + cse41 * cse45 + cse43 + cse47);
+		const amrex::Real cse49 = cse10 * ism_metallicity;
+		const amrex::Real cse50 = std::max(1.0, cmb_temperature);
+		const amrex::Real cse51 = 1.0 / cse50;
+		const amrex::Real cse52 = std::sqrt(cse50);
+		const amrex::Real cse53 = 1.0 / cse52;
+		const amrex::Real cse54 = std::log(0.0001 * cse50);
+		const amrex::Real cse55 = std::log(cse22 * cse52 + 50);
+		const amrex::Real cse56 = (1.0 / 100.0) * cse50;
+		const amrex::Real cse57 = std::log(cse56);
+		const amrex::Real cse58 = cse27 * std::pow(cse56, 0.0086999999999999994 * cse57 + 0.12809999999999999) + cse28 * cse53;
+		const amrex::Real cse59 = cse58 * std::exp(-91.261428502102987 * cse51);
+		const amrex::Real cse60 =
+		    cse38 * std::pow(cse56, 0.36899999999999999 - 0.0060000000000000001 * cse57) + cse39 * std::pow(cse50, -0.025999999999999999);
+		const amrex::Real cse61 = cse35 * std::pow(cse56, 0.755 - 0.16 * cse57) + cse36 * std::pow(cse50, 0.92600000000000005);
+		const amrex::Real cse62 =
+		    cse32 * std::pow(cse56, 0.41899999999999998 - 0.0030000000000000001 * cse57) + cse33 * std::pow(cse50, -0.074999999999999997);
+		const amrex::Real cse63 = cse62 + 8.9099999999999997e-5;
+		const amrex::Real cse64 = 0.20000000000000001 * cse60 * std::exp(-326.58554056823999 * cse51);
+		const amrex::Real cse65 = 0.066666666666666666 * cse60 * cse61 * std::exp(-425.45208811218492 * cse51) +
+					  0.19999999999999998 * cse61 * cse62 * std::exp(-326.58554056824005 * cse51) + cse63 * cse64;
+		const amrex::Real cse66 = cse61 + 1.7499999999999998e-5;
+		const amrex::Real cse67 = cse60 + 1.34e-10;
+		const amrex::Real cse68 = 0.59999999999999998 * cse62 * std::exp(-227.71899302429512 * cse51);
+		const amrex::Real cse69 = cse64 * cse66 + cse66 * cse68 + cse67 * cse68;
+		const amrex::Real cse70 =
+		    1.0 / ((1.0 / 3.0) * cse61 * cse67 * std::exp(-98.866547543944918 * cse51) + cse63 * cse66 + cse63 * cse67 + cse65 + cse69);
+		const amrex::Real cse71 = 1.0 * dust_kappa * rho_gas;
+		const amrex::Real cse72 = state.c_hat * state.rn[2 * 0 + 1];
 		ydot[0] = -cse8;
 		ydot[1] = cse8;
 		ydot[2] = cse8;
 		ydot[3] =
 		    2.5316840555840673e-29 * cse0 * energy_switch * photoheating_switch * state.xn[0] - 1.27251276978816e-21 * cse7 * energy_switch +
 		    energy_switch *
-			(-3.6800000000000004e-21 *
-			     std::pow(10, cse15 * (cse15 * (cse15 * (cse15 * (cse15 * (0.0076600000000000001 - 0.0050800000000000003 * cse15) +
-									      0.11799999999999999) -
-								     0.505) +
-							    0.81599999999999995) -
-						   0.58599999999999997) +
-					      0.69199999999999995) *
-			     cse11 * cse14 * ism_metallicity * nebular_cooling_switch * std::exp(-38600.0 * cse6) /
-			     (cse5 * (0.12 * std::pow((1.0 / 100.0) * cse14, 0.38 - 0.12 * cse15) + 1)) +
+			(-std::pow(10,
+				   cse16 * (cse16 * (cse16 * (cse16 * (cse16 * (0.0076600000000000001 - 0.0050800000000000003 * cse16) + 0.11799999999999999) -
+							      0.505) +
+						     0.81599999999999995) -
+					    0.58599999999999997) +
+				       0.69199999999999995) *
+			     cse18 * std::exp(-38600.0 * cse6) / (cse5 * (0.12 * std::pow(cse17, 0.38 - 0.12 * cse16) + 1)) +
 			 8.8400000000000007e-25 * G0 * cse12 * ism_metallicity * pe_heating_switch *
-			     (5.7848601524830664e-5 * ((cse16) ? (std::pow(state.T, 0.69999999999999996)) : (630.957344480193)) /
-				  (0.00040000000000000002 * cse17 * cse18 + 1) +
-			      0.0487 / (0.0066345563665155339 * std::pow(cse14, -0.72999999999999998) * std::pow(cse17, 0.72999999999999998) + 1)) +
+			     (5.7848601524830664e-5 * ((cse19) ? (std::pow(state.T, 0.69999999999999996)) : (630.957344480193)) /
+				  (0.00040000000000000002 * cse20 * cse21 + 1) +
+			      0.0487 / (0.0066345563665155339 * std::pow(cse14, -0.72999999999999998) * std::pow(cse20, 0.72999999999999998) + 1)) +
 			 1.6022000000000001e-11 * cr_heating_switch * cr_ionization_rate_HI * cse10 -
-			 2.1797419707376752e-19 * cse10 * cse14 * lya_cooling_switch * std::pow(state.T, 0.14999999999999999) * std::exp(-118400.0 * cse6) /
+			 cse15 * std::pow(state.T, 0.14999999999999999) * std::exp(-118400.0 * cse6) /
 			     (0.00088240812266906664 * std::pow(state.T, 0.65000000000000002) + 1) -
-			 1.8998126555754158e-31 * cse13 * cse14 * grain_recombination_cooling_switch * std::pow(state.T, 0.45350000000000001 + 2.234 / cse19) *
-			     std::exp(cse19 * (1.4419999999999999 - 0.050889999999999998 * cse19)) -
+			 cse24 * std::pow(state.T, 0.45350000000000001 + 2.234 / cse23) *
+			     std::exp(cse23 * (1.4419999999999999 - 0.050889999999999998 * cse23)) -
 			 1.8551e-27 * cse5 * cse9 * ion_ff_cooling_switch -
 			 cse9 * recombination_cooling_switch * ((state.T < 100) ? (0.0) : (8.4219589e-26 * std::pow(state.T, 0.10999999999999999))) -
-			 fine_structure_cooling_switch *
-			     (cse10 * ism_metallicity * (7.6441933459200008e-23 * cse29 * cse34 + 8.9641728000000019e-22 * cse33 * cse34) +
-			      9.2736000000000017e-24 * cse13 * cse23 / (cse22 + 2 * cse23 + 2.3e-6)));
-		ydot[4] = -cse0 * cse35 - cse2;
-		ydot[5] = -cse1 * cse36 - cse35 * cse36;
+			 fine_structure_cooling_switch * (cse30 * cse31 / (cse29 + 2 * cse30 + 2.3e-6) +
+							  cse49 * (7.6441933459200008e-23 * cse43 * cse48 + 8.9641728000000019e-22 * cse47 * cse48)) +
+			 ((cmb_temperature > 0)
+			      ? (std::pow(10, cse54 * (cse54 * (cse54 * (cse54 * (cse54 * (0.0076600000000000001 - 0.0050800000000000003 * cse54) +
+										  0.11799999999999999) -
+									 0.505) +
+								0.81599999999999995) -
+						       0.58599999999999997) +
+						  0.69199999999999995) *
+				     cse18 * cse53 * std::exp(-38600.0 * cse51) / (0.12 * std::pow(cse17, 0.38 - 0.12 * cse54) + 1) +
+				 cse15 * std::pow(cse50, 0.14999999999999999) * std::exp(-118400.0 * cse51) /
+				     (0.00088240812266906664 * std::pow(cse50, 0.65000000000000002) + 1) +
+				 cse24 * std::pow(cse50, 0.45350000000000001 + 2.234 / cse55) *
+				     std::exp(cse55 * (1.4419999999999999 - 0.050889999999999998 * cse55)) +
+				 fine_structure_cooling_switch * (cse31 * cse59 / (cse58 + 2 * cse59 + 2.3e-6) +
+								  cse49 * (7.6441933459200008e-23 * cse65 * cse70 + 8.9641728000000019e-22 * cse69 * cse70)))
+			      : (0.0)));
+		ydot[4] = -cse0 * cse71 - cse2;
+		ydot[5] = -cse1 * cse72 - cse71 * cse72;
 		// $$JAFF END
 		// the energy's row: jaff's dE/dt, with E = rho e
 		ydot[NumSpec] /= state.rho;
@@ -335,6 +390,7 @@ struct ThermophotochemistryISMGenerated {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static auto heating_cooling_rate(const BurnT &state, [[maybe_unused]] const Params &p) -> amrex::Real
 	{
 		// $$JAFF REPEAT idx, parameter IN parameters
+		[[maybe_unused]] const amrex::Real cmb_temperature = p.cmb_temperature;
 		[[maybe_unused]] const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
 		[[maybe_unused]] const amrex::Real cr_heating_switch = p.cr_heating_switch;
 		[[maybe_unused]] const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
@@ -372,53 +428,104 @@ struct ThermophotochemistryISMGenerated {
 				      std::max(cse5 * xe_cie_interp2d(cse5, state.T),
 					       1949943.9399175795 * std::sqrt(cr_ionization_rate_HI * cse5 *
 									      std::pow(cse7, 0.69999999999999996 * recombination_temperature_dependent))))));
-		const amrex::Real cse9 = std::log(cse7);
-		const amrex::Real cse10 = state.T < 10000.0;
-		const amrex::Real cse11 = G0 * ((cse10) ? (cse0) : (100.0));
-		const amrex::Real cse12 = 1.0 / cse8;
-		const amrex::Real cse13 = std::log(G0 * cse0 * cse12 + 50);
-		const amrex::Real cse14 = (1.0 / 100.0) * state.T;
-		const amrex::Real cse15 = std::log(cse14);
-		const amrex::Real cse16 = 7.5799999999999997e-10 * std::pow(cse14, 0.0086999999999999994 * cse15 + 0.12809999999999999) * cse2 +
-					  4.5299999999999998e-6 * std::sqrt(cse3) * cse8;
-		const amrex::Real cse17 = cse16 * std::exp(-91.261428502102987 * cse3);
-		const amrex::Real cse18 = 3.5700000000000001e-10 * std::pow(cse14, 0.41899999999999998 - 0.0030000000000000001 * cse15) * cse2 +
-					  5.1199999999999999e-10 * cse8 * std::pow(state.T, -0.074999999999999997);
-		const amrex::Real cse19 = 4.34e-10 * std::pow(cse14, 0.755 - 0.16 * cse15) * cse2 + 1.08e-14 * cse8 * std::pow(state.T, 0.92600000000000005);
-		const amrex::Real cse20 = 3.1899999999999998e-10 * std::pow(cse14, 0.36899999999999999 - 0.0060000000000000001 * cse15) * cse2 +
-					  4.8599999999999998e-10 * cse8 * std::pow(state.T, -0.025999999999999999);
-		const amrex::Real cse21 = cse18 + 8.9099999999999997e-5;
-		const amrex::Real cse22 = 0.20000000000000001 * cse20 * std::exp(-326.58554056823999 * cse3);
-		const amrex::Real cse23 = 0.19999999999999998 * cse18 * cse19 * std::exp(-326.58554056824005 * cse3) +
-					  0.066666666666666666 * cse19 * cse20 * std::exp(-425.45208811218492 * cse3) + cse21 * cse22;
-		const amrex::Real cse24 = cse19 + 1.7499999999999998e-5;
-		const amrex::Real cse25 = cse20 + 1.34e-10;
-		const amrex::Real cse26 = 0.59999999999999998 * cse18 * std::exp(-227.71899302429512 * cse3);
-		const amrex::Real cse27 = cse22 * cse24 + cse24 * cse26 + cse25 * cse26;
+		const amrex::Real cse9 = 2.1797419707376752e-19 * cse2 * cse8 * lya_cooling_switch;
+		const amrex::Real cse10 = std::log(cse7);
+		const amrex::Real cse11 = (1.0 / 100.0) * cse8;
+		const amrex::Real cse12 = 3.6800000000000004e-21 * cse4 * cse8 * ism_metallicity * nebular_cooling_switch;
+		const amrex::Real cse13 = state.T < 10000.0;
+		const amrex::Real cse14 = G0 * ((cse13) ? (cse0) : (100.0));
+		const amrex::Real cse15 = 1.0 / cse8;
+		const amrex::Real cse16 = G0 * cse15;
+		const amrex::Real cse17 = std::log(cse0 * cse16 + 50);
+		const amrex::Real cse18 = 1.8998126555754158e-31 * cse6 * cse8 * grain_recombination_cooling_switch;
+		const amrex::Real cse19 = (1.0 / 100.0) * state.T;
+		const amrex::Real cse20 = std::log(cse19);
+		const amrex::Real cse21 = 7.5799999999999997e-10 * cse2;
+		const amrex::Real cse22 = 4.5299999999999998e-6 * cse8;
+		const amrex::Real cse23 = std::pow(cse19, 0.0086999999999999994 * cse20 + 0.12809999999999999) * cse21 + cse22 * std::sqrt(cse3);
+		const amrex::Real cse24 = cse23 * std::exp(-91.261428502102987 * cse3);
+		const amrex::Real cse25 = 9.2736000000000017e-24 * cse6;
+		const amrex::Real cse26 = 3.5700000000000001e-10 * cse2;
+		const amrex::Real cse27 = 5.1199999999999999e-10 * cse8;
 		const amrex::Real cse28 =
-		    1.0 / ((1.0 / 3.0) * cse19 * cse25 * std::exp(-98.866547543944918 * cse3) + cse21 * cse24 + cse21 * cse25 + cse23 + cse27);
+		    std::pow(cse19, 0.41899999999999998 - 0.0030000000000000001 * cse20) * cse26 + cse27 * std::pow(state.T, -0.074999999999999997);
+		const amrex::Real cse29 = 4.34e-10 * cse2;
+		const amrex::Real cse30 = 1.08e-14 * cse8;
+		const amrex::Real cse31 = std::pow(cse19, 0.755 - 0.16 * cse20) * cse29 + cse30 * std::pow(state.T, 0.92600000000000005);
+		const amrex::Real cse32 = 3.1899999999999998e-10 * cse2;
+		const amrex::Real cse33 = 4.8599999999999998e-10 * cse8;
+		const amrex::Real cse34 =
+		    std::pow(cse19, 0.36899999999999999 - 0.0060000000000000001 * cse20) * cse32 + cse33 * std::pow(state.T, -0.025999999999999999);
+		const amrex::Real cse35 = cse28 + 8.9099999999999997e-5;
+		const amrex::Real cse36 = 0.20000000000000001 * cse34 * std::exp(-326.58554056823999 * cse3);
+		const amrex::Real cse37 = 0.19999999999999998 * cse28 * cse31 * std::exp(-326.58554056824005 * cse3) +
+					  0.066666666666666666 * cse31 * cse34 * std::exp(-425.45208811218492 * cse3) + cse35 * cse36;
+		const amrex::Real cse38 = cse31 + 1.7499999999999998e-5;
+		const amrex::Real cse39 = cse34 + 1.34e-10;
+		const amrex::Real cse40 = 0.59999999999999998 * cse28 * std::exp(-227.71899302429512 * cse3);
+		const amrex::Real cse41 = cse36 * cse38 + cse38 * cse40 + cse39 * cse40;
+		const amrex::Real cse42 =
+		    1.0 / ((1.0 / 3.0) * cse31 * cse39 * std::exp(-98.866547543944918 * cse3) + cse35 * cse38 + cse35 * cse39 + cse37 + cse41);
+		const amrex::Real cse43 = cse2 * ism_metallicity;
+		const amrex::Real cse44 = std::max(1.0, cmb_temperature);
+		const amrex::Real cse45 = 1.0 / cse44;
+		const amrex::Real cse46 = std::sqrt(cse44);
+		const amrex::Real cse47 = 1.0 / cse46;
+		const amrex::Real cse48 = std::log(0.0001 * cse44);
+		const amrex::Real cse49 = std::log(cse16 * cse46 + 50);
+		const amrex::Real cse50 = (1.0 / 100.0) * cse44;
+		const amrex::Real cse51 = std::log(cse50);
+		const amrex::Real cse52 = cse21 * std::pow(cse50, 0.0086999999999999994 * cse51 + 0.12809999999999999) + cse22 * cse47;
+		const amrex::Real cse53 = cse52 * std::exp(-91.261428502102987 * cse45);
+		const amrex::Real cse54 =
+		    cse32 * std::pow(cse50, 0.36899999999999999 - 0.0060000000000000001 * cse51) + cse33 * std::pow(cse44, -0.025999999999999999);
+		const amrex::Real cse55 = cse29 * std::pow(cse50, 0.755 - 0.16 * cse51) + cse30 * std::pow(cse44, 0.92600000000000005);
+		const amrex::Real cse56 =
+		    cse26 * std::pow(cse50, 0.41899999999999998 - 0.0030000000000000001 * cse51) + cse27 * std::pow(cse44, -0.074999999999999997);
+		const amrex::Real cse57 = cse56 + 8.9099999999999997e-5;
+		const amrex::Real cse58 = 0.20000000000000001 * cse54 * std::exp(-326.58554056823999 * cse45);
+		const amrex::Real cse59 = 0.066666666666666666 * cse54 * cse55 * std::exp(-425.45208811218492 * cse45) +
+					  0.19999999999999998 * cse55 * cse56 * std::exp(-326.58554056824005 * cse45) + cse57 * cse58;
+		const amrex::Real cse60 = cse55 + 1.7499999999999998e-5;
+		const amrex::Real cse61 = cse54 + 1.34e-10;
+		const amrex::Real cse62 = 0.59999999999999998 * cse56 * std::exp(-227.71899302429512 * cse45);
+		const amrex::Real cse63 = cse58 * cse60 + cse60 * cse62 + cse61 * cse62;
+		const amrex::Real cse64 =
+		    1.0 / ((1.0 / 3.0) * cse55 * cse61 * std::exp(-98.866547543944918 * cse45) + cse57 * cse60 + cse57 * cse61 + cse59 + cse63);
 		return energy_switch *
-		       (-3.6800000000000004e-21 *
-			    std::pow(10, cse9 * (cse9 * (cse9 * (cse9 * (cse9 * (0.0076600000000000001 - 0.0050800000000000003 * cse9) + 0.11799999999999999) -
-								 0.505) +
-							 0.81599999999999995) -
-						 0.58599999999999997) +
-					     0.69199999999999995) *
-			    cse4 * cse8 * ism_metallicity * nebular_cooling_switch * std::exp(-38600.0 * cse3) /
-			    (cse0 * (0.12 * std::pow((1.0 / 100.0) * cse8, 0.38 - 0.12 * cse9) + 1)) +
+		       (-std::pow(10,
+				  cse10 * (cse10 * (cse10 * (cse10 * (cse10 * (0.0076600000000000001 - 0.0050800000000000003 * cse10) + 0.11799999999999999) -
+							     0.505) +
+						    0.81599999999999995) -
+					   0.58599999999999997) +
+				      0.69199999999999995) *
+			    cse12 * std::exp(-38600.0 * cse3) / (cse0 * (0.12 * std::pow(cse11, 0.38 - 0.12 * cse10) + 1)) +
 			8.8400000000000007e-25 * G0 * cse5 * ism_metallicity * pe_heating_switch *
-			    (5.7848601524830664e-5 * ((cse10) ? (std::pow(state.T, 0.69999999999999996)) : (630.957344480193)) /
-				 (0.00040000000000000002 * cse11 * cse12 + 1) +
-			     0.0487 / (0.0066345563665155339 * std::pow(cse11, 0.72999999999999998) * std::pow(cse8, -0.72999999999999998) + 1)) +
+			    (5.7848601524830664e-5 * ((cse13) ? (std::pow(state.T, 0.69999999999999996)) : (630.957344480193)) /
+				 (0.00040000000000000002 * cse14 * cse15 + 1) +
+			     0.0487 / (0.0066345563665155339 * std::pow(cse14, 0.72999999999999998) * std::pow(cse8, -0.72999999999999998) + 1)) +
 			1.6022000000000001e-11 * cr_heating_switch * cr_ionization_rate_HI * cse2 - 1.8551e-27 * cse0 * cse1 * ion_ff_cooling_switch -
 			cse1 * recombination_cooling_switch * ((state.T < 100) ? (0.0) : (8.4219589e-26 * std::pow(state.T, 0.10999999999999999))) -
-			2.1797419707376752e-19 * cse2 * cse8 * lya_cooling_switch * std::pow(state.T, 0.14999999999999999) * std::exp(-118400.0 * cse3) /
+			cse18 * std::pow(state.T, 0.45350000000000001 + 2.234 / cse17) * std::exp(cse17 * (1.4419999999999999 - 0.050889999999999998 * cse17)) -
+			cse9 * std::pow(state.T, 0.14999999999999999) * std::exp(-118400.0 * cse3) /
 			    (0.00088240812266906664 * std::pow(state.T, 0.65000000000000002) + 1) -
-			1.8998126555754158e-31 * cse6 * cse8 * grain_recombination_cooling_switch * std::pow(state.T, 0.45350000000000001 + 2.234 / cse13) *
-			    std::exp(cse13 * (1.4419999999999999 - 0.050889999999999998 * cse13)) -
-			fine_structure_cooling_switch *
-			    (9.2736000000000017e-24 * cse17 * cse6 / (cse16 + 2 * cse17 + 2.3e-6) +
-			     cse2 * ism_metallicity * (7.6441933459200008e-23 * cse23 * cse28 + 8.9641728000000019e-22 * cse27 * cse28)));
+			fine_structure_cooling_switch * (cse24 * cse25 / (cse23 + 2 * cse24 + 2.3e-6) +
+							 cse43 * (7.6441933459200008e-23 * cse37 * cse42 + 8.9641728000000019e-22 * cse41 * cse42)) +
+			((cmb_temperature > 0)
+			     ? (std::pow(10, cse48 * (cse48 * (cse48 * (cse48 * (cse48 * (0.0076600000000000001 - 0.0050800000000000003 * cse48) +
+										 0.11799999999999999) -
+									0.505) +
+							       0.81599999999999995) -
+						      0.58599999999999997) +
+						 0.69199999999999995) *
+				    cse12 * cse47 * std::exp(-38600.0 * cse45) / (0.12 * std::pow(cse11, 0.38 - 0.12 * cse48) + 1) +
+				cse18 * std::pow(cse44, 0.45350000000000001 + 2.234 / cse49) *
+				    std::exp(cse49 * (1.4419999999999999 - 0.050889999999999998 * cse49)) +
+				std::pow(cse44, 0.14999999999999999) * cse9 * std::exp(-118400.0 * cse45) /
+				    (0.00088240812266906664 * std::pow(cse44, 0.65000000000000002) + 1) +
+				fine_structure_cooling_switch * (cse25 * cse53 / (cse52 + 2 * cse53 + 2.3e-6) +
+								 cse43 * (7.6441933459200008e-23 * cse59 * cse64 + 8.9641728000000019e-22 * cse63 * cse64)))
+			     : (0.0)));
 		// $$JAFF END
 	}
 
@@ -448,9 +555,12 @@ struct ThermophotochemistryISMGenerated {
 		deos[2] = cse0;
 		deos[3] = 2.0709734999999996e-16 * state.xn[0] + 2.0709734999999996e-16 * state.xn[1] + 2.0709734999999996e-16 * state.xn[2];
 		// $$JAFF END
-		// the relative step of a forward difference, sqrt of the machine epsilon; the species steps are relative to the
-		// total density, so that a trace species gets a step that registers
-		const amrex::Real rel_step = std::sqrt(std::numeric_limits<amrex::Real>::epsilon());
+		// the relative step of a forward difference, sqrt of the machine epsilon. A species step is relative to the
+		// species, as a step relative to the total density would change a trace species by a large fraction and bias
+		// the difference by the curvature of the rate; it is at least epsilon times the total density, so that a species
+		// at zero still gets a step.
+		const amrex::Real eps = std::numeric_limits<amrex::Real>::epsilon();
+		const amrex::Real rel_step = std::sqrt(eps);
 		amrex::Real ntot = 0.0;
 		for (int j = 0; j < NumSpec; ++j) {
 			ntot += std::abs(state.xn[j]);
@@ -462,9 +572,9 @@ struct ThermophotochemistryISMGenerated {
 		s.T = state.T;
 		// one line per species: REPEAT emits each line of its body for all the items before the next line
 		// $$JAFF REPEAT idx, species_index IN cooling_species
-		jac(NumSpec, 0) += CoolingSpeciesDerivative(state, p, s, x0, 0, rel_step * amrex::max(std::abs(state.xn[0]), ntot));
-		jac(NumSpec, 1) += CoolingSpeciesDerivative(state, p, s, x0, 1, rel_step * amrex::max(std::abs(state.xn[1]), ntot));
-		jac(NumSpec, 2) += CoolingSpeciesDerivative(state, p, s, x0, 2, rel_step * amrex::max(std::abs(state.xn[2]), ntot));
+		jac(NumSpec, 0) += CoolingSpeciesDerivative(state, p, s, x0, 0, rel_step * amrex::max(std::abs(state.xn[0]), eps * ntot));
+		jac(NumSpec, 1) += CoolingSpeciesDerivative(state, p, s, x0, 1, rel_step * amrex::max(std::abs(state.xn[1]), eps * ntot));
+		jac(NumSpec, 2) += CoolingSpeciesDerivative(state, p, s, x0, 2, rel_step * amrex::max(std::abs(state.xn[2]), eps * ntot));
 		// $$JAFF END
 		for (int j = 0; j < NumSpec; ++j) {
 			jac(NumSpec, j) -= dx_dT * deos[j] / deos[NumSpec];
@@ -484,6 +594,7 @@ struct ThermophotochemistryISMGenerated {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void jac(const BurnT &state, [[maybe_unused]] const Params &p, MatrixType &jac)
 	{
 		// $$JAFF REPEAT idx, parameter IN parameters
+		const amrex::Real cmb_temperature = p.cmb_temperature;
 		const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
 		const amrex::Real cr_heating_switch = p.cr_heating_switch;
 		const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
