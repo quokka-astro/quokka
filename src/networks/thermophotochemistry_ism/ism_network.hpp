@@ -14,8 +14,9 @@
 /// network.dust_kappa), and the absorbed energy also leaves the simulation, so ChemBandDustHeating is false. The burn
 /// runs on an ISMPhotochemBurnState, which carries the FUV field G0 [Habing units] of the cell.
 ///
-/// The network has no analytic Jacobian: a problem that uses it must set Microphysics_Traits::analytic_jacobian = false,
-/// so that the burn uses finite differences.
+/// Its Jacobian is analytic except for the heating and cooling not tied to a reaction (the .jfunc's heatingCoolingRate:
+/// the ISM terms, recombination and free-free cooling), which jac differentiates by forward differences
+/// (cooling_jacobian = "numerical" in jaffgen.toml).
 
 #include "networks/thermophotochemistry_ism/network.hpp"
 

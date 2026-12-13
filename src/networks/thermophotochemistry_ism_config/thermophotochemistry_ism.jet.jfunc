@@ -1,6 +1,6 @@
 # The rates of the ISM thermophotochemistry network. The physics, with every equation and coefficient, is in
-# docs/markdown/ism_cooling.md. The rates follow src/cooling/ISMCooling.hpp and the hand-written network
-# src/networks/thermophotochemistry_ism_handwritten/network.hpp of Quokka PR #2460.
+# docs/markdown/ism_cooling.md. The rates follow src/cooling/ISMCooling.hpp and the hand-written network it replaces,
+# src/networks/thermophotochemistry_ism_handwritten/network.hpp on branch chong/rigel-cooling (Quokka PR #2460).
 #
 # Runtime parameters (read from network.<name>, defaults in jaffgen.toml): the switches (1 on, 0 off), which multiply
 # their terms; ism_metallicity Z' = Z / Z_sun; cr_ionization_rate_HI [s^-1]; dust_kappa, the gray dust opacity to
