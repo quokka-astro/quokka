@@ -662,8 +662,9 @@ auto RunRatesMode() -> int
 		}
 		if (!(diff <= rtol * r[20])) {
 			if (failures < max_reports) {
-				std::cout << "  n_H = " << nH << ", T = " << state.T << ", x_H+ = " << xHp << ", G0 = " << state.G0 << ", cmb = " << p.cmb_temperature
-					  << ": heating_cooling_rate " << got << ", reference " << r[19] << " (scale " << r[20] << ")\n";
+				std::cout << "  n_H = " << nH << ", T = " << state.T << ", x_H+ = " << xHp << ", G0 = " << state.G0
+					  << ", cmb = " << p.cmb_temperature << ": heating_cooling_rate " << got << ", reference " << r[19] << " (scale "
+					  << r[20] << ")\n";
 			}
 			++failures;
 		}
