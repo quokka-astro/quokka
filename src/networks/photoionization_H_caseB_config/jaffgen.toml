@@ -6,4 +6,4 @@ label = "PhotoionizationHCaseB"
 bands = [13.6, 26.0]
 profile_index = 0
 mode = "nph"
-rsl = "c_hat"
+c = "c_hat"
