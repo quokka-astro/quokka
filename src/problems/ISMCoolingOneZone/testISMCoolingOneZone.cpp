@@ -244,8 +244,8 @@ auto CheckJacobian(const GasState &g, bool photons) -> int
 			const Real err = std::abs(fd - jac(row, col));
 			if (!(err <= jac_rtol * std::abs(jac(row, col)) + fd_noise_floor * row_scale / std::abs(Variable(state, col)))) {
 				if (failures < max_reports) {
-					std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": jac(" << row << ", " << col << ") = " << jac(row, col)
-						  << ", finite difference " << fd << '\n';
+					std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": jac(" << row << ", " << col
+						  << ") = " << jac(row, col) << ", finite difference " << fd << '\n';
 				}
 				++failures;
 			}
