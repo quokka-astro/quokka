@@ -45,6 +45,7 @@
 #include "microphysics/burner.hpp"
 #include "microphysics/microphysics_traits.hpp"
 #include "networks/thermophotochemistry_ism_handwritten/network.hpp"
+#include "networks/thermophotochemistry_ism/ism_network.hpp"
 #include "radiation/photochemistry.hpp"
 #include "util/fextract.hpp"
 #include "util/fundamental_constants.hpp"
@@ -341,6 +342,37 @@ auto CheckEnergySum(const GasState &g) -> int
 	return 0;
 }
 
+/// The right-hand side of the jaff-generated network (ThermophotochemistryISM) must equal that of the hand-written one to round-off. Prints the
+/// largest relative difference of each state. TODO: temporary, until the generated network replaces the hand-written one.
+constexpr Real generated_rtol = 1.0e-12;
+auto CheckGeneratedRhs(const GasState &g, bool photons) -> int
+{
+	using Generated = quokka::networks::ThermophotochemistryISM;
+	const IsmBurnState state = MakeState(g, photons);
+	RhsVector expected{};
+	Network::rhs(state, TestParams(), expected);
+	Generated::Params gp = Generated::Parameters();
+	gp.dust_kappa = dust_kappa_test;
+	RhsVector got{};
+	Generated::rhs(state, gp, got);
+	int failures = 0;
+	Real worst = 0.0;
+	for (int i = 0; i < neqs; ++i) {
+		const Real diff = std::abs(got[i] - expected[i]);
+		const Real scale = amrex::max(std::abs(got[i]), std::abs(expected[i]));
+		if (scale > 0.0) {
+			worst = amrex::max(worst, diff / scale);
+		}
+		if (!(diff <= generated_rtol * scale)) {
+			std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": rhs[" << i << "] generated " << got[i] << ", hand-written "
+				  << expected[i] << '\n';
+			++failures;
+		}
+	}
+	std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": largest relative difference of the generated rhs " << worst << '\n';
+	return failures;
+}
+
 } // namespace
 
 /// The gas of every cell along x, in cell order: number densities and temperature from the pure-H photochemistry EOS, as the burn sees them.
@@ -540,7 +572,7 @@ auto RunJacobianMode() -> int
 		const int branch_failures = CheckBranch(g);
 		const int jac_failures = CheckJacobian(g, true) + CheckJacobian(g, false);
 		const int ism_failures = CheckIsmTerms(g);
-		const int sum_failures = CheckEnergySum(g);
+		const int sum_failures = CheckEnergySum(g) + CheckGeneratedRhs(g, true) + CheckGeneratedRhs(g, false);
 		std::cout << "ISMCoolingOneZone " << g.name << ": " << branch_failures << " branch, " << jac_failures << " Jacobian entries, " << ism_failures
 			  << " ISM-term partials and " << sum_failures << " energy sums failed\n";
 		failures += branch_failures + jac_failures + ism_failures + sum_failures;

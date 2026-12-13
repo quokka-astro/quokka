@@ -1,0 +1,34 @@
+[network]
+# the network's type name in Quokka (quokka::networks::ThermophotochemistryISMGenerated); network.hpp of
+# thermophotochemistry_ism wraps it as ThermophotochemistryISM
+label = "ThermophotochemistryISMGenerated"
+# read from the burn state (ISMPhotochemBurnState): the FUV field G0 [Habing units] of the cell, and the gas density
+# rho_gas = state.rho [g cm^-3] for the dust absorption (the .jfunc's rho would be the mass of the network's species only)
+state_variables = { G0 = "G0", rho_gas = "rho" }
+# no analytic Jacobian: the burn uses finite differences (Microphysics_Traits::analytic_jacobian = false)
+analytic_jacobian = false
+
+[network.radiation]
+bands = [13.6, 26.0]
+profile_index = 0
+mode = "nph"
+rsl = "c_hat"
+
+# The defaults of the runtime parameters, read from network.<name>
+[network.parameters]
+recombination_switch = 1.0
+recombination_temperature_dependent = 1.0
+collisional_ionization_switch = 1.0
+energy_switch = 1.0
+photoheating_switch = 1.0
+recombination_cooling_switch = 1.0
+ion_ff_cooling_switch = 1.0
+ism_metallicity = 1.0
+cr_ionization_rate_HI = 1.78e-18
+lya_cooling_switch = 1.0
+nebular_cooling_switch = 1.0
+fine_structure_cooling_switch = 1.0
+grain_recombination_cooling_switch = 1.0
+pe_heating_switch = 1.0
+cr_heating_switch = 1.0
+dust_kappa = 0.0

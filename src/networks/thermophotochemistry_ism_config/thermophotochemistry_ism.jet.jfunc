@@ -1,0 +1,156 @@
+# The rates of the ISM thermophotochemistry network. The physics, with every equation and coefficient, is in
+# docs/markdown/ism_cooling.md. The rates follow src/cooling/ISMCooling.hpp and the hand-written network
+# src/networks/thermophotochemistry_ism_handwritten/network.hpp of Quokka PR #2460.
+#
+# Runtime parameters (read from network.<name>, defaults in jaffgen.toml): the switches (1 on, 0 off), which multiply
+# their terms; ism_metallicity Z' = Z / Z_sun; cr_ionization_rate_HI [s^-1]; dust_kappa, the gray dust opacity to
+# the LyC photons [cm^2 g^-1]. From the burn state: G0, the FUV field of the cell [Habing units], and rho_gas, the
+# gas density [g cm^-3].
+#
+# Density symbols follow jaff's charge encoding: n_H is H, n_Hj is H+, n_e the electrons.
+
+@var kB = 1.380649e-16   # Boltzmann's constant, erg/K
+@var eV = 1.602176634e-12   # 1 eV in erg
+@var x_C_tot = 1.6e-4   # carbon abundance per H, times Z'
+@var x_O_tot = 3.2e-4   # oxygen abundance per H, times Z'
+@var ne_floor = 1.0e-30   # floor on n_e^max [cm^-3], keeps the rates finite without gas
+@var E_CR = 1.6022e-11   # heat per cosmic-ray ionization, erg
+
+# Radiation band edges [eV] and the mean photon energy of a flat photon-number spectrum (profile_index = 0). They
+# must equal [network.radiation] in jaffgen.toml.
+@var Eband_lo = 13.6
+@var Eband_hi = 26.0
+@var Eavg0 = Eband_lo * Eband_hi * log(Eband_hi / Eband_lo) / (Eband_hi - Eband_lo)
+
+# ---------------------------------------------------------------------------------------------------------------
+# Chemistry
+
+# Case B recombination coefficient [cm^3 s^-1]; recombination_temperature_dependent = 0 makes it the constant 2.63e-13.
+@function alphaB(tgas, recombination_temperature_dependent)
+    @return 2.63e-13 * (tgas / 1.0e4)**(-0.7 * recombination_temperature_dependent)
+
+# Reaction 1: H+ + e- -> H
+@function chemRate1(tgas, recombination_switch, recombination_temperature_dependent)
+    @return recombination_switch * alphaB(tgas, recombination_temperature_dependent)
+
+# Reaction 2: H + e- -> H+ + e- + e- (Krumholz et al. 2007)
+@function chemRate2(tgas, collisional_ionization_switch)
+    @return collisional_ionization_switch * 5.84e-11 * sqrt(tgas) * exp(-2.18e-11 / (kB * tgas))
+
+# Reaction 0: H -> H+ + e-. The photon's energy above 13.6 eV heats the gas.
+@function deltaE0(energy_switch, photoheating_switch)
+    @return energy_switch * photoheating_switch * (Eavg0 - 13.6) * eV
+
+# Reaction 2: each collisional ionization removes 13.6 eV from the gas.
+@function deltaE2(energy_switch)
+    @return -energy_switch * 13.6 * eV
+
+# Dust absorbs the LyC photons with the gray opacity dust_kappa [cm^2 g^-1] of the gas, of density rho_gas (the burn
+# state's rho). The absorbed energy leaves the simulation.
+@function globalAbsorptionCoefficient(rho_gas, dust_kappa)
+    @return dust_kappa * rho_gas
+
+# ---------------------------------------------------------------------------------------------------------------
+# ISM cooling and heating, erg cm^-3 s^-1, all >= 0. nHI and nHp are the H and H+ densities clamped at 0, ne is n_e^max.
+
+# Electron density of the cooling and heating rates (ism_cooling.md Sect. 6.9): the largest of the H+ density, the
+# CIE value from the Grackle table, the C+ electrons, and the CR floor sqrt(zeta n_H / alpha_B); at least ne_floor.
+@function electronDensityMax(nHI, nHp, tgas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent)
+    nH = nHI + nHp
+    cie = xe_cie_interp2d(nH, tgas) * nH
+    cplus = x_C_tot * ism_metallicity * nH
+    cr = sqrt(cr_ionization_rate_HI * nH / alphaB(tgas, recombination_temperature_dependent))
+    @return Max(nHp, cie, cplus, cr, ne_floor)
+
+# Ly-alpha cooling by collisional excitation of HI (NCR Eq. 42)
+@function lyaCooling(nHI, ne, tgas)
+    T4 = tgas / 1.0e4
+    k12 = 5.31e-8 * T4**0.15 / (1 + (T4 / 5)**0.65) * exp(-11.84 / T4)
+    @return 10.2 * eV * nHI * ne * k12
+
+# Nebular metal-line cooling in ionized gas (NCR Eq. 47)
+@function nebularCooling(nHp, ne, tgas, ism_metallicity)
+    T4 = tgas / 1.0e4
+    lnT4 = log(T4)
+    log10_fneb = 0.692 + lnT4 * (-0.586 + lnT4 * (0.816 + lnT4 * (-0.505 + lnT4 * (0.118 + lnT4 * (7.66e-3 + lnT4 * (-5.08e-3))))))
+    fneb = 10**log10_fneb
+    denom = sqrt(T4) * (1 + 0.12 * (ne / 100)**(0.38 - 0.12 * lnT4))
+    @return ism_metallicity * ne * nHp * 3.68e-23 * exp(-3.86 / T4) * fneb / denom
+
+# C II 158 micron cooling (RIGEL Eq. A.3): a two-level atom, all carbon as C+, collision partners e and HI
+@function ciiCooling(nHI, nHp, ne, tgas, ism_metallicity)
+    A10 = 2.3e-6
+    E10 = 1.26e-14
+    T2 = tgas / 100
+    k10e = 4.53e-8 * sqrt(1.0e4 / tgas)
+    k10HI = 7.58e-10 * T2**(0.1281 + 0.0087 * log(T2))
+    q10 = k10e * ne + k10HI * nHI
+    q01 = 2 * q10 * exp(-E10 / (kB * tgas))
+    @return (nHI + nHp) * q01 / (q01 + q10 + A10) * A10 * E10 * x_C_tot * ism_metallicity
+
+# O I 63 and 146 micron cooling (RIGEL A.4): a three-level atom, neutral O follows HI, collision partners e and HI
+@function oiCooling(nHI, ne, tgas, ism_metallicity)
+    A10 = 8.910e-05
+    A20 = 1.340e-10
+    A21 = 1.750e-05
+    E10 = 3.144e-14
+    E20 = 4.509e-14
+    E21 = 1.365e-14
+    T2 = tgas / 100
+    lnT2 = log(T2)
+    q10 = 3.57e-10 * T2**(0.419 - 0.003 * lnT2) * nHI + 5.12e-10 * tgas**(-0.075) * ne
+    q20 = 3.19e-10 * T2**(0.369 - 0.006 * lnT2) * nHI + 4.86e-10 * tgas**(-0.026) * ne
+    q21 = 4.34e-10 * T2**(0.755 - 0.160 * lnT2) * nHI + 1.08e-14 * tgas**0.926 * ne
+    q01 = 0.6 * q10 * exp(-E10 / (kB * tgas))
+    q02 = 0.2 * q20 * exp(-E20 / (kB * tgas))
+    q12 = q21 * exp(-E21 / (kB * tgas)) / 3
+    R10 = q10 + A10
+    R20 = q20 + A20
+    R21 = q21 + A21
+    a0 = R10 * R20 + R10 * R21 + q12 * R20
+    a1 = q01 * R20 + q01 * R21 + R21 * q02
+    a2 = q02 * R10 + q02 * q12 + q12 * q01
+    de = a0 + a1 + a2
+    @return (a1 / de * A10 * E10 + a2 / de * (A20 * E20 + A21 * E21)) * x_O_tot * ism_metallicity * nHI
+
+# Cooling by electron recombination on small grains and PAHs (NCR Sect. 4.6.3, WD01 Eq. 45), G0 in Habing units
+@function grainRecombinationCooling(nHI, nHp, ne, tgas, G0, ism_metallicity)
+    x = G0 * sqrt(tgas) / ne + 50
+    lnx = log(x)
+    @return 1.0e-28 * ism_metallicity * ne * (nHI + nHp) * tgas**(0.4535 + 2.234 / lnx) * exp(-6.266 + (1.442 - 0.05089 * lnx) * lnx)
+
+# Photoelectric heating (RIGEL Eqs. A.8-A.9), with the fit's temperature capped at 1e4 K
+@function peHeating(nHI, nHp, ne, tgas, G0, ism_metallicity)
+    Tt = Piecewise((tgas, tgas < 1.0e4), (1.0e4, True))
+    psi = G0 * sqrt(Tt) / (0.5 * ne)
+    eps = 0.0487 / (1 + 0.004 * psi**0.73) + 0.0365 * (Tt / 1.0e4)**0.7 / (1 + 2.0e-4 * psi)
+    @return 1.3e-24 * 0.68 * ism_metallicity * G0 * eps * (nHI + nHp)
+
+# The net rate of the ISM terms, heating minus cooling
+@function ismEnergyTerms(n_H, n_Hj, tgas, G0, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, \
+        lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch, \
+        pe_heating_switch, cr_heating_switch)
+    nHI = Piecewise((n_H, n_H > 0), (0, True))
+    nHp = Piecewise((n_Hj, n_Hj > 0), (0, True))
+    ne = electronDensityMax(nHI, nHp, tgas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent)
+    cooling = lya_cooling_switch * lyaCooling(nHI, ne, tgas) \
+        + nebular_cooling_switch * nebularCooling(nHp, ne, tgas, ism_metallicity) \
+        + fine_structure_cooling_switch * (ciiCooling(nHI, nHp, ne, tgas, ism_metallicity) + oiCooling(nHI, ne, tgas, ism_metallicity)) \
+        + grain_recombination_cooling_switch * grainRecombinationCooling(nHI, nHp, ne, tgas, G0, ism_metallicity)
+    heating = pe_heating_switch * peHeating(nHI, nHp, ne, tgas, G0, ism_metallicity) \
+        + cr_heating_switch * E_CR * cr_ionization_rate_HI * nHI
+    @return heating - cooling
+
+# All heating and cooling not tied to a reaction's rate: recombination cooling (Krumholz et al. 2007, none below
+# 100 K) and free-free cooling (Frazer and Heitsch 2019, without their metal-line term) with the network
+# electrons, and the ISM terms.
+@function heatingCoolingRate(tgas, n_H, n_Hj, n_e, G0, energy_switch, recombination_cooling_switch, ion_ff_cooling_switch, \
+        ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, lya_cooling_switch, \
+        nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch, \
+        pe_heating_switch, cr_heating_switch)
+    recombination_cooling = recombination_cooling_switch * Piecewise((0, tgas < 100), (6.1e-10 * kB * tgas * tgas**(-0.89), True)) * n_e * n_Hj
+    ff_cooling = ion_ff_cooling_switch * 1.3 * 1.427e-27 * sqrt(tgas) * n_e * n_Hj
+    ism = ismEnergyTerms(n_H, n_Hj, tgas, G0, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, \
+        lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch, \
+        pe_heating_switch, cr_heating_switch)
+    @return energy_switch * (ism - recombination_cooling - ff_cooling)
