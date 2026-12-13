@@ -154,7 +154,7 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 
 			// Also captures the variables that are first used inside an if constexpr below: nvcc rejects an extended device
 			// lambda whose first capture of a variable is in a constexpr-if.
-			amrex::ignore_unused(radBoundaries, radEnergySource_arr, dustHeatingSource_arr, network_params, G0Rate, hotMask_arr);
+			amrex::ignore_unused(radBoundaries, radEnergySource_arr, dustHeatingSource_arr, network_params, G0Rate, hotMask_arr, dt);
 			if constexpr (RadSystem<problem_t>::nGroupsThermal_ == 0) {
 				// With no thermal groups the thermal IMEX stages are skipped, so check the chem-band opacities here.
 				const auto massScalars = RadSystem<problem_t>::ComputeMassScalars(state, i, j, k);

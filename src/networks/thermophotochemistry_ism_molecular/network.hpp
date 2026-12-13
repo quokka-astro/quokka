@@ -227,31 +227,31 @@ struct ThermophotochemistryISMMolecularGenerated {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void rhs(const BurnT &state, [[maybe_unused]] const Params &p, Vector &ydot)
 	{
 		// $$JAFF REPEAT idx, parameter IN parameters
-		const amrex::Real cmb_temperature = p.cmb_temperature;
-		const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
-		const amrex::Real cr_heating_switch = p.cr_heating_switch;
-		const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
-		const amrex::Real dust_kappa = p.dust_kappa;
-		const amrex::Real energy_switch = p.energy_switch;
-		const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
-		const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
-		const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
-		const amrex::Real ism_metallicity = p.ism_metallicity;
-		const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
-		const amrex::Real molecular_temperature = p.molecular_temperature;
-		const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
-		const amrex::Real pe_heating_switch = p.pe_heating_switch;
-		const amrex::Real photoheating_switch = p.photoheating_switch;
-		const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
-		const amrex::Real recombination_switch = p.recombination_switch;
-		const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
-		const amrex::Real shielding_length_max = p.shielding_length_max;
+		[[maybe_unused]] const amrex::Real cmb_temperature = p.cmb_temperature;
+		[[maybe_unused]] const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
+		[[maybe_unused]] const amrex::Real cr_heating_switch = p.cr_heating_switch;
+		[[maybe_unused]] const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
+		[[maybe_unused]] const amrex::Real dust_kappa = p.dust_kappa;
+		[[maybe_unused]] const amrex::Real energy_switch = p.energy_switch;
+		[[maybe_unused]] const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
+		[[maybe_unused]] const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
+		[[maybe_unused]] const amrex::Real ism_metallicity = p.ism_metallicity;
+		[[maybe_unused]] const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
+		[[maybe_unused]] const amrex::Real molecular_temperature = p.molecular_temperature;
+		[[maybe_unused]] const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
+		[[maybe_unused]] const amrex::Real pe_heating_switch = p.pe_heating_switch;
+		[[maybe_unused]] const amrex::Real photoheating_switch = p.photoheating_switch;
+		[[maybe_unused]] const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real recombination_switch = p.recombination_switch;
+		[[maybe_unused]] const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
+		[[maybe_unused]] const amrex::Real shielding_length_max = p.shielding_length_max;
 		// $$JAFF END
 		// The network's state variables ([network] state_variables in jaffgen.toml), e.g. a local FUV field, are
 		// members of the burn state.
 		// $$JAFF REPEAT idx, state_variable, state_member IN state_variables
-		const amrex::Real G0 = state.G0;
-		const amrex::Real rho_gas = state.rho;
+		[[maybe_unused]] const amrex::Real G0 = state.G0;
+		[[maybe_unused]] const amrex::Real rho_gas = state.rho;
 		// $$JAFF END
 		// $$JAFF REPEAT idx, rhs, cse IN rhses {
 		// USE quokka_names
@@ -404,533 +404,543 @@ struct ThermophotochemistryISMMolecularGenerated {
 		const amrex::Real cse106 = cse101 * cse103 + cse103 * cse105 + cse104 * cse105;
 		const amrex::Real cse107 =
 		    1.0 / (cse100 * cse103 + cse100 * cse104 + cse102 + (1.0 / 3.0) * cse104 * cse96 * std::exp(-98.866547543944918 * cse6) + cse106);
-		const amrex::Real cse108 = std::min(6000.0, std::max(10.0, state.T));
-		const amrex::Real cse109 = 1.0 / cse108;
-		const amrex::Real cse110 = 4.985670872372847e-33 * std::pow(cse108, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse108, 3)) /
-					       (6.0142468035272636e-8 * std::pow(cse108, 2.1000000000000001) + 1) +
-					   1.6e-18 * std::exp(-11700.0 * cse109) + 6.7e-19 * std::exp(-5860.0 * cse109) + 3.0e-24 * std::exp(-510.0 * cse109);
-		const amrex::Real cse111 = 1.0 / M_LN10;
-		const amrex::Real cse112 = cse111 * std::log(0.001 * cse108);
-		const amrex::Real cse113 = std::pow(
-		    10, cse112 * (cse112 * (cse112 * (cse112 * (0.32168730000000001 * cse112 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
+		const amrex::Real cse108 = std::max(10.0, state.T);
+		const amrex::Real cse109 = std::min(6000.0, cse108);
+		const amrex::Real cse110 = 1.0 / cse109;
+		const amrex::Real cse111 = 4.985670872372847e-33 * std::pow(cse109, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse109, 3)) /
+					       (6.0142468035272636e-8 * std::pow(cse109, 2.1000000000000001) + 1) +
+					   1.6e-18 * std::exp(-11700.0 * cse110) + 6.7e-19 * std::exp(-5860.0 * cse110) + 3.0e-24 * std::exp(-510.0 * cse110);
+		const amrex::Real cse112 = 1.0 / M_LN10;
+		const amrex::Real cse113 = cse112 * std::log(0.001 * cse109);
+		const amrex::Real cse114 = std::pow(
+		    10, cse113 * (cse113 * (cse113 * (cse113 * (0.32168730000000001 * cse113 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
 				  1.5714710999999999) -
 			    22.089523);
-		const amrex::Real cse114 =
-		    std::pow(10, cse112 * (cse112 * (cse112 * (cse112 * (-0.033638326000000003 * cse112 - 0.14913216000000001) + 0.43693353000000001) -
+		const amrex::Real cse115 =
+		    std::pow(10, cse113 * (cse113 * (cse113 * (cse113 * (-0.033638326000000003 * cse113 - 0.14913216000000001) + 0.43693353000000001) -
 						     0.77151435999999995) +
 					   2.0943374000000001) -
 				     23.962112000000001);
-		const amrex::Real cse115 = std::pow(
-		    10, cse112 * (cse112 * (cse112 * (cse112 * (3.8479610000000002 * cse112 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
+		const amrex::Real cse116 = cse112 * std::log(0.001 * std::min(100.0, cse108));
+		const amrex::Real cse117 = std::pow(
+		    10, cse116 * (cse116 * (cse116 * (cse116 * (3.8479610000000002 * cse116 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
 				  37.383713) -
 			    16.818342000000001);
-		const amrex::Real cse116 = cse108 < 100;
-		const amrex::Real cse117 =
-		    std::pow(10, cse112 * (cse112 * (cse112 * (cse112 * (-4.2519023000000002 * cse112 - 21.328264000000001) - 27.850082) - 11.33286) +
+		const amrex::Real cse118 = cse109 < 100;
+		const amrex::Real cse119 = std::max(100.0, cse109);
+		const amrex::Real cse120 = cse112 * std::log(0.001 * std::min(1000.0, cse119));
+		const amrex::Real cse121 =
+		    std::pow(10, cse120 * (cse120 * (cse120 * (cse120 * (-4.2519023000000002 * cse120 - 21.328264000000001) - 27.850082) - 11.33286) +
 					   3.5692468000000002) -
 				     24.311209000000002);
-		const amrex::Real cse118 = cse108 < 1000;
-		const amrex::Real cse119 = std::pow(
-		    10, cse112 * (cse112 * (cse112 * (cse112 * (1.5538288 * cse112 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
+		const amrex::Real cse122 = cse109 < 1000;
+		const amrex::Real cse123 = cse112 * std::log(0.001 * std::max(1000.0, cse109));
+		const amrex::Real cse124 = std::pow(
+		    10, cse123 * (cse123 * (cse123 * (cse123 * (1.5538288 * cse123 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
 			    24.311209000000002);
-		const amrex::Real cse120 = std::max(100.0, cse108);
-		const amrex::Real cse121 = std::exp(-510 * cse109 + 510 / cse120);
-		const amrex::Real cse122 = cse111 * std::log(0.001 * cse120);
-		const amrex::Real cse123 = std::pow(
+		const amrex::Real cse125 = std::exp(-510 * cse110 + 510 / cse119);
+		const amrex::Real cse126 = cse112 * std::log(0.001 * std::min(500.0, cse119));
+		const amrex::Real cse127 = std::pow(
 		    10,
-		    cse122 * (cse122 *
-				  (cse122 * (cse122 * (cse122 * (cse122 * (cse122 * (70.609154000000004 * cse122 + 364.14445999999998) + 801.81246999999996) +
+		    cse126 * (cse126 *
+				  (cse126 * (cse126 * (cse126 * (cse126 * (cse126 * (70.609154000000004 * cse126 + 364.14445999999998) + 801.81246999999996) +
 								 983.67575999999997) +
 						       734.71650999999997) +
 					     343.1918) +
 				   96.743155000000002) +
 			      16.815729999999999) -
 			21.928795999999998);
-		const amrex::Real cse124 = cse120 < 500;
-		const amrex::Real cse125 = std::pow(
+		const amrex::Real cse128 = cse119 < 500;
+		const amrex::Real cse129 = cse112 * std::log(0.001 * std::max(500.0, cse109));
+		const amrex::Real cse130 = std::pow(
 		    10,
-		    cse122 * (cse122 *
-				  (cse122 * (cse122 * (cse122 * (cse122 * (cse122 * (6.4380698000000001 - 6.3701156000000001 * cse122) + 8.9167182999999994) -
+		    cse129 * (cse129 *
+				  (cse129 * (cse129 * (cse129 * (cse129 * (cse129 * (6.4380698000000001 - 6.3701156000000001 * cse129) + 8.9167182999999994) -
 								 8.8077017000000009) -
 						       4.7274035999999997) +
 					     4.0406627000000004) +
 				   0.93310621999999999) +
 			      1.6802758) -
 			22.921188999999998);
-		const amrex::Real cse126 = cse10 && cse41 && cse47 && cse49;
-		const amrex::Real cse127 = cse116 && cse124;
-		const amrex::Real cse128 = cse35 * xe_cie_interp2d(cse35, state.T);
-		const amrex::Real cse129 = 0.00016000000000000001 * cse36;
-		const amrex::Real cse130 = cse29 * (-1.25 * cse40 / (0.41666666666666669 * cse40 + 1) + 1);
-		const amrex::Real cse131 = cse52 * state.xn[0];
-		const amrex::Real cse132 = cse129 - cse130 * cse131 / (std::pow(cse19, cse27 * std::exp(-1.0 / 3.0 * cse37)) * cse28 * cse39 + 1);
-		const amrex::Real cse133 = 1.0 / std::max(1.0e-300, cse35);
-		const amrex::Real cse134 = cse130 * state.xn[0];
-		const amrex::Real cse135 = cse133 * cse134;
-		const amrex::Real cse136 = 1949943.9399175795 * std::sqrt(cse35 * cse56);
-		const amrex::Real cse137 = cse133 * state.xn[1];
-		const amrex::Real cse138 = cse135 * cse64 *
+		const amrex::Real cse131 = cse10 && cse41 && cse47 && cse49;
+		const amrex::Real cse132 = cse118 && cse128;
+		const amrex::Real cse133 = cse35 * xe_cie_interp2d(cse35, state.T);
+		const amrex::Real cse134 = 0.00016000000000000001 * cse36;
+		const amrex::Real cse135 = cse29 * (-1.25 * cse40 / (0.41666666666666669 * cse40 + 1) + 1);
+		const amrex::Real cse136 = cse52 * state.xn[0];
+		const amrex::Real cse137 = cse134 - cse135 * cse136 / (std::pow(cse19, cse27 * std::exp(-1.0 / 3.0 * cse37)) * cse28 * cse39 + 1);
+		const amrex::Real cse138 = 1.0 / std::max(1.0e-300, cse35);
+		const amrex::Real cse139 = cse135 * state.xn[0];
+		const amrex::Real cse140 = cse138 * cse139;
+		const amrex::Real cse141 = 1949943.9399175795 * std::sqrt(cse35 * cse56);
+		const amrex::Real cse142 = cse138 * state.xn[1];
+		const amrex::Real cse143 = cse140 * cse64 *
 					       (-1.5300000000000002e-14 * cse36 +
 						std::sqrt(std::pow(cse35, 2) * cse59 +
-							  cse35 * cse63 * ((0.67000000000000004 - 0.55805430618024332 * cse137) / (20.0 * cse137 + 1) + 1))) +
-					   cse136 * std::sqrt(std::max(0.0, 1 - cse135));
-		const amrex::Real cse139 = std::max(1.0000000000000001e-30, std::max(cse128, std::max(cse132, std::max(cse138, state.xn[1]))));
-		const amrex::Real cse140 = cse121 * cse139;
-		const amrex::Real cse141 = cse123 * cse140;
-		const amrex::Real cse142 = 1 - cse130;
-		const amrex::Real cse143 = cse115 * state.xn[0];
-		const amrex::Real cse144 = cse113 * state.xn[1];
-		const amrex::Real cse145 = 0.5 * cse114;
-		const amrex::Real cse146 = cse134 * cse145 + cse144;
-		const amrex::Real cse147 = cse142 * cse143 + cse146;
-		const amrex::Real cse148 = cse125 * cse140;
-		const amrex::Real cse149 = cse118 && cse124;
-		const amrex::Real cse150 = cse117 * state.xn[0];
-		const amrex::Real cse151 = cse142 * cse150 + cse146;
-		const amrex::Real cse152 = cse119 * state.xn[0];
-		const amrex::Real cse153 = cse142 * cse152 + cse146;
-		const amrex::Real cse154 =
-		    ((cse127) ? (cse141 + cse147 > 1.0e-100)
-			      : (((cse116) ? (cse147 + cse148 > 1.0e-100)
-					   : (((cse149) ? (cse141 + cse151 > 1.0e-100)
-							: (((cse118) ? (cse148 + cse151 > 1.0e-100)
-								     : (((cse124) ? (cse141 + cse153 > 1.0e-100) : (cse148 + cse153 > 1.0e-100))))))))));
-		const amrex::Real cse155 =
+							  cse35 * cse63 * ((0.67000000000000004 - 0.55805430618024332 * cse142) / (20.0 * cse142 + 1) + 1))) +
+					   cse141 * std::sqrt(std::max(0.0, 1 - cse140));
+		const amrex::Real cse144 = std::max(1.0000000000000001e-30, std::max(cse133, std::max(cse137, std::max(cse143, state.xn[1]))));
+		const amrex::Real cse145 = cse125 * cse144;
+		const amrex::Real cse146 = cse127 * cse145;
+		const amrex::Real cse147 = 1 - cse135;
+		const amrex::Real cse148 = cse117 * state.xn[0];
+		const amrex::Real cse149 = cse114 * state.xn[1];
+		const amrex::Real cse150 = 0.5 * cse115;
+		const amrex::Real cse151 = cse139 * cse150 + cse149;
+		const amrex::Real cse152 = cse147 * cse148 + cse151;
+		const amrex::Real cse153 = cse130 * cse145;
+		const amrex::Real cse154 = cse122 && cse128;
+		const amrex::Real cse155 = cse121 * state.xn[0];
+		const amrex::Real cse156 = cse147 * cse155 + cse151;
+		const amrex::Real cse157 = cse124 * state.xn[0];
+		const amrex::Real cse158 = cse147 * cse157 + cse151;
+		const amrex::Real cse159 =
+		    ((cse132) ? (cse146 + cse152 > 1.0e-100)
+			      : (((cse118) ? (cse152 + cse153 > 1.0e-100)
+					   : (((cse154) ? (cse146 + cse156 > 1.0e-100)
+							: (((cse122) ? (cse153 + cse156 > 1.0e-100)
+								     : (((cse128) ? (cse146 + cse158 > 1.0e-100) : (cse153 + cse158 > 1.0e-100))))))))));
+		const amrex::Real cse160 =
 		    std::max(1.0000000000000001e-30,
 			     std::max(state.xn[1], std::max(cse52 * state.xn[1], std::max(1949943.9399175795 * std::sqrt(cse56 * state.xn[1]),
 											  xe_cie_interp2d(state.xn[1], state.T) * state.xn[1]))));
-		const amrex::Real cse156 = cse121 * cse155;
-		const amrex::Real cse157 = cse123 * cse156 + cse144 > 1.0e-100;
-		const amrex::Real cse158 = cse125 * cse156 + cse144 > 1.0e-100;
-		const amrex::Real cse159 =
-		    ((cse127) ? (cse157) : (((cse116) ? (cse158) : (((cse149) ? (cse157) : (((cse118) ? (cse158) : (((cse124) ? (cse157) : (cse158))))))))));
-		const amrex::Real cse160 = xe_cie_interp2d(state.xn[0], state.T) * state.xn[0];
-		const amrex::Real cse161 = cse29 * (-1.25 * cse46 / (0.41666666666666669 * cse46 + 1) + 1);
-		const amrex::Real cse162 = -cse131 * cse161 / (std::pow(cse19, cse27 * std::exp(-1.0 / 3.0 * cse43)) * cse28 * cse45 + 1) + cse131;
-		const amrex::Real cse163 = cse161 * state.xn[0];
-		const amrex::Real cse164 = cse163 / std::max(1.0e-300, state.xn[0]);
-		const amrex::Real cse165 = 1949943.9399175795 * std::sqrt(cse56 * state.xn[0]);
-		const amrex::Real cse166 =
-		    cse164 * cse64 * (-1.5300000000000002e-14 * cse42 + std::sqrt(cse59 * std::pow(state.xn[0], 2) + 1.02204e-5 * cse62 * state.xn[0])) +
-		    cse165 * std::sqrt(std::max(0.0, 1 - cse164));
-		const amrex::Real cse167 = std::max(1.0000000000000001e-30, std::max(cse160, std::max(cse162, cse166)));
-		const amrex::Real cse168 = cse121 * cse167;
-		const amrex::Real cse169 = cse123 * cse168;
-		const amrex::Real cse170 = 1 - cse161;
-		const amrex::Real cse171 = cse145 * cse163;
-		const amrex::Real cse172 = cse143 * cse170 + cse171;
-		const amrex::Real cse173 = cse125 * cse168;
-		const amrex::Real cse174 = cse150 * cse170 + cse171;
-		const amrex::Real cse175 = cse152 * cse170 + cse171;
-		const amrex::Real cse176 = 1.0000000000000001e-30 * cse121;
-		const amrex::Real cse177 = cse123 * cse176 > 1.0e-100;
-		const amrex::Real cse178 = cse125 * cse176 > 1.0e-100;
-		const amrex::Real cse179 =
-		    ((cse127) ? (cse177) : (((cse116) ? (cse178) : (((cse149) ? (cse177) : (((cse118) ? (cse178) : (((cse124) ? (cse177) : (cse178))))))))));
-		const amrex::Real cse180 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse169 + cse172 > 1.0e-100)
-						      : (((cse116) ? (cse172 + cse173 > 1.0e-100)
-								   : (((cse149) ? (cse169 + cse174 > 1.0e-100)
-										: (((cse118) ? (cse173 + cse174 > 1.0e-100)
-											     : (((cse124) ? (cse169 + cse175 > 1.0e-100)
-													  : (cse173 + cse175 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse181 = cse41 && cse49;
-		const amrex::Real cse182 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse143 + cse169 > 1.0e-100)
-						      : (((cse116) ? (cse143 + cse173 > 1.0e-100)
-								   : (((cse149) ? (cse150 + cse169 > 1.0e-100)
-										: (((cse118) ? (cse150 + cse173 > 1.0e-100)
-											     : (((cse124) ? (cse152 + cse169 > 1.0e-100)
-													  : (cse152 + cse173 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse183 = cse10 && cse47;
-		const amrex::Real cse184 = cse143 + cse144;
-		const amrex::Real cse185 = cse144 + cse150;
-		const amrex::Real cse186 = cse144 + cse152;
+		const amrex::Real cse161 = cse125 * cse160;
+		const amrex::Real cse162 = cse127 * cse161 + cse149 > 1.0e-100;
+		const amrex::Real cse163 = cse130 * cse161 + cse149 > 1.0e-100;
+		const amrex::Real cse164 =
+		    ((cse132) ? (cse162) : (((cse118) ? (cse163) : (((cse154) ? (cse162) : (((cse122) ? (cse163) : (((cse128) ? (cse162) : (cse163))))))))));
+		const amrex::Real cse165 = xe_cie_interp2d(state.xn[0], state.T) * state.xn[0];
+		const amrex::Real cse166 = cse29 * (-1.25 * cse46 / (0.41666666666666669 * cse46 + 1) + 1);
+		const amrex::Real cse167 = -cse136 * cse166 / (std::pow(cse19, cse27 * std::exp(-1.0 / 3.0 * cse43)) * cse28 * cse45 + 1) + cse136;
+		const amrex::Real cse168 = cse166 * state.xn[0];
+		const amrex::Real cse169 = cse168 / std::max(1.0e-300, state.xn[0]);
+		const amrex::Real cse170 = 1949943.9399175795 * std::sqrt(cse56 * state.xn[0]);
+		const amrex::Real cse171 =
+		    cse169 * cse64 * (-1.5300000000000002e-14 * cse42 + std::sqrt(cse59 * std::pow(state.xn[0], 2) + 1.02204e-5 * cse62 * state.xn[0])) +
+		    cse170 * std::sqrt(std::max(0.0, 1 - cse169));
+		const amrex::Real cse172 = std::max(1.0000000000000001e-30, std::max(cse165, std::max(cse167, cse171)));
+		const amrex::Real cse173 = cse125 * cse172;
+		const amrex::Real cse174 = cse127 * cse173;
+		const amrex::Real cse175 = 1 - cse166;
+		const amrex::Real cse176 = cse150 * cse168;
+		const amrex::Real cse177 = cse148 * cse175 + cse176;
+		const amrex::Real cse178 = cse130 * cse173;
+		const amrex::Real cse179 = cse155 * cse175 + cse176;
+		const amrex::Real cse180 = cse157 * cse175 + cse176;
+		const amrex::Real cse181 = 1.0000000000000001e-30 * cse125;
+		const amrex::Real cse182 = cse127 * cse181 > 1.0e-100;
+		const amrex::Real cse183 = cse130 * cse181 > 1.0e-100;
+		const amrex::Real cse184 =
+		    ((cse132) ? (cse182) : (((cse118) ? (cse183) : (((cse154) ? (cse182) : (((cse122) ? (cse183) : (((cse128) ? (cse182) : (cse183))))))))));
+		const amrex::Real cse185 =
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse174 + cse177 > 1.0e-100)
+						      : (((cse118) ? (cse177 + cse178 > 1.0e-100)
+								   : (((cse154) ? (cse174 + cse179 > 1.0e-100)
+										: (((cse122) ? (cse178 + cse179 > 1.0e-100)
+											     : (((cse128) ? (cse174 + cse180 > 1.0e-100)
+													  : (cse178 + cse180 > 1.0e-100)))))))))))
+					 : (cse184))));
+		const amrex::Real cse186 = cse41 && cse49;
 		const amrex::Real cse187 =
-		    ((cse127) ? (cse141 + cse184 > 1.0e-100)
-			      : (((cse116) ? (cse148 + cse184 > 1.0e-100)
-					   : (((cse149) ? (cse141 + cse185 > 1.0e-100)
-							: (((cse118) ? (cse148 + cse185 > 1.0e-100)
-								     : (((cse124) ? (cse141 + cse186 > 1.0e-100) : (cse148 + cse186 > 1.0e-100))))))))));
-		const amrex::Real cse188 = std::max(1.0000000000000001e-30, std::max(cse160, std::max(cse162, cse165)));
-		const amrex::Real cse189 = cse121 * cse188;
-		const amrex::Real cse190 = cse123 * cse189;
-		const amrex::Real cse191 = cse125 * cse189;
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse148 + cse174 > 1.0e-100)
+						      : (((cse118) ? (cse148 + cse178 > 1.0e-100)
+								   : (((cse154) ? (cse155 + cse174 > 1.0e-100)
+										: (((cse122) ? (cse155 + cse178 > 1.0e-100)
+											     : (((cse128) ? (cse157 + cse174 > 1.0e-100)
+													  : (cse157 + cse178 > 1.0e-100)))))))))))
+					 : (cse184))));
+		const amrex::Real cse188 = cse10 && cse47;
+		const amrex::Real cse189 = cse148 + cse149;
+		const amrex::Real cse190 = cse149 + cse155;
+		const amrex::Real cse191 = cse149 + cse157;
 		const amrex::Real cse192 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse172 + cse190 > 1.0e-100)
-						      : (((cse116) ? (cse172 + cse191 > 1.0e-100)
-								   : (((cse149) ? (cse174 + cse190 > 1.0e-100)
-										: (((cse118) ? (cse174 + cse191 > 1.0e-100)
-											     : (((cse124) ? (cse175 + cse190 > 1.0e-100)
-													  : (cse175 + cse191 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse193 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse143 + cse190 > 1.0e-100)
-						      : (((cse116) ? (cse143 + cse191 > 1.0e-100)
-								   : (((cse149) ? (cse150 + cse190 > 1.0e-100)
-										: (((cse118) ? (cse150 + cse191 > 1.0e-100)
-											     : (((cse124) ? (cse152 + cse190 > 1.0e-100)
-													  : (cse152 + cse191 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse194 = std::max(1.0000000000000001e-30, std::max(cse128, std::max(cse132, std::max(cse136, state.xn[1]))));
-		const amrex::Real cse195 = cse121 * cse194;
-		const amrex::Real cse196 = cse123 * cse195;
-		const amrex::Real cse197 = cse125 * cse195;
+		    ((cse132) ? (cse146 + cse189 > 1.0e-100)
+			      : (((cse118) ? (cse153 + cse189 > 1.0e-100)
+					   : (((cse154) ? (cse146 + cse190 > 1.0e-100)
+							: (((cse122) ? (cse153 + cse190 > 1.0e-100)
+								     : (((cse128) ? (cse146 + cse191 > 1.0e-100) : (cse153 + cse191 > 1.0e-100))))))))));
+		const amrex::Real cse193 = std::max(1.0000000000000001e-30, std::max(cse165, std::max(cse167, cse170)));
+		const amrex::Real cse194 = cse125 * cse193;
+		const amrex::Real cse195 = cse127 * cse194;
+		const amrex::Real cse196 = cse130 * cse194;
+		const amrex::Real cse197 =
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse177 + cse195 > 1.0e-100)
+						      : (((cse118) ? (cse177 + cse196 > 1.0e-100)
+								   : (((cse154) ? (cse179 + cse195 > 1.0e-100)
+										: (((cse122) ? (cse179 + cse196 > 1.0e-100)
+											     : (((cse128) ? (cse180 + cse195 > 1.0e-100)
+													  : (cse180 + cse196 > 1.0e-100)))))))))))
+					 : (cse184))));
 		const amrex::Real cse198 =
-		    ((cse127) ? (cse147 + cse196 > 1.0e-100)
-			      : (((cse116) ? (cse147 + cse197 > 1.0e-100)
-					   : (((cse149) ? (cse151 + cse196 > 1.0e-100)
-							: (((cse118) ? (cse151 + cse197 > 1.0e-100)
-								     : (((cse124) ? (cse153 + cse196 > 1.0e-100) : (cse153 + cse197 > 1.0e-100))))))))));
-		const amrex::Real cse199 =
-		    ((cse127) ? (cse184 + cse196 > 1.0e-100)
-			      : (((cse116) ? (cse184 + cse197 > 1.0e-100)
-					   : (((cse149) ? (cse185 + cse196 > 1.0e-100)
-							: (((cse118) ? (cse185 + cse197 > 1.0e-100)
-								     : (((cse124) ? (cse186 + cse196 > 1.0e-100) : (cse186 + cse197 > 1.0e-100))))))))));
-		const amrex::Real cse200 = std::max(1.0000000000000001e-30, std::max(cse131, std::max(cse160, cse166)));
-		const amrex::Real cse201 = cse121 * cse200;
-		const amrex::Real cse202 = cse123 * cse201;
-		const amrex::Real cse203 = cse125 * cse201;
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse148 + cse195 > 1.0e-100)
+						      : (((cse118) ? (cse148 + cse196 > 1.0e-100)
+								   : (((cse154) ? (cse155 + cse195 > 1.0e-100)
+										: (((cse122) ? (cse155 + cse196 > 1.0e-100)
+											     : (((cse128) ? (cse157 + cse195 > 1.0e-100)
+													  : (cse157 + cse196 > 1.0e-100)))))))))))
+					 : (cse184))));
+		const amrex::Real cse199 = std::max(1.0000000000000001e-30, std::max(cse133, std::max(cse137, std::max(cse141, state.xn[1]))));
+		const amrex::Real cse200 = cse125 * cse199;
+		const amrex::Real cse201 = cse127 * cse200;
+		const amrex::Real cse202 = cse130 * cse200;
+		const amrex::Real cse203 =
+		    ((cse132) ? (cse152 + cse201 > 1.0e-100)
+			      : (((cse118) ? (cse152 + cse202 > 1.0e-100)
+					   : (((cse154) ? (cse156 + cse201 > 1.0e-100)
+							: (((cse122) ? (cse156 + cse202 > 1.0e-100)
+								     : (((cse128) ? (cse158 + cse201 > 1.0e-100) : (cse158 + cse202 > 1.0e-100))))))))));
 		const amrex::Real cse204 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse172 + cse202 > 1.0e-100)
-						      : (((cse116) ? (cse172 + cse203 > 1.0e-100)
-								   : (((cse149) ? (cse174 + cse202 > 1.0e-100)
-										: (((cse118) ? (cse174 + cse203 > 1.0e-100)
-											     : (((cse124) ? (cse175 + cse202 > 1.0e-100)
-													  : (cse175 + cse203 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse205 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse143 + cse202 > 1.0e-100)
-						      : (((cse116) ? (cse143 + cse203 > 1.0e-100)
-								   : (((cse149) ? (cse150 + cse202 > 1.0e-100)
-										: (((cse118) ? (cse150 + cse203 > 1.0e-100)
-											     : (((cse124) ? (cse152 + cse202 > 1.0e-100)
-													  : (cse152 + cse203 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse206 = std::max(1.0000000000000001e-30, std::max(cse131, std::max(cse160, cse165)));
-		const amrex::Real cse207 = cse121 * cse206;
-		const amrex::Real cse208 = cse123 * cse207;
-		const amrex::Real cse209 = cse125 * cse207;
+		    ((cse132) ? (cse189 + cse201 > 1.0e-100)
+			      : (((cse118) ? (cse189 + cse202 > 1.0e-100)
+					   : (((cse154) ? (cse190 + cse201 > 1.0e-100)
+							: (((cse122) ? (cse190 + cse202 > 1.0e-100)
+								     : (((cse128) ? (cse191 + cse201 > 1.0e-100) : (cse191 + cse202 > 1.0e-100))))))))));
+		const amrex::Real cse205 = std::max(1.0000000000000001e-30, std::max(cse136, std::max(cse165, cse171)));
+		const amrex::Real cse206 = cse125 * cse205;
+		const amrex::Real cse207 = cse127 * cse206;
+		const amrex::Real cse208 = cse130 * cse206;
+		const amrex::Real cse209 =
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse177 + cse207 > 1.0e-100)
+						      : (((cse118) ? (cse177 + cse208 > 1.0e-100)
+								   : (((cse154) ? (cse179 + cse207 > 1.0e-100)
+										: (((cse122) ? (cse179 + cse208 > 1.0e-100)
+											     : (((cse128) ? (cse180 + cse207 > 1.0e-100)
+													  : (cse180 + cse208 > 1.0e-100)))))))))))
+					 : (cse184))));
 		const amrex::Real cse210 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse172 + cse208 > 1.0e-100)
-						      : (((cse116) ? (cse172 + cse209 > 1.0e-100)
-								   : (((cse149) ? (cse174 + cse208 > 1.0e-100)
-										: (((cse118) ? (cse174 + cse209 > 1.0e-100)
-											     : (((cse124) ? (cse175 + cse208 > 1.0e-100)
-													  : (cse175 + cse209 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse211 =
-		    ((cse12) ? (cse159)
-			     : (((cse10) ? (((cse127) ? (cse143 + cse208 > 1.0e-100)
-						      : (((cse116) ? (cse143 + cse209 > 1.0e-100)
-								   : (((cse149) ? (cse150 + cse208 > 1.0e-100)
-										: (((cse118) ? (cse150 + cse209 > 1.0e-100)
-											     : (((cse124) ? (cse152 + cse208 > 1.0e-100)
-													  : (cse152 + cse209 > 1.0e-100)))))))))))
-					 : (cse179))));
-		const amrex::Real cse212 = std::max(1.0000000000000001e-30, std::max(cse128, std::max(cse129, std::max(cse138, state.xn[1]))));
-		const amrex::Real cse213 = cse121 * cse212;
-		const amrex::Real cse214 = cse123 * cse213;
-		const amrex::Real cse215 = cse125 * cse213;
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse148 + cse207 > 1.0e-100)
+						      : (((cse118) ? (cse148 + cse208 > 1.0e-100)
+								   : (((cse154) ? (cse155 + cse207 > 1.0e-100)
+										: (((cse122) ? (cse155 + cse208 > 1.0e-100)
+											     : (((cse128) ? (cse157 + cse207 > 1.0e-100)
+													  : (cse157 + cse208 > 1.0e-100)))))))))))
+					 : (cse184))));
+		const amrex::Real cse211 = std::max(1.0000000000000001e-30, std::max(cse136, std::max(cse165, cse170)));
+		const amrex::Real cse212 = cse125 * cse211;
+		const amrex::Real cse213 = cse127 * cse212;
+		const amrex::Real cse214 = cse130 * cse212;
+		const amrex::Real cse215 =
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse177 + cse213 > 1.0e-100)
+						      : (((cse118) ? (cse177 + cse214 > 1.0e-100)
+								   : (((cse154) ? (cse179 + cse213 > 1.0e-100)
+										: (((cse122) ? (cse179 + cse214 > 1.0e-100)
+											     : (((cse128) ? (cse180 + cse213 > 1.0e-100)
+													  : (cse180 + cse214 > 1.0e-100)))))))))))
+					 : (cse184))));
 		const amrex::Real cse216 =
-		    ((cse127) ? (cse147 + cse214 > 1.0e-100)
-			      : (((cse116) ? (cse147 + cse215 > 1.0e-100)
-					   : (((cse149) ? (cse151 + cse214 > 1.0e-100)
-							: (((cse118) ? (cse151 + cse215 > 1.0e-100)
-								     : (((cse124) ? (cse153 + cse214 > 1.0e-100) : (cse153 + cse215 > 1.0e-100))))))))));
-		const amrex::Real cse217 =
-		    ((cse127) ? (cse184 + cse214 > 1.0e-100)
-			      : (((cse116) ? (cse184 + cse215 > 1.0e-100)
-					   : (((cse149) ? (cse185 + cse214 > 1.0e-100)
-							: (((cse118) ? (cse185 + cse215 > 1.0e-100)
-								     : (((cse124) ? (cse186 + cse214 > 1.0e-100) : (cse186 + cse215 > 1.0e-100))))))))));
-		const amrex::Real cse218 = std::max(1.0000000000000001e-30, std::max(cse128, std::max(cse129, std::max(cse136, state.xn[1]))));
-		const amrex::Real cse219 = cse121 * cse218;
-		const amrex::Real cse220 = cse123 * cse219;
-		const amrex::Real cse221 = cse125 * cse219;
+		    ((cse12) ? (cse164)
+			     : (((cse10) ? (((cse132) ? (cse148 + cse213 > 1.0e-100)
+						      : (((cse118) ? (cse148 + cse214 > 1.0e-100)
+								   : (((cse154) ? (cse155 + cse213 > 1.0e-100)
+										: (((cse122) ? (cse155 + cse214 > 1.0e-100)
+											     : (((cse128) ? (cse157 + cse213 > 1.0e-100)
+													  : (cse157 + cse214 > 1.0e-100)))))))))))
+					 : (cse184))));
+		const amrex::Real cse217 = std::max(1.0000000000000001e-30, std::max(cse133, std::max(cse134, std::max(cse143, state.xn[1]))));
+		const amrex::Real cse218 = cse125 * cse217;
+		const amrex::Real cse219 = cse127 * cse218;
+		const amrex::Real cse220 = cse130 * cse218;
+		const amrex::Real cse221 =
+		    ((cse132) ? (cse152 + cse219 > 1.0e-100)
+			      : (((cse118) ? (cse152 + cse220 > 1.0e-100)
+					   : (((cse154) ? (cse156 + cse219 > 1.0e-100)
+							: (((cse122) ? (cse156 + cse220 > 1.0e-100)
+								     : (((cse128) ? (cse158 + cse219 > 1.0e-100) : (cse158 + cse220 > 1.0e-100))))))))));
 		const amrex::Real cse222 =
-		    ((cse127) ? (cse147 + cse220 > 1.0e-100)
-			      : (((cse116) ? (cse147 + cse221 > 1.0e-100)
-					   : (((cse149) ? (cse151 + cse220 > 1.0e-100)
-							: (((cse118) ? (cse151 + cse221 > 1.0e-100)
-								     : (((cse124) ? (cse153 + cse220 > 1.0e-100) : (cse153 + cse221 > 1.0e-100))))))))));
-		const amrex::Real cse223 =
-		    ((cse127) ? (cse184 + cse220 > 1.0e-100)
-			      : (((cse116) ? (cse184 + cse221 > 1.0e-100)
-					   : (((cse149) ? (cse185 + cse220 > 1.0e-100)
-							: (((cse118) ? (cse185 + cse221 > 1.0e-100)
-								     : (((cse124) ? (cse186 + cse220 > 1.0e-100) : (cse186 + cse221 > 1.0e-100))))))))));
-		const amrex::Real cse224 = std::max(1.0, cmb_temperature);
-		const amrex::Real cse225 = 1.0 / cse224;
-		const amrex::Real cse226 = std::sqrt(cse224);
-		const amrex::Real cse227 = 1.0 / cse226;
-		const amrex::Real cse228 = std::log(0.0001 * cse224);
-		const amrex::Real cse229 = std::min(2000.0, cse224);
-		const amrex::Real cse230 = std::pow(cse229, 0.25);
-		const amrex::Real cse231 = std::log(cse226 * cse80 + 50);
-		const amrex::Real cse232 = (1.0 / 100.0) * cse224;
-		const amrex::Real cse233 = std::log(cse232);
-		const amrex::Real cse234 =
-		    cse227 * cse86 + std::pow(cse232, 0.0086999999999999994 * cse233 + 0.12809999999999999) * cse85 +
-		    cse76 * ((cse224 < 500) ? (1.65e-13 * cse224 + 5.1049999999999994e-10) : (3.7831766035775004e-10 * std::pow(cse224, 0.070000000000000007)));
-		const amrex::Real cse235 = cse234 * std::exp(-91.261428502102987 * cse225);
-		const amrex::Real cse236 = std::pow(cse224, -0.025999999999999999) * cse98 +
-					   std::pow(cse232, 0.36899999999999999 - 0.0060000000000000001 * cse233) * cse97 +
-					   cse76 * (5.9250000000000002e-11 * std::pow(cse232, 0.016 * cse233 + 0.255) +
-						    1.6725000000000002e-10 * std::pow(cse232, 0.035000000000000003 * cse233 + 0.28399999999999997));
-		const amrex::Real cse237 = std::pow(cse224, 0.92600000000000005) * cse95 + std::pow(cse232, 0.755 - 0.16 * cse233) * cse94 +
-					   cse76 * (5.2499999999999998e-13 * std::pow(cse232, 0.070000000000000007 * cse233 + 1.117) +
-						    2.2500000000000003e-12 * std::pow(cse232, 0.188 * cse233 + 0.79200000000000004));
-		const amrex::Real cse238 = std::pow(cse224, -0.074999999999999997) * cse92 +
-					   std::pow(cse232, 0.41899999999999998 - 0.0030000000000000001 * cse233) * cse91 +
-					   cse76 * (3.7250000000000001e-11 * std::pow(cse232, 0.36899999999999999 - 0.025999999999999999 * cse233) +
-						    1.0274999999999999e-10 * std::pow(cse232, 0.39500000000000002 - 0.0050000000000000001 * cse233));
-		const amrex::Real cse239 = cse238 + 8.9099999999999997e-5;
-		const amrex::Real cse240 = 0.20000000000000001 * cse236 * std::exp(-326.58554056823999 * cse225);
-		const amrex::Real cse241 = 0.066666666666666666 * cse236 * cse237 * std::exp(-425.45208811218492 * cse225) +
-					   0.19999999999999998 * cse237 * cse238 * std::exp(-326.58554056824005 * cse225) + cse239 * cse240;
-		const amrex::Real cse242 = cse237 + 1.7499999999999998e-5;
-		const amrex::Real cse243 = cse236 + 1.34e-10;
-		const amrex::Real cse244 = 0.59999999999999998 * cse238 * std::exp(-227.71899302429512 * cse225);
-		const amrex::Real cse245 = cse240 * cse242 + cse242 * cse244 + cse243 * cse244;
-		const amrex::Real cse246 =
-		    1.0 / ((1.0 / 3.0) * cse237 * cse243 * std::exp(-98.866547543944918 * cse225) + cse239 * cse242 + cse239 * cse243 + cse241 + cse245);
-		const amrex::Real cse247 = std::min(6000.0, std::max(10.0, cmb_temperature));
-		const amrex::Real cse248 = 1.0 / cse247;
-		const amrex::Real cse249 = 4.985670872372847e-33 * std::pow(cse247, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse247, 3)) /
-					       (6.0142468035272636e-8 * std::pow(cse247, 2.1000000000000001) + 1) +
-					   1.6e-18 * std::exp(-11700.0 * cse248) + 6.7e-19 * std::exp(-5860.0 * cse248) + 3.0e-24 * std::exp(-510.0 * cse248);
-		const amrex::Real cse250 = cse111 * std::log(0.001 * cse247);
-		const amrex::Real cse251 = std::pow(
-		    10, cse250 * (cse250 * (cse250 * (cse250 * (0.32168730000000001 * cse250 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
+		    ((cse132) ? (cse189 + cse219 > 1.0e-100)
+			      : (((cse118) ? (cse189 + cse220 > 1.0e-100)
+					   : (((cse154) ? (cse190 + cse219 > 1.0e-100)
+							: (((cse122) ? (cse190 + cse220 > 1.0e-100)
+								     : (((cse128) ? (cse191 + cse219 > 1.0e-100) : (cse191 + cse220 > 1.0e-100))))))))));
+		const amrex::Real cse223 = std::max(1.0000000000000001e-30, std::max(cse133, std::max(cse134, std::max(cse141, state.xn[1]))));
+		const amrex::Real cse224 = cse125 * cse223;
+		const amrex::Real cse225 = cse127 * cse224;
+		const amrex::Real cse226 = cse130 * cse224;
+		const amrex::Real cse227 =
+		    ((cse132) ? (cse152 + cse225 > 1.0e-100)
+			      : (((cse118) ? (cse152 + cse226 > 1.0e-100)
+					   : (((cse154) ? (cse156 + cse225 > 1.0e-100)
+							: (((cse122) ? (cse156 + cse226 > 1.0e-100)
+								     : (((cse128) ? (cse158 + cse225 > 1.0e-100) : (cse158 + cse226 > 1.0e-100))))))))));
+		const amrex::Real cse228 =
+		    ((cse132) ? (cse189 + cse225 > 1.0e-100)
+			      : (((cse118) ? (cse189 + cse226 > 1.0e-100)
+					   : (((cse154) ? (cse190 + cse225 > 1.0e-100)
+							: (((cse122) ? (cse190 + cse226 > 1.0e-100)
+								     : (((cse128) ? (cse191 + cse225 > 1.0e-100) : (cse191 + cse226 > 1.0e-100))))))))));
+		const amrex::Real cse229 = std::max(1.0, cmb_temperature);
+		const amrex::Real cse230 = 1.0 / cse229;
+		const amrex::Real cse231 = std::sqrt(cse229);
+		const amrex::Real cse232 = 1.0 / cse231;
+		const amrex::Real cse233 = std::log(0.0001 * cse229);
+		const amrex::Real cse234 = std::min(2000.0, cse229);
+		const amrex::Real cse235 = std::pow(cse234, 0.25);
+		const amrex::Real cse236 = std::log(cse231 * cse80 + 50);
+		const amrex::Real cse237 = (1.0 / 100.0) * cse229;
+		const amrex::Real cse238 = std::log(cse237);
+		const amrex::Real cse239 =
+		    cse232 * cse86 + std::pow(cse237, 0.0086999999999999994 * cse238 + 0.12809999999999999) * cse85 +
+		    cse76 * ((cse229 < 500) ? (1.65e-13 * cse229 + 5.1049999999999994e-10) : (3.7831766035775004e-10 * std::pow(cse229, 0.070000000000000007)));
+		const amrex::Real cse240 = cse239 * std::exp(-91.261428502102987 * cse230);
+		const amrex::Real cse241 = std::pow(cse229, -0.025999999999999999) * cse98 +
+					   std::pow(cse237, 0.36899999999999999 - 0.0060000000000000001 * cse238) * cse97 +
+					   cse76 * (5.9250000000000002e-11 * std::pow(cse237, 0.016 * cse238 + 0.255) +
+						    1.6725000000000002e-10 * std::pow(cse237, 0.035000000000000003 * cse238 + 0.28399999999999997));
+		const amrex::Real cse242 = std::pow(cse229, 0.92600000000000005) * cse95 + std::pow(cse237, 0.755 - 0.16 * cse238) * cse94 +
+					   cse76 * (5.2499999999999998e-13 * std::pow(cse237, 0.070000000000000007 * cse238 + 1.117) +
+						    2.2500000000000003e-12 * std::pow(cse237, 0.188 * cse238 + 0.79200000000000004));
+		const amrex::Real cse243 = std::pow(cse229, -0.074999999999999997) * cse92 +
+					   std::pow(cse237, 0.41899999999999998 - 0.0030000000000000001 * cse238) * cse91 +
+					   cse76 * (3.7250000000000001e-11 * std::pow(cse237, 0.36899999999999999 - 0.025999999999999999 * cse238) +
+						    1.0274999999999999e-10 * std::pow(cse237, 0.39500000000000002 - 0.0050000000000000001 * cse238));
+		const amrex::Real cse244 = cse243 + 8.9099999999999997e-5;
+		const amrex::Real cse245 = 0.20000000000000001 * cse241 * std::exp(-326.58554056823999 * cse230);
+		const amrex::Real cse246 = 0.066666666666666666 * cse241 * cse242 * std::exp(-425.45208811218492 * cse230) +
+					   0.19999999999999998 * cse242 * cse243 * std::exp(-326.58554056824005 * cse230) + cse244 * cse245;
+		const amrex::Real cse247 = cse242 + 1.7499999999999998e-5;
+		const amrex::Real cse248 = cse241 + 1.34e-10;
+		const amrex::Real cse249 = 0.59999999999999998 * cse243 * std::exp(-227.71899302429512 * cse230);
+		const amrex::Real cse250 = cse245 * cse247 + cse247 * cse249 + cse248 * cse249;
+		const amrex::Real cse251 =
+		    1.0 / ((1.0 / 3.0) * cse242 * cse248 * std::exp(-98.866547543944918 * cse230) + cse244 * cse247 + cse244 * cse248 + cse246 + cse250);
+		const amrex::Real cse252 = std::max(10.0, cmb_temperature);
+		const amrex::Real cse253 = std::min(6000.0, cse252);
+		const amrex::Real cse254 = 1.0 / cse253;
+		const amrex::Real cse255 = 4.985670872372847e-33 * std::pow(cse253, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse253, 3)) /
+					       (6.0142468035272636e-8 * std::pow(cse253, 2.1000000000000001) + 1) +
+					   1.6e-18 * std::exp(-11700.0 * cse254) + 6.7e-19 * std::exp(-5860.0 * cse254) + 3.0e-24 * std::exp(-510.0 * cse254);
+		const amrex::Real cse256 = cse112 * std::log(0.001 * cse253);
+		const amrex::Real cse257 = std::pow(
+		    10, cse256 * (cse256 * (cse256 * (cse256 * (0.32168730000000001 * cse256 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
 				  1.5714710999999999) -
 			    22.089523);
-		const amrex::Real cse252 =
-		    std::pow(10, cse250 * (cse250 * (cse250 * (cse250 * (-0.033638326000000003 * cse250 - 0.14913216000000001) + 0.43693353000000001) -
+		const amrex::Real cse258 =
+		    std::pow(10, cse256 * (cse256 * (cse256 * (cse256 * (-0.033638326000000003 * cse256 - 0.14913216000000001) + 0.43693353000000001) -
 						     0.77151435999999995) +
 					   2.0943374000000001) -
 				     23.962112000000001);
-		const amrex::Real cse253 = std::pow(
-		    10, cse250 * (cse250 * (cse250 * (cse250 * (3.8479610000000002 * cse250 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
+		const amrex::Real cse259 = cse112 * std::log(0.001 * std::min(100.0, cse252));
+		const amrex::Real cse260 = std::pow(
+		    10, cse259 * (cse259 * (cse259 * (cse259 * (3.8479610000000002 * cse259 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
 				  37.383713) -
 			    16.818342000000001);
-		const amrex::Real cse254 = cse247 < 100;
-		const amrex::Real cse255 =
-		    std::pow(10, cse250 * (cse250 * (cse250 * (cse250 * (-4.2519023000000002 * cse250 - 21.328264000000001) - 27.850082) - 11.33286) +
+		const amrex::Real cse261 = cse253 < 100;
+		const amrex::Real cse262 = std::max(100.0, cse253);
+		const amrex::Real cse263 = cse112 * std::log(0.001 * std::min(1000.0, cse262));
+		const amrex::Real cse264 =
+		    std::pow(10, cse263 * (cse263 * (cse263 * (cse263 * (-4.2519023000000002 * cse263 - 21.328264000000001) - 27.850082) - 11.33286) +
 					   3.5692468000000002) -
 				     24.311209000000002);
-		const amrex::Real cse256 = cse247 < 1000;
-		const amrex::Real cse257 = std::pow(
-		    10, cse250 * (cse250 * (cse250 * (cse250 * (1.5538288 * cse250 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
+		const amrex::Real cse265 = cse253 < 1000;
+		const amrex::Real cse266 = cse112 * std::log(0.001 * std::max(1000.0, cse253));
+		const amrex::Real cse267 = std::pow(
+		    10, cse266 * (cse266 * (cse266 * (cse266 * (1.5538288 * cse266 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
 			    24.311209000000002);
-		const amrex::Real cse258 = std::max(100.0, cse247);
-		const amrex::Real cse259 = std::exp(-510 * cse248 + 510 / cse258);
-		const amrex::Real cse260 = cse111 * std::log(0.001 * cse258);
-		const amrex::Real cse261 = std::pow(
+		const amrex::Real cse268 = std::exp(-510 * cse254 + 510 / cse262);
+		const amrex::Real cse269 = cse112 * std::log(0.001 * std::min(500.0, cse262));
+		const amrex::Real cse270 = std::pow(
 		    10,
-		    cse260 * (cse260 *
-				  (cse260 * (cse260 * (cse260 * (cse260 * (cse260 * (70.609154000000004 * cse260 + 364.14445999999998) + 801.81246999999996) +
+		    cse269 * (cse269 *
+				  (cse269 * (cse269 * (cse269 * (cse269 * (cse269 * (70.609154000000004 * cse269 + 364.14445999999998) + 801.81246999999996) +
 								 983.67575999999997) +
 						       734.71650999999997) +
 					     343.1918) +
 				   96.743155000000002) +
 			      16.815729999999999) -
 			21.928795999999998);
-		const amrex::Real cse262 = cse258 < 500;
-		const amrex::Real cse263 = std::pow(
+		const amrex::Real cse271 = cse262 < 500;
+		const amrex::Real cse272 = cse112 * std::log(0.001 * std::max(500.0, cse253));
+		const amrex::Real cse273 = std::pow(
 		    10,
-		    cse260 * (cse260 *
-				  (cse260 * (cse260 * (cse260 * (cse260 * (cse260 * (6.4380698000000001 - 6.3701156000000001 * cse260) + 8.9167182999999994) -
+		    cse272 * (cse272 *
+				  (cse272 * (cse272 * (cse272 * (cse272 * (cse272 * (6.4380698000000001 - 6.3701156000000001 * cse272) + 8.9167182999999994) -
 								 8.8077017000000009) -
 						       4.7274035999999997) +
 					     4.0406627000000004) +
 				   0.93310621999999999) +
 			      1.6802758) -
 			22.921188999999998);
-		const amrex::Real cse264 = cse254 && cse262;
-		const amrex::Real cse265 = cse139 * cse259;
-		const amrex::Real cse266 = cse261 * cse265;
-		const amrex::Real cse267 = cse253 * state.xn[0];
-		const amrex::Real cse268 = cse251 * state.xn[1];
-		const amrex::Real cse269 = 0.5 * cse252;
-		const amrex::Real cse270 = cse134 * cse269 + cse268;
-		const amrex::Real cse271 = cse142 * cse267 + cse270;
-		const amrex::Real cse272 = cse263 * cse265;
-		const amrex::Real cse273 = cse256 && cse262;
-		const amrex::Real cse274 = cse255 * state.xn[0];
-		const amrex::Real cse275 = cse142 * cse274 + cse270;
-		const amrex::Real cse276 = cse257 * state.xn[0];
-		const amrex::Real cse277 = cse142 * cse276 + cse270;
-		const amrex::Real cse278 =
-		    ((cse264) ? (cse266 + cse271 > 1.0e-100)
-			      : (((cse254) ? (cse271 + cse272 > 1.0e-100)
-					   : (((cse273) ? (cse266 + cse275 > 1.0e-100)
-							: (((cse256) ? (cse272 + cse275 > 1.0e-100)
-								     : (((cse262) ? (cse266 + cse277 > 1.0e-100) : (cse272 + cse277 > 1.0e-100))))))))));
-		const amrex::Real cse279 = cse155 * cse259;
-		const amrex::Real cse280 = cse261 * cse279 + cse268 > 1.0e-100;
-		const amrex::Real cse281 = cse263 * cse279 + cse268 > 1.0e-100;
-		const amrex::Real cse282 =
-		    ((cse264) ? (cse280) : (((cse254) ? (cse281) : (((cse273) ? (cse280) : (((cse256) ? (cse281) : (((cse262) ? (cse280) : (cse281))))))))));
-		const amrex::Real cse283 = cse167 * cse259;
-		const amrex::Real cse284 = cse261 * cse283;
-		const amrex::Real cse285 = cse163 * cse269;
-		const amrex::Real cse286 = cse170 * cse267 + cse285;
-		const amrex::Real cse287 = cse263 * cse283;
-		const amrex::Real cse288 = cse170 * cse274 + cse285;
-		const amrex::Real cse289 = cse170 * cse276 + cse285;
-		const amrex::Real cse290 = 1.0000000000000001e-30 * cse259;
-		const amrex::Real cse291 = cse261 * cse290 > 1.0e-100;
-		const amrex::Real cse292 = cse263 * cse290 > 1.0e-100;
-		const amrex::Real cse293 =
-		    ((cse264) ? (cse291) : (((cse254) ? (cse292) : (((cse273) ? (cse291) : (((cse256) ? (cse292) : (((cse262) ? (cse291) : (cse292))))))))));
-		const amrex::Real cse294 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse284 + cse286 > 1.0e-100)
-						      : (((cse254) ? (cse286 + cse287 > 1.0e-100)
-								   : (((cse273) ? (cse284 + cse288 > 1.0e-100)
-										: (((cse256) ? (cse287 + cse288 > 1.0e-100)
-											     : (((cse262) ? (cse284 + cse289 > 1.0e-100)
-													  : (cse287 + cse289 > 1.0e-100)))))))))))
-					 : (cse293))));
-		const amrex::Real cse295 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse267 + cse284 > 1.0e-100)
-						      : (((cse254) ? (cse267 + cse287 > 1.0e-100)
-								   : (((cse273) ? (cse274 + cse284 > 1.0e-100)
-										: (((cse256) ? (cse274 + cse287 > 1.0e-100)
-											     : (((cse262) ? (cse276 + cse284 > 1.0e-100)
-													  : (cse276 + cse287 > 1.0e-100)))))))))))
-					 : (cse293))));
-		const amrex::Real cse296 = cse267 + cse268;
-		const amrex::Real cse297 = cse268 + cse274;
-		const amrex::Real cse298 = cse268 + cse276;
-		const amrex::Real cse299 =
-		    ((cse264) ? (cse266 + cse296 > 1.0e-100)
-			      : (((cse254) ? (cse272 + cse296 > 1.0e-100)
-					   : (((cse273) ? (cse266 + cse297 > 1.0e-100)
-							: (((cse256) ? (cse272 + cse297 > 1.0e-100)
-								     : (((cse262) ? (cse266 + cse298 > 1.0e-100) : (cse272 + cse298 > 1.0e-100))))))))));
-		const amrex::Real cse300 = cse188 * cse259;
-		const amrex::Real cse301 = cse261 * cse300;
-		const amrex::Real cse302 = cse263 * cse300;
+		const amrex::Real cse274 = cse261 && cse271;
+		const amrex::Real cse275 = cse144 * cse268;
+		const amrex::Real cse276 = cse270 * cse275;
+		const amrex::Real cse277 = cse260 * state.xn[0];
+		const amrex::Real cse278 = cse257 * state.xn[1];
+		const amrex::Real cse279 = 0.5 * cse258;
+		const amrex::Real cse280 = cse139 * cse279 + cse278;
+		const amrex::Real cse281 = cse147 * cse277 + cse280;
+		const amrex::Real cse282 = cse273 * cse275;
+		const amrex::Real cse283 = cse265 && cse271;
+		const amrex::Real cse284 = cse264 * state.xn[0];
+		const amrex::Real cse285 = cse147 * cse284 + cse280;
+		const amrex::Real cse286 = cse267 * state.xn[0];
+		const amrex::Real cse287 = cse147 * cse286 + cse280;
+		const amrex::Real cse288 =
+		    ((cse274) ? (cse276 + cse281 > 1.0e-100)
+			      : (((cse261) ? (cse281 + cse282 > 1.0e-100)
+					   : (((cse283) ? (cse276 + cse285 > 1.0e-100)
+							: (((cse265) ? (cse282 + cse285 > 1.0e-100)
+								     : (((cse271) ? (cse276 + cse287 > 1.0e-100) : (cse282 + cse287 > 1.0e-100))))))))));
+		const amrex::Real cse289 = cse160 * cse268;
+		const amrex::Real cse290 = cse270 * cse289 + cse278 > 1.0e-100;
+		const amrex::Real cse291 = cse273 * cse289 + cse278 > 1.0e-100;
+		const amrex::Real cse292 =
+		    ((cse274) ? (cse290) : (((cse261) ? (cse291) : (((cse283) ? (cse290) : (((cse265) ? (cse291) : (((cse271) ? (cse290) : (cse291))))))))));
+		const amrex::Real cse293 = cse172 * cse268;
+		const amrex::Real cse294 = cse270 * cse293;
+		const amrex::Real cse295 = cse168 * cse279;
+		const amrex::Real cse296 = cse175 * cse277 + cse295;
+		const amrex::Real cse297 = cse273 * cse293;
+		const amrex::Real cse298 = cse175 * cse284 + cse295;
+		const amrex::Real cse299 = cse175 * cse286 + cse295;
+		const amrex::Real cse300 = 1.0000000000000001e-30 * cse268;
+		const amrex::Real cse301 = cse270 * cse300 > 1.0e-100;
+		const amrex::Real cse302 = cse273 * cse300 > 1.0e-100;
 		const amrex::Real cse303 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse286 + cse301 > 1.0e-100)
-						      : (((cse254) ? (cse286 + cse302 > 1.0e-100)
-								   : (((cse273) ? (cse288 + cse301 > 1.0e-100)
-										: (((cse256) ? (cse288 + cse302 > 1.0e-100)
-											     : (((cse262) ? (cse289 + cse301 > 1.0e-100)
-													  : (cse289 + cse302 > 1.0e-100)))))))))))
-					 : (cse293))));
+		    ((cse274) ? (cse301) : (((cse261) ? (cse302) : (((cse283) ? (cse301) : (((cse265) ? (cse302) : (((cse271) ? (cse301) : (cse302))))))))));
 		const amrex::Real cse304 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse267 + cse301 > 1.0e-100)
-						      : (((cse254) ? (cse267 + cse302 > 1.0e-100)
-								   : (((cse273) ? (cse274 + cse301 > 1.0e-100)
-										: (((cse256) ? (cse274 + cse302 > 1.0e-100)
-											     : (((cse262) ? (cse276 + cse301 > 1.0e-100)
-													  : (cse276 + cse302 > 1.0e-100)))))))))))
-					 : (cse293))));
-		const amrex::Real cse305 = cse194 * cse259;
-		const amrex::Real cse306 = cse261 * cse305;
-		const amrex::Real cse307 = cse263 * cse305;
-		const amrex::Real cse308 =
-		    ((cse264) ? (cse271 + cse306 > 1.0e-100)
-			      : (((cse254) ? (cse271 + cse307 > 1.0e-100)
-					   : (((cse273) ? (cse275 + cse306 > 1.0e-100)
-							: (((cse256) ? (cse275 + cse307 > 1.0e-100)
-								     : (((cse262) ? (cse277 + cse306 > 1.0e-100) : (cse277 + cse307 > 1.0e-100))))))))));
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse294 + cse296 > 1.0e-100)
+						      : (((cse261) ? (cse296 + cse297 > 1.0e-100)
+								   : (((cse283) ? (cse294 + cse298 > 1.0e-100)
+										: (((cse265) ? (cse297 + cse298 > 1.0e-100)
+											     : (((cse271) ? (cse294 + cse299 > 1.0e-100)
+													  : (cse297 + cse299 > 1.0e-100)))))))))))
+					 : (cse303))));
+		const amrex::Real cse305 =
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse277 + cse294 > 1.0e-100)
+						      : (((cse261) ? (cse277 + cse297 > 1.0e-100)
+								   : (((cse283) ? (cse284 + cse294 > 1.0e-100)
+										: (((cse265) ? (cse284 + cse297 > 1.0e-100)
+											     : (((cse271) ? (cse286 + cse294 > 1.0e-100)
+													  : (cse286 + cse297 > 1.0e-100)))))))))))
+					 : (cse303))));
+		const amrex::Real cse306 = cse277 + cse278;
+		const amrex::Real cse307 = cse278 + cse284;
+		const amrex::Real cse308 = cse278 + cse286;
 		const amrex::Real cse309 =
-		    ((cse264) ? (cse296 + cse306 > 1.0e-100)
-			      : (((cse254) ? (cse296 + cse307 > 1.0e-100)
-					   : (((cse273) ? (cse297 + cse306 > 1.0e-100)
-							: (((cse256) ? (cse297 + cse307 > 1.0e-100)
-								     : (((cse262) ? (cse298 + cse306 > 1.0e-100) : (cse298 + cse307 > 1.0e-100))))))))));
-		const amrex::Real cse310 = cse200 * cse259;
-		const amrex::Real cse311 = cse261 * cse310;
-		const amrex::Real cse312 = cse263 * cse310;
+		    ((cse274) ? (cse276 + cse306 > 1.0e-100)
+			      : (((cse261) ? (cse282 + cse306 > 1.0e-100)
+					   : (((cse283) ? (cse276 + cse307 > 1.0e-100)
+							: (((cse265) ? (cse282 + cse307 > 1.0e-100)
+								     : (((cse271) ? (cse276 + cse308 > 1.0e-100) : (cse282 + cse308 > 1.0e-100))))))))));
+		const amrex::Real cse310 = cse193 * cse268;
+		const amrex::Real cse311 = cse270 * cse310;
+		const amrex::Real cse312 = cse273 * cse310;
 		const amrex::Real cse313 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse286 + cse311 > 1.0e-100)
-						      : (((cse254) ? (cse286 + cse312 > 1.0e-100)
-								   : (((cse273) ? (cse288 + cse311 > 1.0e-100)
-										: (((cse256) ? (cse288 + cse312 > 1.0e-100)
-											     : (((cse262) ? (cse289 + cse311 > 1.0e-100)
-													  : (cse289 + cse312 > 1.0e-100)))))))))))
-					 : (cse293))));
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse296 + cse311 > 1.0e-100)
+						      : (((cse261) ? (cse296 + cse312 > 1.0e-100)
+								   : (((cse283) ? (cse298 + cse311 > 1.0e-100)
+										: (((cse265) ? (cse298 + cse312 > 1.0e-100)
+											     : (((cse271) ? (cse299 + cse311 > 1.0e-100)
+													  : (cse299 + cse312 > 1.0e-100)))))))))))
+					 : (cse303))));
 		const amrex::Real cse314 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse267 + cse311 > 1.0e-100)
-						      : (((cse254) ? (cse267 + cse312 > 1.0e-100)
-								   : (((cse273) ? (cse274 + cse311 > 1.0e-100)
-										: (((cse256) ? (cse274 + cse312 > 1.0e-100)
-											     : (((cse262) ? (cse276 + cse311 > 1.0e-100)
-													  : (cse276 + cse312 > 1.0e-100)))))))))))
-					 : (cse293))));
-		const amrex::Real cse315 = cse206 * cse259;
-		const amrex::Real cse316 = cse261 * cse315;
-		const amrex::Real cse317 = cse263 * cse315;
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse277 + cse311 > 1.0e-100)
+						      : (((cse261) ? (cse277 + cse312 > 1.0e-100)
+								   : (((cse283) ? (cse284 + cse311 > 1.0e-100)
+										: (((cse265) ? (cse284 + cse312 > 1.0e-100)
+											     : (((cse271) ? (cse286 + cse311 > 1.0e-100)
+													  : (cse286 + cse312 > 1.0e-100)))))))))))
+					 : (cse303))));
+		const amrex::Real cse315 = cse199 * cse268;
+		const amrex::Real cse316 = cse270 * cse315;
+		const amrex::Real cse317 = cse273 * cse315;
 		const amrex::Real cse318 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse286 + cse316 > 1.0e-100)
-						      : (((cse254) ? (cse286 + cse317 > 1.0e-100)
-								   : (((cse273) ? (cse288 + cse316 > 1.0e-100)
-										: (((cse256) ? (cse288 + cse317 > 1.0e-100)
-											     : (((cse262) ? (cse289 + cse316 > 1.0e-100)
-													  : (cse289 + cse317 > 1.0e-100)))))))))))
-					 : (cse293))));
+		    ((cse274) ? (cse281 + cse316 > 1.0e-100)
+			      : (((cse261) ? (cse281 + cse317 > 1.0e-100)
+					   : (((cse283) ? (cse285 + cse316 > 1.0e-100)
+							: (((cse265) ? (cse285 + cse317 > 1.0e-100)
+								     : (((cse271) ? (cse287 + cse316 > 1.0e-100) : (cse287 + cse317 > 1.0e-100))))))))));
 		const amrex::Real cse319 =
-		    ((cse12) ? (cse282)
-			     : (((cse10) ? (((cse264) ? (cse267 + cse316 > 1.0e-100)
-						      : (((cse254) ? (cse267 + cse317 > 1.0e-100)
-								   : (((cse273) ? (cse274 + cse316 > 1.0e-100)
-										: (((cse256) ? (cse274 + cse317 > 1.0e-100)
-											     : (((cse262) ? (cse276 + cse316 > 1.0e-100)
-													  : (cse276 + cse317 > 1.0e-100)))))))))))
-					 : (cse293))));
-		const amrex::Real cse320 = cse212 * cse259;
-		const amrex::Real cse321 = cse261 * cse320;
-		const amrex::Real cse322 = cse263 * cse320;
+		    ((cse274) ? (cse306 + cse316 > 1.0e-100)
+			      : (((cse261) ? (cse306 + cse317 > 1.0e-100)
+					   : (((cse283) ? (cse307 + cse316 > 1.0e-100)
+							: (((cse265) ? (cse307 + cse317 > 1.0e-100)
+								     : (((cse271) ? (cse308 + cse316 > 1.0e-100) : (cse308 + cse317 > 1.0e-100))))))))));
+		const amrex::Real cse320 = cse205 * cse268;
+		const amrex::Real cse321 = cse270 * cse320;
+		const amrex::Real cse322 = cse273 * cse320;
 		const amrex::Real cse323 =
-		    ((cse264) ? (cse271 + cse321 > 1.0e-100)
-			      : (((cse254) ? (cse271 + cse322 > 1.0e-100)
-					   : (((cse273) ? (cse275 + cse321 > 1.0e-100)
-							: (((cse256) ? (cse275 + cse322 > 1.0e-100)
-								     : (((cse262) ? (cse277 + cse321 > 1.0e-100) : (cse277 + cse322 > 1.0e-100))))))))));
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse296 + cse321 > 1.0e-100)
+						      : (((cse261) ? (cse296 + cse322 > 1.0e-100)
+								   : (((cse283) ? (cse298 + cse321 > 1.0e-100)
+										: (((cse265) ? (cse298 + cse322 > 1.0e-100)
+											     : (((cse271) ? (cse299 + cse321 > 1.0e-100)
+													  : (cse299 + cse322 > 1.0e-100)))))))))))
+					 : (cse303))));
 		const amrex::Real cse324 =
-		    ((cse264) ? (cse296 + cse321 > 1.0e-100)
-			      : (((cse254) ? (cse296 + cse322 > 1.0e-100)
-					   : (((cse273) ? (cse297 + cse321 > 1.0e-100)
-							: (((cse256) ? (cse297 + cse322 > 1.0e-100)
-								     : (((cse262) ? (cse298 + cse321 > 1.0e-100) : (cse298 + cse322 > 1.0e-100))))))))));
-		const amrex::Real cse325 = cse218 * cse259;
-		const amrex::Real cse326 = cse261 * cse325;
-		const amrex::Real cse327 = cse263 * cse325;
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse277 + cse321 > 1.0e-100)
+						      : (((cse261) ? (cse277 + cse322 > 1.0e-100)
+								   : (((cse283) ? (cse284 + cse321 > 1.0e-100)
+										: (((cse265) ? (cse284 + cse322 > 1.0e-100)
+											     : (((cse271) ? (cse286 + cse321 > 1.0e-100)
+													  : (cse286 + cse322 > 1.0e-100)))))))))))
+					 : (cse303))));
+		const amrex::Real cse325 = cse211 * cse268;
+		const amrex::Real cse326 = cse270 * cse325;
+		const amrex::Real cse327 = cse273 * cse325;
 		const amrex::Real cse328 =
-		    ((cse264) ? (cse271 + cse326 > 1.0e-100)
-			      : (((cse254) ? (cse271 + cse327 > 1.0e-100)
-					   : (((cse273) ? (cse275 + cse326 > 1.0e-100)
-							: (((cse256) ? (cse275 + cse327 > 1.0e-100)
-								     : (((cse262) ? (cse277 + cse326 > 1.0e-100) : (cse277 + cse327 > 1.0e-100))))))))));
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse296 + cse326 > 1.0e-100)
+						      : (((cse261) ? (cse296 + cse327 > 1.0e-100)
+								   : (((cse283) ? (cse298 + cse326 > 1.0e-100)
+										: (((cse265) ? (cse298 + cse327 > 1.0e-100)
+											     : (((cse271) ? (cse299 + cse326 > 1.0e-100)
+													  : (cse299 + cse327 > 1.0e-100)))))))))))
+					 : (cse303))));
 		const amrex::Real cse329 =
-		    ((cse264) ? (cse296 + cse326 > 1.0e-100)
-			      : (((cse254) ? (cse296 + cse327 > 1.0e-100)
-					   : (((cse273) ? (cse297 + cse326 > 1.0e-100)
-							: (((cse256) ? (cse297 + cse327 > 1.0e-100)
-								     : (((cse262) ? (cse298 + cse326 > 1.0e-100) : (cse298 + cse327 > 1.0e-100))))))))));
-		const amrex::Real cse330 = 1.0 * dust_kappa * rho_gas;
-		const amrex::Real cse331 = state.c_hat * state.rn[2 * 0 + 1];
+		    ((cse12) ? (cse292)
+			     : (((cse10) ? (((cse274) ? (cse277 + cse326 > 1.0e-100)
+						      : (((cse261) ? (cse277 + cse327 > 1.0e-100)
+								   : (((cse283) ? (cse284 + cse326 > 1.0e-100)
+										: (((cse265) ? (cse284 + cse327 > 1.0e-100)
+											     : (((cse271) ? (cse286 + cse326 > 1.0e-100)
+													  : (cse286 + cse327 > 1.0e-100)))))))))))
+					 : (cse303))));
+		const amrex::Real cse330 = cse217 * cse268;
+		const amrex::Real cse331 = cse270 * cse330;
+		const amrex::Real cse332 = cse273 * cse330;
+		const amrex::Real cse333 =
+		    ((cse274) ? (cse281 + cse331 > 1.0e-100)
+			      : (((cse261) ? (cse281 + cse332 > 1.0e-100)
+					   : (((cse283) ? (cse285 + cse331 > 1.0e-100)
+							: (((cse265) ? (cse285 + cse332 > 1.0e-100)
+								     : (((cse271) ? (cse287 + cse331 > 1.0e-100) : (cse287 + cse332 > 1.0e-100))))))))));
+		const amrex::Real cse334 =
+		    ((cse274) ? (cse306 + cse331 > 1.0e-100)
+			      : (((cse261) ? (cse306 + cse332 > 1.0e-100)
+					   : (((cse283) ? (cse307 + cse331 > 1.0e-100)
+							: (((cse265) ? (cse307 + cse332 > 1.0e-100)
+								     : (((cse271) ? (cse308 + cse331 > 1.0e-100) : (cse308 + cse332 > 1.0e-100))))))))));
+		const amrex::Real cse335 = cse223 * cse268;
+		const amrex::Real cse336 = cse270 * cse335;
+		const amrex::Real cse337 = cse273 * cse335;
+		const amrex::Real cse338 =
+		    ((cse274) ? (cse281 + cse336 > 1.0e-100)
+			      : (((cse261) ? (cse281 + cse337 > 1.0e-100)
+					   : (((cse283) ? (cse285 + cse336 > 1.0e-100)
+							: (((cse265) ? (cse285 + cse337 > 1.0e-100)
+								     : (((cse271) ? (cse287 + cse336 > 1.0e-100) : (cse287 + cse337 > 1.0e-100))))))))));
+		const amrex::Real cse339 =
+		    ((cse274) ? (cse306 + cse336 > 1.0e-100)
+			      : (((cse261) ? (cse306 + cse337 > 1.0e-100)
+					   : (((cse283) ? (cse307 + cse336 > 1.0e-100)
+							: (((cse265) ? (cse307 + cse337 > 1.0e-100)
+								     : (((cse271) ? (cse308 + cse336 > 1.0e-100) : (cse308 + cse337 > 1.0e-100))))))))));
+		const amrex::Real cse340 = 1.0 * dust_kappa * rho_gas;
+		const amrex::Real cse341 = state.c_hat * state.rn[2 * 0 + 1];
 		ydot[0] = -cse8;
 		ydot[1] = cse8;
 		ydot[2] = cse8;
@@ -953,85 +963,85 @@ struct ThermophotochemistryISMMolecularGenerated {
 			 cse67 * std::pow(state.T, 0.14999999999999999) * std::exp(-118400.0 * cse6) /
 			     (0.00088240812266906664 * std::pow(state.T, 0.65000000000000002) + 1) -
 			 cse76 *
-			     ((((cse126)
-				    ? (((cse126)
-					    ? (((cse126) ? (((cse34) ? (cse154) : (cse180)))
-							 : (((cse181) ? (((cse34) ? (cse154) : (cse182)))
-								      : (((cse183) ? (((cse34) ? (cse187) : (cse180))) : (((cse34) ? (cse187) : (cse182)))))))))
-					    : (((cse181) ? (((cse126) ? (((cse34) ? (cse154) : (cse192)))
-								      : (((cse181) ? (((cse34) ? (cse154) : (cse193)))
-										   : (((cse183) ? (((cse34) ? (cse187) : (cse192)))
-												: (((cse34) ? (cse187) : (cse193)))))))))
-							 : (((cse183) ? (((cse126) ? (((cse34) ? (cse198) : (cse180)))
-										   : (((cse181) ? (((cse34) ? (cse198) : (cse182)))
-												: (((cse183) ? (((cse34) ? (cse199) : (cse180)))
-													     : (((cse34) ? (cse199) : (cse182)))))))))
-								      : (((cse126) ? (((cse34) ? (cse198) : (cse192)))
-										   : (((cse181) ? (((cse34) ? (cse198) : (cse193)))
-												: (((cse183) ? (((cse34) ? (cse199) : (cse192)))
-													     : (((cse34) ? (cse199) : (cse193)))))))))))))))
-				    : (((cse181)
-					    ? (((cse126)
-						    ? (((cse126) ? (((cse34) ? (cse154) : (cse204)))
-								 : (((cse181) ? (((cse34) ? (cse154) : (cse205)))
-									      : (((cse183) ? (((cse34) ? (cse187) : (cse204)))
-											   : (((cse34) ? (cse187) : (cse205)))))))))
-						    : (((cse181)
-							    ? (((cse126) ? (((cse34) ? (cse154) : (cse210)))
-									 : (((cse181) ? (((cse34) ? (cse154) : (cse211)))
-										      : (((cse183) ? (((cse34) ? (cse187) : (cse210)))
-												   : (((cse34) ? (cse187) : (cse211)))))))))
-							    : (((cse183) ? (((cse126) ? (((cse34) ? (cse198) : (cse204)))
-										      : (((cse181) ? (((cse34) ? (cse198) : (cse205)))
-												   : (((cse183) ? (((cse34) ? (cse199) : (cse204)))
-														: (((cse34) ? (cse199) : (cse205)))))))))
-									 : (((cse126) ? (((cse34) ? (cse198) : (cse210)))
-										      : (((cse181) ? (((cse34) ? (cse198) : (cse211)))
-												   : (((cse183) ? (((cse34) ? (cse199) : (cse210)))
-														: (((cse34) ? (cse199) : (cse211)))))))))))))))
-					    : (((cse183)
-						    ? (((cse126)
-							    ? (((cse126) ? (((cse34) ? (cse216) : (cse180)))
-									 : (((cse181) ? (((cse34) ? (cse216) : (cse182)))
-										      : (((cse183) ? (((cse34) ? (cse217) : (cse180)))
-												   : (((cse34) ? (cse217) : (cse182)))))))))
-							    : (((cse181)
-								    ? (((cse126) ? (((cse34) ? (cse216) : (cse192)))
-										 : (((cse181) ? (((cse34) ? (cse216) : (cse193)))
-											      : (((cse183) ? (((cse34) ? (cse217) : (cse192)))
-													   : (((cse34) ? (cse217) : (cse193)))))))))
-								    : (((cse183)
-									    ? (((cse126) ? (((cse34) ? (cse222) : (cse180)))
-											 : (((cse181) ? (((cse34) ? (cse222) : (cse182)))
-												      : (((cse183) ? (((cse34) ? (cse223) : (cse180)))
-														   : (((cse34) ? (cse223) : (cse182)))))))))
-									    : (((cse126)
-										    ? (((cse34) ? (cse222) : (cse192)))
-										    : (((cse181) ? (((cse34) ? (cse222) : (cse193)))
-												 : (((cse183) ? (((cse34) ? (cse223) : (cse192)))
-													      : (((cse34) ? (cse223) : (cse193)))))))))))))))
-						    : (((cse126)
-							    ? (((cse126) ? (((cse34) ? (cse216) : (cse204)))
-									 : (((cse181) ? (((cse34) ? (cse216) : (cse205)))
-										      : (((cse183) ? (((cse34) ? (cse217) : (cse204)))
-												   : (((cse34) ? (cse217) : (cse205)))))))))
-							    : (((cse181)
-								    ? (((cse126) ? (((cse34) ? (cse216) : (cse210)))
-										 : (((cse181) ? (((cse34) ? (cse216) : (cse211)))
-											      : (((cse183) ? (((cse34) ? (cse217) : (cse210)))
-													   : (((cse34) ? (cse217) : (cse211)))))))))
-								    : (((cse183)
-									    ? (((cse126) ? (((cse34) ? (cse222) : (cse204)))
-											 : (((cse181) ? (((cse34) ? (cse222) : (cse205)))
-												      : (((cse183) ? (((cse34) ? (cse223) : (cse204)))
-														   : (((cse34) ? (cse223) : (cse205)))))))))
-									    : (((cse126) ? (((cse34) ? (cse222) : (cse210)))
-											 : (((cse181) ? (((cse34) ? (cse222) : (cse211)))
-												      : (((cse183) ? (((cse34) ? (cse223) : (cse210)))
-														   : (((cse34) ? (cse223)
-															       : (cse211)))))))))))))))))))))
-				  ? (cse110 / (cse110 / std::max(1.0e-100, cse113 * cse13 + cse114 * cse76 + cse121 * cse65 * ((cse124) ? (cse123) : (cse125)) +
-									       cse66 * ((cse116) ? (cse115) : ((cse118) ? (cse117) : (cse119)))) +
+			     ((((cse131)
+				    ? (((cse131)
+					    ? (((cse131) ? (((cse34) ? (cse159) : (cse185)))
+							 : (((cse186) ? (((cse34) ? (cse159) : (cse187)))
+								      : (((cse188) ? (((cse34) ? (cse192) : (cse185))) : (((cse34) ? (cse192) : (cse187)))))))))
+					    : (((cse186) ? (((cse131) ? (((cse34) ? (cse159) : (cse197)))
+								      : (((cse186) ? (((cse34) ? (cse159) : (cse198)))
+										   : (((cse188) ? (((cse34) ? (cse192) : (cse197)))
+												: (((cse34) ? (cse192) : (cse198)))))))))
+							 : (((cse188) ? (((cse131) ? (((cse34) ? (cse203) : (cse185)))
+										   : (((cse186) ? (((cse34) ? (cse203) : (cse187)))
+												: (((cse188) ? (((cse34) ? (cse204) : (cse185)))
+													     : (((cse34) ? (cse204) : (cse187)))))))))
+								      : (((cse131) ? (((cse34) ? (cse203) : (cse197)))
+										   : (((cse186) ? (((cse34) ? (cse203) : (cse198)))
+												: (((cse188) ? (((cse34) ? (cse204) : (cse197)))
+													     : (((cse34) ? (cse204) : (cse198)))))))))))))))
+				    : (((cse186)
+					    ? (((cse131)
+						    ? (((cse131) ? (((cse34) ? (cse159) : (cse209)))
+								 : (((cse186) ? (((cse34) ? (cse159) : (cse210)))
+									      : (((cse188) ? (((cse34) ? (cse192) : (cse209)))
+											   : (((cse34) ? (cse192) : (cse210)))))))))
+						    : (((cse186)
+							    ? (((cse131) ? (((cse34) ? (cse159) : (cse215)))
+									 : (((cse186) ? (((cse34) ? (cse159) : (cse216)))
+										      : (((cse188) ? (((cse34) ? (cse192) : (cse215)))
+												   : (((cse34) ? (cse192) : (cse216)))))))))
+							    : (((cse188) ? (((cse131) ? (((cse34) ? (cse203) : (cse209)))
+										      : (((cse186) ? (((cse34) ? (cse203) : (cse210)))
+												   : (((cse188) ? (((cse34) ? (cse204) : (cse209)))
+														: (((cse34) ? (cse204) : (cse210)))))))))
+									 : (((cse131) ? (((cse34) ? (cse203) : (cse215)))
+										      : (((cse186) ? (((cse34) ? (cse203) : (cse216)))
+												   : (((cse188) ? (((cse34) ? (cse204) : (cse215)))
+														: (((cse34) ? (cse204) : (cse216)))))))))))))))
+					    : (((cse188)
+						    ? (((cse131)
+							    ? (((cse131) ? (((cse34) ? (cse221) : (cse185)))
+									 : (((cse186) ? (((cse34) ? (cse221) : (cse187)))
+										      : (((cse188) ? (((cse34) ? (cse222) : (cse185)))
+												   : (((cse34) ? (cse222) : (cse187)))))))))
+							    : (((cse186)
+								    ? (((cse131) ? (((cse34) ? (cse221) : (cse197)))
+										 : (((cse186) ? (((cse34) ? (cse221) : (cse198)))
+											      : (((cse188) ? (((cse34) ? (cse222) : (cse197)))
+													   : (((cse34) ? (cse222) : (cse198)))))))))
+								    : (((cse188)
+									    ? (((cse131) ? (((cse34) ? (cse227) : (cse185)))
+											 : (((cse186) ? (((cse34) ? (cse227) : (cse187)))
+												      : (((cse188) ? (((cse34) ? (cse228) : (cse185)))
+														   : (((cse34) ? (cse228) : (cse187)))))))))
+									    : (((cse131)
+										    ? (((cse34) ? (cse227) : (cse197)))
+										    : (((cse186) ? (((cse34) ? (cse227) : (cse198)))
+												 : (((cse188) ? (((cse34) ? (cse228) : (cse197)))
+													      : (((cse34) ? (cse228) : (cse198)))))))))))))))
+						    : (((cse131)
+							    ? (((cse131) ? (((cse34) ? (cse221) : (cse209)))
+									 : (((cse186) ? (((cse34) ? (cse221) : (cse210)))
+										      : (((cse188) ? (((cse34) ? (cse222) : (cse209)))
+												   : (((cse34) ? (cse222) : (cse210)))))))))
+							    : (((cse186)
+								    ? (((cse131) ? (((cse34) ? (cse221) : (cse215)))
+										 : (((cse186) ? (((cse34) ? (cse221) : (cse216)))
+											      : (((cse188) ? (((cse34) ? (cse222) : (cse215)))
+													   : (((cse34) ? (cse222) : (cse216)))))))))
+								    : (((cse188)
+									    ? (((cse131) ? (((cse34) ? (cse227) : (cse209)))
+											 : (((cse186) ? (((cse34) ? (cse227) : (cse210)))
+												      : (((cse188) ? (((cse34) ? (cse228) : (cse209)))
+														   : (((cse34) ? (cse228) : (cse210)))))))))
+									    : (((cse131) ? (((cse34) ? (cse227) : (cse215)))
+											 : (((cse186) ? (((cse34) ? (cse227) : (cse216)))
+												      : (((cse188) ? (((cse34) ? (cse228) : (cse215)))
+														   : (((cse34) ? (cse228)
+															       : (cse216)))))))))))))))))))))
+				  ? (cse111 / (cse111 / std::max(1.0e-100, cse114 * cse13 + cse115 * cse76 + cse125 * cse65 * ((cse128) ? (cse127) : (cse130)) +
+									       cse66 * ((cse118) ? (cse117) : ((cse122) ? (cse121) : (cse124)))) +
 					       1))
 				  : (0.0)) *
 			     ((state.T < 10) ? (1.4093490824269389e+22 * std::exp(-510 * cse6)) : (1.0)) -
@@ -1041,115 +1051,115 @@ struct ThermophotochemistryISMMolecularGenerated {
 			 fine_structure_cooling_switch * (cse88 * cse89 / (cse87 + 2 * cse88 + 2.3e-6) +
 							  cse90 * (2.3888104205999999e-19 * cse102 * cse107 + 2.8013040000000002e-18 * cse106 * cse107)) +
 			 ((cmb_temperature > 0)
-			      ? (std::pow(10, cse228 * (cse228 * (cse228 * (cse228 * (cse228 * (0.0076600000000000001 - 0.0050800000000000003 * cse228) +
+			      ? (std::pow(10, cse233 * (cse233 * (cse233 * (cse233 * (cse233 * (0.0076600000000000001 - 0.0050800000000000003 * cse233) +
 										      0.11799999999999999) -
 									    0.505) +
 								  0.81599999999999995) -
 							0.58599999999999997) +
 						  0.69199999999999995) *
-				     cse227 * cse70 * std::exp(-38600.0 * cse225) / (0.12 * std::pow(cse69, 0.38 - 0.12 * cse228) + 1) +
-				 std::pow(cse224, 0.14999999999999999) * cse67 * std::exp(-118400.0 * cse225) /
-				     (0.00088240812266906664 * std::pow(cse224, 0.65000000000000002) + 1) +
-				 std::pow(cse224, 0.45350000000000001 + 2.234 / cse231) * cse82 *
-				     std::exp(cse231 * (1.4419999999999999 - 0.050889999999999998 * cse231)) +
-				 cse53 * co_cooling_interp(cse229, cse75, cse230 * cse78 + cse76 + cse79 / cse230) +
+				     cse232 * cse70 * std::exp(-38600.0 * cse230) / (0.12 * std::pow(cse69, 0.38 - 0.12 * cse233) + 1) +
+				 std::pow(cse229, 0.14999999999999999) * cse67 * std::exp(-118400.0 * cse230) /
+				     (0.00088240812266906664 * std::pow(cse229, 0.65000000000000002) + 1) +
+				 std::pow(cse229, 0.45350000000000001 + 2.234 / cse236) * cse82 *
+				     std::exp(cse236 * (1.4419999999999999 - 0.050889999999999998 * cse236)) +
+				 cse53 * co_cooling_interp(cse234, cse75, cse235 * cse78 + cse76 + cse79 / cse235) +
 				 cse76 *
-				     ((((cse126)
-					    ? (((cse126)
-						    ? (((cse126) ? (((cse34) ? (cse278) : (cse294)))
-								 : (((cse181) ? (((cse34) ? (cse278) : (cse295)))
-									      : (((cse183) ? (((cse34) ? (cse299) : (cse294)))
-											   : (((cse34) ? (cse299) : (cse295)))))))))
-						    : (((cse181)
-							    ? (((cse126) ? (((cse34) ? (cse278) : (cse303)))
-									 : (((cse181) ? (((cse34) ? (cse278) : (cse304)))
-										      : (((cse183) ? (((cse34) ? (cse299) : (cse303)))
-												   : (((cse34) ? (cse299) : (cse304)))))))))
-							    : (((cse183) ? (((cse126) ? (((cse34) ? (cse308) : (cse294)))
-										      : (((cse181) ? (((cse34) ? (cse308) : (cse295)))
-												   : (((cse183) ? (((cse34) ? (cse309) : (cse294)))
-														: (((cse34) ? (cse309) : (cse295)))))))))
-									 : (((cse126) ? (((cse34) ? (cse308) : (cse303)))
-										      : (((cse181) ? (((cse34) ? (cse308) : (cse304)))
-												   : (((cse183) ? (((cse34) ? (cse309) : (cse303)))
-														: (((cse34) ? (cse309) : (cse304)))))))))))))))
-					    : (((cse181)
-						    ? (((cse126)
-							    ? (((cse126) ? (((cse34) ? (cse278) : (cse313)))
-									 : (((cse181) ? (((cse34) ? (cse278) : (cse314)))
-										      : (((cse183) ? (((cse34) ? (cse299) : (cse313)))
-												   : (((cse34) ? (cse299) : (cse314)))))))))
-							    : (((cse181)
-								    ? (((cse126) ? (((cse34) ? (cse278) : (cse318)))
-										 : (((cse181) ? (((cse34) ? (cse278) : (cse319)))
-											      : (((cse183) ? (((cse34) ? (cse299) : (cse318)))
-													   : (((cse34) ? (cse299) : (cse319)))))))))
-								    : (((cse183)
-									    ? (((cse126) ? (((cse34) ? (cse308) : (cse313)))
-											 : (((cse181) ? (((cse34) ? (cse308) : (cse314)))
-												      : (((cse183) ? (((cse34) ? (cse309) : (cse313)))
-														   : (((cse34) ? (cse309) : (cse314)))))))))
-									    : (((cse126)
-										    ? (((cse34) ? (cse308) : (cse318)))
-										    : (((cse181) ? (((cse34) ? (cse308) : (cse319)))
-												 : (((cse183) ? (((cse34) ? (cse309) : (cse318)))
-													      : (((cse34) ? (cse309) : (cse319)))))))))))))))
-						    : (((cse183)
-							    ? (((cse126)
-								    ? (((cse126) ? (((cse34) ? (cse323) : (cse294)))
-										 : (((cse181) ? (((cse34) ? (cse323) : (cse295)))
-											      : (((cse183) ? (((cse34) ? (cse324) : (cse294)))
-													   : (((cse34) ? (cse324) : (cse295)))))))))
-								    : (((cse181)
-									    ? (((cse126) ? (((cse34) ? (cse323) : (cse303)))
-											 : (((cse181) ? (((cse34) ? (cse323) : (cse304)))
-												      : (((cse183) ? (((cse34) ? (cse324) : (cse303)))
-														   : (((cse34) ? (cse324) : (cse304)))))))))
-									    : (((cse183)
-										    ? (((cse126)
-											    ? (((cse34) ? (cse328) : (cse294)))
-											    : (((cse181) ? (((cse34) ? (cse328) : (cse295)))
-													 : (((cse183) ? (((cse34) ? (cse329) : (cse294)))
-														      : (((cse34) ? (cse329) : (cse295)))))))))
-										    : (((cse126) ? (((cse34) ? (cse328) : (cse303)))
-												 : (((cse181) ? (((cse34) ? (cse328) : (cse304)))
-													      : (((cse183) ? (((cse34) ? (cse329) : (cse303)))
-															   : (((cse34) ? (cse329)
-																       : (cse304)))))))))))))))
-							    : (((cse126)
-								    ? (((cse126) ? (((cse34) ? (cse323) : (cse313)))
-										 : (((cse181) ? (((cse34) ? (cse323) : (cse314)))
-											      : (((cse183) ? (((cse34) ? (cse324) : (cse313)))
-													   : (((cse34) ? (cse324) : (cse314)))))))))
-								    : (((cse181)
-									    ? (((cse126) ? (((cse34) ? (cse323) : (cse318)))
-											 : (((cse181) ? (((cse34) ? (cse323) : (cse319)))
-												      : (((cse183) ? (((cse34) ? (cse324) : (cse318)))
-														   : (((cse34) ? (cse324) : (cse319)))))))))
-									    : (((cse183)
-										    ? (((cse126)
-											    ? (((cse34) ? (cse328) : (cse313)))
-											    : (((cse181) ? (((cse34) ? (cse328) : (cse314)))
-													 : (((cse183) ? (((cse34) ? (cse329) : (cse313)))
-														      : (((cse34) ? (cse329) : (cse314)))))))))
-										    : (((cse126)
-											    ? (((cse34) ? (cse328) : (cse318)))
-											    : (((cse181) ? (((cse34) ? (cse328) : (cse319)))
-													 : (((cse183) ? (((cse34) ? (cse329) : (cse318)))
-														      : (((cse34) ? (cse329)
-																  : (cse319)))))))))))))))))))))
-					  ? (cse249 /
-					     (cse249 / std::max(1.0e-100, cse13 * cse251 + cse252 * cse76 + cse259 * cse65 * ((cse262) ? (cse261) : (cse263)) +
-									      cse66 * ((cse254) ? (cse253) : ((cse256) ? (cse255) : (cse257)))) +
+				     ((((cse131)
+					    ? (((cse131)
+						    ? (((cse131) ? (((cse34) ? (cse288) : (cse304)))
+								 : (((cse186) ? (((cse34) ? (cse288) : (cse305)))
+									      : (((cse188) ? (((cse34) ? (cse309) : (cse304)))
+											   : (((cse34) ? (cse309) : (cse305)))))))))
+						    : (((cse186)
+							    ? (((cse131) ? (((cse34) ? (cse288) : (cse313)))
+									 : (((cse186) ? (((cse34) ? (cse288) : (cse314)))
+										      : (((cse188) ? (((cse34) ? (cse309) : (cse313)))
+												   : (((cse34) ? (cse309) : (cse314)))))))))
+							    : (((cse188) ? (((cse131) ? (((cse34) ? (cse318) : (cse304)))
+										      : (((cse186) ? (((cse34) ? (cse318) : (cse305)))
+												   : (((cse188) ? (((cse34) ? (cse319) : (cse304)))
+														: (((cse34) ? (cse319) : (cse305)))))))))
+									 : (((cse131) ? (((cse34) ? (cse318) : (cse313)))
+										      : (((cse186) ? (((cse34) ? (cse318) : (cse314)))
+												   : (((cse188) ? (((cse34) ? (cse319) : (cse313)))
+														: (((cse34) ? (cse319) : (cse314)))))))))))))))
+					    : (((cse186)
+						    ? (((cse131)
+							    ? (((cse131) ? (((cse34) ? (cse288) : (cse323)))
+									 : (((cse186) ? (((cse34) ? (cse288) : (cse324)))
+										      : (((cse188) ? (((cse34) ? (cse309) : (cse323)))
+												   : (((cse34) ? (cse309) : (cse324)))))))))
+							    : (((cse186)
+								    ? (((cse131) ? (((cse34) ? (cse288) : (cse328)))
+										 : (((cse186) ? (((cse34) ? (cse288) : (cse329)))
+											      : (((cse188) ? (((cse34) ? (cse309) : (cse328)))
+													   : (((cse34) ? (cse309) : (cse329)))))))))
+								    : (((cse188)
+									    ? (((cse131) ? (((cse34) ? (cse318) : (cse323)))
+											 : (((cse186) ? (((cse34) ? (cse318) : (cse324)))
+												      : (((cse188) ? (((cse34) ? (cse319) : (cse323)))
+														   : (((cse34) ? (cse319) : (cse324)))))))))
+									    : (((cse131)
+										    ? (((cse34) ? (cse318) : (cse328)))
+										    : (((cse186) ? (((cse34) ? (cse318) : (cse329)))
+												 : (((cse188) ? (((cse34) ? (cse319) : (cse328)))
+													      : (((cse34) ? (cse319) : (cse329)))))))))))))))
+						    : (((cse188)
+							    ? (((cse131)
+								    ? (((cse131) ? (((cse34) ? (cse333) : (cse304)))
+										 : (((cse186) ? (((cse34) ? (cse333) : (cse305)))
+											      : (((cse188) ? (((cse34) ? (cse334) : (cse304)))
+													   : (((cse34) ? (cse334) : (cse305)))))))))
+								    : (((cse186)
+									    ? (((cse131) ? (((cse34) ? (cse333) : (cse313)))
+											 : (((cse186) ? (((cse34) ? (cse333) : (cse314)))
+												      : (((cse188) ? (((cse34) ? (cse334) : (cse313)))
+														   : (((cse34) ? (cse334) : (cse314)))))))))
+									    : (((cse188)
+										    ? (((cse131)
+											    ? (((cse34) ? (cse338) : (cse304)))
+											    : (((cse186) ? (((cse34) ? (cse338) : (cse305)))
+													 : (((cse188) ? (((cse34) ? (cse339) : (cse304)))
+														      : (((cse34) ? (cse339) : (cse305)))))))))
+										    : (((cse131) ? (((cse34) ? (cse338) : (cse313)))
+												 : (((cse186) ? (((cse34) ? (cse338) : (cse314)))
+													      : (((cse188) ? (((cse34) ? (cse339) : (cse313)))
+															   : (((cse34) ? (cse339)
+																       : (cse314)))))))))))))))
+							    : (((cse131)
+								    ? (((cse131) ? (((cse34) ? (cse333) : (cse323)))
+										 : (((cse186) ? (((cse34) ? (cse333) : (cse324)))
+											      : (((cse188) ? (((cse34) ? (cse334) : (cse323)))
+													   : (((cse34) ? (cse334) : (cse324)))))))))
+								    : (((cse186)
+									    ? (((cse131) ? (((cse34) ? (cse333) : (cse328)))
+											 : (((cse186) ? (((cse34) ? (cse333) : (cse329)))
+												      : (((cse188) ? (((cse34) ? (cse334) : (cse328)))
+														   : (((cse34) ? (cse334) : (cse329)))))))))
+									    : (((cse188)
+										    ? (((cse131)
+											    ? (((cse34) ? (cse338) : (cse323)))
+											    : (((cse186) ? (((cse34) ? (cse338) : (cse324)))
+													 : (((cse188) ? (((cse34) ? (cse339) : (cse323)))
+														      : (((cse34) ? (cse339) : (cse324)))))))))
+										    : (((cse131)
+											    ? (((cse34) ? (cse338) : (cse328)))
+											    : (((cse186) ? (((cse34) ? (cse338) : (cse329)))
+													 : (((cse188) ? (((cse34) ? (cse339) : (cse328)))
+														      : (((cse34) ? (cse339)
+																  : (cse329)))))))))))))))))))))
+					  ? (cse255 /
+					     (cse255 / std::max(1.0e-100, cse13 * cse257 + cse258 * cse76 + cse268 * cse65 * ((cse271) ? (cse270) : (cse273)) +
+									      cse66 * ((cse261) ? (cse260) : ((cse265) ? (cse264) : (cse267)))) +
 					      1))
 					  : (0.0)) *
-				     ((cse224 < 10) ? (1.4093490824269389e+22 * std::exp(-510 * cse225)) : (1.0)) +
+				     ((cse229 < 10) ? (1.4093490824269389e+22 * std::exp(-510 * cse230)) : (1.0)) +
 				 fine_structure_cooling_switch *
-				     (cse235 * cse89 / (cse234 + 2 * cse235 + 2.3e-6) +
-				      cse90 * (2.3888104205999999e-19 * cse241 * cse246 + 2.8013040000000002e-18 * cse245 * cse246)))
+				     (cse240 * cse89 / (cse239 + 2 * cse240 + 2.3e-6) +
+				      cse90 * (2.3888104205999999e-19 * cse246 * cse251 + 2.8013040000000002e-18 * cse250 * cse251)))
 			      : (0.0)));
-		ydot[4] = -cse0 * cse330 - cse2;
-		ydot[5] = -cse1 * cse331 - cse330 * cse331;
+		ydot[4] = -cse0 * cse340 - cse2;
+		ydot[5] = -cse1 * cse341 - cse340 * cse341;
 		// $$JAFF END
 		// the energy's row: jaff's dE/dt, with E = rho e
 		ydot[NumSpec] /= state.rho;
@@ -1332,531 +1342,541 @@ struct ThermophotochemistryISMMolecularGenerated {
 		const amrex::Real cse100 = cse95 * cse97 + cse97 * cse99 + cse98 * cse99;
 		const amrex::Real cse101 =
 		    1.0 / (cse100 + (1.0 / 3.0) * cse90 * cse98 * std::exp(-98.866547543944918 * cse4) + cse94 * cse97 + cse94 * cse98 + cse96);
-		const amrex::Real cse102 = std::min(6000.0, std::max(10.0, state.T));
-		const amrex::Real cse103 = 1.0 / cse102;
-		const amrex::Real cse104 = 4.985670872372847e-33 * std::pow(cse102, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse102, 3)) /
-					       (6.0142468035272636e-8 * std::pow(cse102, 2.1000000000000001) + 1) +
-					   1.6e-18 * std::exp(-11700.0 * cse103) + 6.7e-19 * std::exp(-5860.0 * cse103) + 3.0e-24 * std::exp(-510.0 * cse103);
-		const amrex::Real cse105 = 1.0 / M_LN10;
-		const amrex::Real cse106 = cse105 * std::log(0.001 * cse102);
-		const amrex::Real cse107 = std::pow(
-		    10, cse106 * (cse106 * (cse106 * (cse106 * (0.32168730000000001 * cse106 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
+		const amrex::Real cse102 = std::max(10.0, state.T);
+		const amrex::Real cse103 = std::min(6000.0, cse102);
+		const amrex::Real cse104 = 1.0 / cse103;
+		const amrex::Real cse105 = 4.985670872372847e-33 * std::pow(cse103, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse103, 3)) /
+					       (6.0142468035272636e-8 * std::pow(cse103, 2.1000000000000001) + 1) +
+					   1.6e-18 * std::exp(-11700.0 * cse104) + 6.7e-19 * std::exp(-5860.0 * cse104) + 3.0e-24 * std::exp(-510.0 * cse104);
+		const amrex::Real cse106 = 1.0 / M_LN10;
+		const amrex::Real cse107 = cse106 * std::log(0.001 * cse103);
+		const amrex::Real cse108 = std::pow(
+		    10, cse107 * (cse107 * (cse107 * (cse107 * (0.32168730000000001 * cse107 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
 				  1.5714710999999999) -
 			    22.089523);
-		const amrex::Real cse108 =
-		    std::pow(10, cse106 * (cse106 * (cse106 * (cse106 * (-0.033638326000000003 * cse106 - 0.14913216000000001) + 0.43693353000000001) -
+		const amrex::Real cse109 =
+		    std::pow(10, cse107 * (cse107 * (cse107 * (cse107 * (-0.033638326000000003 * cse107 - 0.14913216000000001) + 0.43693353000000001) -
 						     0.77151435999999995) +
 					   2.0943374000000001) -
 				     23.962112000000001);
-		const amrex::Real cse109 = std::pow(
-		    10, cse106 * (cse106 * (cse106 * (cse106 * (3.8479610000000002 * cse106 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
+		const amrex::Real cse110 = cse106 * std::log(0.001 * std::min(100.0, cse102));
+		const amrex::Real cse111 = std::pow(
+		    10, cse110 * (cse110 * (cse110 * (cse110 * (3.8479610000000002 * cse110 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
 				  37.383713) -
 			    16.818342000000001);
-		const amrex::Real cse110 = cse102 < 100;
-		const amrex::Real cse111 =
-		    std::pow(10, cse106 * (cse106 * (cse106 * (cse106 * (-4.2519023000000002 * cse106 - 21.328264000000001) - 27.850082) - 11.33286) +
+		const amrex::Real cse112 = cse103 < 100;
+		const amrex::Real cse113 = std::max(100.0, cse103);
+		const amrex::Real cse114 = cse106 * std::log(0.001 * std::min(1000.0, cse113));
+		const amrex::Real cse115 =
+		    std::pow(10, cse114 * (cse114 * (cse114 * (cse114 * (-4.2519023000000002 * cse114 - 21.328264000000001) - 27.850082) - 11.33286) +
 					   3.5692468000000002) -
 				     24.311209000000002);
-		const amrex::Real cse112 = cse102 < 1000;
-		const amrex::Real cse113 = std::pow(
-		    10, cse106 * (cse106 * (cse106 * (cse106 * (1.5538288 * cse106 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
+		const amrex::Real cse116 = cse103 < 1000;
+		const amrex::Real cse117 = cse106 * std::log(0.001 * std::max(1000.0, cse103));
+		const amrex::Real cse118 = std::pow(
+		    10, cse117 * (cse117 * (cse117 * (cse117 * (1.5538288 * cse117 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
 			    24.311209000000002);
-		const amrex::Real cse114 = std::max(100.0, cse102);
-		const amrex::Real cse115 = std::exp(-510 * cse103 + 510 / cse114);
-		const amrex::Real cse116 = cse105 * std::log(0.001 * cse114);
-		const amrex::Real cse117 = std::pow(
+		const amrex::Real cse119 = std::exp(-510 * cse104 + 510 / cse113);
+		const amrex::Real cse120 = cse106 * std::log(0.001 * std::min(500.0, cse113));
+		const amrex::Real cse121 = std::pow(
 		    10,
-		    cse116 * (cse116 *
-				  (cse116 * (cse116 * (cse116 * (cse116 * (cse116 * (70.609154000000004 * cse116 + 364.14445999999998) + 801.81246999999996) +
+		    cse120 * (cse120 *
+				  (cse120 * (cse120 * (cse120 * (cse120 * (cse120 * (70.609154000000004 * cse120 + 364.14445999999998) + 801.81246999999996) +
 								 983.67575999999997) +
 						       734.71650999999997) +
 					     343.1918) +
 				   96.743155000000002) +
 			      16.815729999999999) -
 			21.928795999999998);
-		const amrex::Real cse118 = cse114 < 500;
-		const amrex::Real cse119 = std::pow(
+		const amrex::Real cse122 = cse113 < 500;
+		const amrex::Real cse123 = cse106 * std::log(0.001 * std::max(500.0, cse103));
+		const amrex::Real cse124 = std::pow(
 		    10,
-		    cse116 * (cse116 *
-				  (cse116 * (cse116 * (cse116 * (cse116 * (cse116 * (6.4380698000000001 - 6.3701156000000001 * cse116) + 8.9167182999999994) -
+		    cse123 * (cse123 *
+				  (cse123 * (cse123 * (cse123 * (cse123 * (cse123 * (6.4380698000000001 - 6.3701156000000001 * cse123) + 8.9167182999999994) -
 								 8.8077017000000009) -
 						       4.7274035999999997) +
 					     4.0406627000000004) +
 				   0.93310621999999999) +
 			      1.6802758) -
 			22.921188999999998);
-		const amrex::Real cse120 = cse2 && cse34 && cse40 && cse42;
-		const amrex::Real cse121 = cse110 && cse118;
-		const amrex::Real cse122 = cse28 * xe_cie_interp2d(cse28, state.T);
-		const amrex::Real cse123 = 0.00016000000000000001 * cse29;
-		const amrex::Real cse124 = cse22 * (-1.25 * cse33 / (0.41666666666666669 * cse33 + 1) + 1);
-		const amrex::Real cse125 = cse45 * state.xn[0];
-		const amrex::Real cse126 = cse123 - cse124 * cse125 / (std::pow(cse12, cse20 * std::exp(-1.0 / 3.0 * cse30)) * cse21 * cse32 + 1);
-		const amrex::Real cse127 = 1.0 / std::max(1.0e-300, cse28);
-		const amrex::Real cse128 = cse124 * state.xn[0];
-		const amrex::Real cse129 = cse127 * cse128;
-		const amrex::Real cse130 = 1949943.9399175795 * std::sqrt(cse28 * cse50);
-		const amrex::Real cse131 = cse127 * state.xn[1];
-		const amrex::Real cse132 = cse129 * cse58 *
+		const amrex::Real cse125 = cse2 && cse34 && cse40 && cse42;
+		const amrex::Real cse126 = cse112 && cse122;
+		const amrex::Real cse127 = cse28 * xe_cie_interp2d(cse28, state.T);
+		const amrex::Real cse128 = 0.00016000000000000001 * cse29;
+		const amrex::Real cse129 = cse22 * (-1.25 * cse33 / (0.41666666666666669 * cse33 + 1) + 1);
+		const amrex::Real cse130 = cse45 * state.xn[0];
+		const amrex::Real cse131 = cse128 - cse129 * cse130 / (std::pow(cse12, cse20 * std::exp(-1.0 / 3.0 * cse30)) * cse21 * cse32 + 1);
+		const amrex::Real cse132 = 1.0 / std::max(1.0e-300, cse28);
+		const amrex::Real cse133 = cse129 * state.xn[0];
+		const amrex::Real cse134 = cse132 * cse133;
+		const amrex::Real cse135 = 1949943.9399175795 * std::sqrt(cse28 * cse50);
+		const amrex::Real cse136 = cse132 * state.xn[1];
+		const amrex::Real cse137 = cse134 * cse58 *
 					       (-1.5300000000000002e-14 * cse29 +
 						std::sqrt(std::pow(cse28, 2) * cse53 +
-							  cse28 * cse57 * ((0.67000000000000004 - 0.55805430618024332 * cse131) / (20.0 * cse131 + 1) + 1))) +
-					   cse130 * std::sqrt(std::max(0.0, 1 - cse129));
-		const amrex::Real cse133 = std::max(1.0000000000000001e-30, std::max(cse122, std::max(cse126, std::max(cse132, state.xn[1]))));
-		const amrex::Real cse134 = cse115 * cse133;
-		const amrex::Real cse135 = cse117 * cse134;
-		const amrex::Real cse136 = 1 - cse124;
-		const amrex::Real cse137 = cse109 * state.xn[0];
-		const amrex::Real cse138 = cse107 * state.xn[1];
-		const amrex::Real cse139 = 0.5 * cse108;
-		const amrex::Real cse140 = cse128 * cse139 + cse138;
-		const amrex::Real cse141 = cse136 * cse137 + cse140;
-		const amrex::Real cse142 = cse119 * cse134;
-		const amrex::Real cse143 = cse112 && cse118;
-		const amrex::Real cse144 = cse111 * state.xn[0];
-		const amrex::Real cse145 = cse136 * cse144 + cse140;
-		const amrex::Real cse146 = cse113 * state.xn[0];
-		const amrex::Real cse147 = cse136 * cse146 + cse140;
-		const amrex::Real cse148 =
-		    ((cse121) ? (cse135 + cse141 > 1.0e-100)
-			      : (((cse110) ? (cse141 + cse142 > 1.0e-100)
-					   : (((cse143) ? (cse135 + cse145 > 1.0e-100)
-							: (((cse112) ? (cse142 + cse145 > 1.0e-100)
-								     : (((cse118) ? (cse135 + cse147 > 1.0e-100) : (cse142 + cse147 > 1.0e-100))))))))));
-		const amrex::Real cse149 =
+							  cse28 * cse57 * ((0.67000000000000004 - 0.55805430618024332 * cse136) / (20.0 * cse136 + 1) + 1))) +
+					   cse135 * std::sqrt(std::max(0.0, 1 - cse134));
+		const amrex::Real cse138 = std::max(1.0000000000000001e-30, std::max(cse127, std::max(cse131, std::max(cse137, state.xn[1]))));
+		const amrex::Real cse139 = cse119 * cse138;
+		const amrex::Real cse140 = cse121 * cse139;
+		const amrex::Real cse141 = 1 - cse129;
+		const amrex::Real cse142 = cse111 * state.xn[0];
+		const amrex::Real cse143 = cse108 * state.xn[1];
+		const amrex::Real cse144 = 0.5 * cse109;
+		const amrex::Real cse145 = cse133 * cse144 + cse143;
+		const amrex::Real cse146 = cse141 * cse142 + cse145;
+		const amrex::Real cse147 = cse124 * cse139;
+		const amrex::Real cse148 = cse116 && cse122;
+		const amrex::Real cse149 = cse115 * state.xn[0];
+		const amrex::Real cse150 = cse141 * cse149 + cse145;
+		const amrex::Real cse151 = cse118 * state.xn[0];
+		const amrex::Real cse152 = cse141 * cse151 + cse145;
+		const amrex::Real cse153 =
+		    ((cse126) ? (cse140 + cse146 > 1.0e-100)
+			      : (((cse112) ? (cse146 + cse147 > 1.0e-100)
+					   : (((cse148) ? (cse140 + cse150 > 1.0e-100)
+							: (((cse116) ? (cse147 + cse150 > 1.0e-100)
+								     : (((cse122) ? (cse140 + cse152 > 1.0e-100) : (cse147 + cse152 > 1.0e-100))))))))));
+		const amrex::Real cse154 =
 		    std::max(1.0000000000000001e-30,
 			     std::max(state.xn[1], std::max(cse45 * state.xn[1], std::max(1949943.9399175795 * std::sqrt(cse50 * state.xn[1]),
 											  xe_cie_interp2d(state.xn[1], state.T) * state.xn[1]))));
-		const amrex::Real cse150 = cse115 * cse149;
-		const amrex::Real cse151 = cse117 * cse150 + cse138 > 1.0e-100;
-		const amrex::Real cse152 = cse119 * cse150 + cse138 > 1.0e-100;
-		const amrex::Real cse153 =
-		    ((cse121) ? (cse151) : (((cse110) ? (cse152) : (((cse143) ? (cse151) : (((cse112) ? (cse152) : (((cse118) ? (cse151) : (cse152))))))))));
-		const amrex::Real cse154 = xe_cie_interp2d(state.xn[0], state.T) * state.xn[0];
-		const amrex::Real cse155 = cse22 * (-1.25 * cse39 / (0.41666666666666669 * cse39 + 1) + 1);
-		const amrex::Real cse156 = -cse125 * cse155 / (std::pow(cse12, cse20 * std::exp(-1.0 / 3.0 * cse36)) * cse21 * cse38 + 1) + cse125;
-		const amrex::Real cse157 = cse155 * state.xn[0];
-		const amrex::Real cse158 = cse157 / std::max(1.0e-300, state.xn[0]);
-		const amrex::Real cse159 = 1949943.9399175795 * std::sqrt(cse50 * state.xn[0]);
-		const amrex::Real cse160 =
-		    cse158 * cse58 * (-1.5300000000000002e-14 * cse35 + std::sqrt(cse53 * std::pow(state.xn[0], 2) + 1.02204e-5 * cse56 * state.xn[0])) +
-		    cse159 * std::sqrt(std::max(0.0, 1 - cse158));
-		const amrex::Real cse161 = std::max(1.0000000000000001e-30, std::max(cse154, std::max(cse156, cse160)));
-		const amrex::Real cse162 = cse115 * cse161;
-		const amrex::Real cse163 = cse117 * cse162;
-		const amrex::Real cse164 = 1 - cse155;
-		const amrex::Real cse165 = cse139 * cse157;
-		const amrex::Real cse166 = cse137 * cse164 + cse165;
-		const amrex::Real cse167 = cse119 * cse162;
-		const amrex::Real cse168 = cse144 * cse164 + cse165;
-		const amrex::Real cse169 = cse146 * cse164 + cse165;
-		const amrex::Real cse170 = 1.0000000000000001e-30 * cse115;
-		const amrex::Real cse171 = cse117 * cse170 > 1.0e-100;
-		const amrex::Real cse172 = cse119 * cse170 > 1.0e-100;
-		const amrex::Real cse173 =
-		    ((cse121) ? (cse171) : (((cse110) ? (cse172) : (((cse143) ? (cse171) : (((cse112) ? (cse172) : (((cse118) ? (cse171) : (cse172))))))))));
-		const amrex::Real cse174 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse163 + cse166 > 1.0e-100)
-						    : (((cse110) ? (cse166 + cse167 > 1.0e-100)
-								 : (((cse143) ? (cse163 + cse168 > 1.0e-100)
-									      : (((cse112) ? (cse167 + cse168 > 1.0e-100)
-											   : (((cse118) ? (cse163 + cse169 > 1.0e-100)
-													: (cse167 + cse169 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse175 = cse34 && cse42;
-		const amrex::Real cse176 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse137 + cse163 > 1.0e-100)
-						    : (((cse110) ? (cse137 + cse167 > 1.0e-100)
-								 : (((cse143) ? (cse144 + cse163 > 1.0e-100)
-									      : (((cse112) ? (cse144 + cse167 > 1.0e-100)
-											   : (((cse118) ? (cse146 + cse163 > 1.0e-100)
-													: (cse146 + cse167 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse177 = cse2 && cse40;
-		const amrex::Real cse178 = cse137 + cse138;
-		const amrex::Real cse179 = cse138 + cse144;
-		const amrex::Real cse180 = cse138 + cse146;
+		const amrex::Real cse155 = cse119 * cse154;
+		const amrex::Real cse156 = cse121 * cse155 + cse143 > 1.0e-100;
+		const amrex::Real cse157 = cse124 * cse155 + cse143 > 1.0e-100;
+		const amrex::Real cse158 =
+		    ((cse126) ? (cse156) : (((cse112) ? (cse157) : (((cse148) ? (cse156) : (((cse116) ? (cse157) : (((cse122) ? (cse156) : (cse157))))))))));
+		const amrex::Real cse159 = xe_cie_interp2d(state.xn[0], state.T) * state.xn[0];
+		const amrex::Real cse160 = cse22 * (-1.25 * cse39 / (0.41666666666666669 * cse39 + 1) + 1);
+		const amrex::Real cse161 = -cse130 * cse160 / (std::pow(cse12, cse20 * std::exp(-1.0 / 3.0 * cse36)) * cse21 * cse38 + 1) + cse130;
+		const amrex::Real cse162 = cse160 * state.xn[0];
+		const amrex::Real cse163 = cse162 / std::max(1.0e-300, state.xn[0]);
+		const amrex::Real cse164 = 1949943.9399175795 * std::sqrt(cse50 * state.xn[0]);
+		const amrex::Real cse165 =
+		    cse163 * cse58 * (-1.5300000000000002e-14 * cse35 + std::sqrt(cse53 * std::pow(state.xn[0], 2) + 1.02204e-5 * cse56 * state.xn[0])) +
+		    cse164 * std::sqrt(std::max(0.0, 1 - cse163));
+		const amrex::Real cse166 = std::max(1.0000000000000001e-30, std::max(cse159, std::max(cse161, cse165)));
+		const amrex::Real cse167 = cse119 * cse166;
+		const amrex::Real cse168 = cse121 * cse167;
+		const amrex::Real cse169 = 1 - cse160;
+		const amrex::Real cse170 = cse144 * cse162;
+		const amrex::Real cse171 = cse142 * cse169 + cse170;
+		const amrex::Real cse172 = cse124 * cse167;
+		const amrex::Real cse173 = cse149 * cse169 + cse170;
+		const amrex::Real cse174 = cse151 * cse169 + cse170;
+		const amrex::Real cse175 = 1.0000000000000001e-30 * cse119;
+		const amrex::Real cse176 = cse121 * cse175 > 1.0e-100;
+		const amrex::Real cse177 = cse124 * cse175 > 1.0e-100;
+		const amrex::Real cse178 =
+		    ((cse126) ? (cse176) : (((cse112) ? (cse177) : (((cse148) ? (cse176) : (((cse116) ? (cse177) : (((cse122) ? (cse176) : (cse177))))))))));
+		const amrex::Real cse179 =
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse168 + cse171 > 1.0e-100)
+						    : (((cse112) ? (cse171 + cse172 > 1.0e-100)
+								 : (((cse148) ? (cse168 + cse173 > 1.0e-100)
+									      : (((cse116) ? (cse172 + cse173 > 1.0e-100)
+											   : (((cse122) ? (cse168 + cse174 > 1.0e-100)
+													: (cse172 + cse174 > 1.0e-100)))))))))))
+				       : (cse178))));
+		const amrex::Real cse180 = cse34 && cse42;
 		const amrex::Real cse181 =
-		    ((cse121) ? (cse135 + cse178 > 1.0e-100)
-			      : (((cse110) ? (cse142 + cse178 > 1.0e-100)
-					   : (((cse143) ? (cse135 + cse179 > 1.0e-100)
-							: (((cse112) ? (cse142 + cse179 > 1.0e-100)
-								     : (((cse118) ? (cse135 + cse180 > 1.0e-100) : (cse142 + cse180 > 1.0e-100))))))))));
-		const amrex::Real cse182 = std::max(1.0000000000000001e-30, std::max(cse154, std::max(cse156, cse159)));
-		const amrex::Real cse183 = cse115 * cse182;
-		const amrex::Real cse184 = cse117 * cse183;
-		const amrex::Real cse185 = cse119 * cse183;
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse142 + cse168 > 1.0e-100)
+						    : (((cse112) ? (cse142 + cse172 > 1.0e-100)
+								 : (((cse148) ? (cse149 + cse168 > 1.0e-100)
+									      : (((cse116) ? (cse149 + cse172 > 1.0e-100)
+											   : (((cse122) ? (cse151 + cse168 > 1.0e-100)
+													: (cse151 + cse172 > 1.0e-100)))))))))))
+				       : (cse178))));
+		const amrex::Real cse182 = cse2 && cse40;
+		const amrex::Real cse183 = cse142 + cse143;
+		const amrex::Real cse184 = cse143 + cse149;
+		const amrex::Real cse185 = cse143 + cse151;
 		const amrex::Real cse186 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse166 + cse184 > 1.0e-100)
-						    : (((cse110) ? (cse166 + cse185 > 1.0e-100)
-								 : (((cse143) ? (cse168 + cse184 > 1.0e-100)
-									      : (((cse112) ? (cse168 + cse185 > 1.0e-100)
-											   : (((cse118) ? (cse169 + cse184 > 1.0e-100)
-													: (cse169 + cse185 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse187 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse137 + cse184 > 1.0e-100)
-						    : (((cse110) ? (cse137 + cse185 > 1.0e-100)
-								 : (((cse143) ? (cse144 + cse184 > 1.0e-100)
-									      : (((cse112) ? (cse144 + cse185 > 1.0e-100)
-											   : (((cse118) ? (cse146 + cse184 > 1.0e-100)
-													: (cse146 + cse185 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse188 = std::max(1.0000000000000001e-30, std::max(cse122, std::max(cse126, std::max(cse130, state.xn[1]))));
-		const amrex::Real cse189 = cse115 * cse188;
-		const amrex::Real cse190 = cse117 * cse189;
-		const amrex::Real cse191 = cse119 * cse189;
+		    ((cse126) ? (cse140 + cse183 > 1.0e-100)
+			      : (((cse112) ? (cse147 + cse183 > 1.0e-100)
+					   : (((cse148) ? (cse140 + cse184 > 1.0e-100)
+							: (((cse116) ? (cse147 + cse184 > 1.0e-100)
+								     : (((cse122) ? (cse140 + cse185 > 1.0e-100) : (cse147 + cse185 > 1.0e-100))))))))));
+		const amrex::Real cse187 = std::max(1.0000000000000001e-30, std::max(cse159, std::max(cse161, cse164)));
+		const amrex::Real cse188 = cse119 * cse187;
+		const amrex::Real cse189 = cse121 * cse188;
+		const amrex::Real cse190 = cse124 * cse188;
+		const amrex::Real cse191 =
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse171 + cse189 > 1.0e-100)
+						    : (((cse112) ? (cse171 + cse190 > 1.0e-100)
+								 : (((cse148) ? (cse173 + cse189 > 1.0e-100)
+									      : (((cse116) ? (cse173 + cse190 > 1.0e-100)
+											   : (((cse122) ? (cse174 + cse189 > 1.0e-100)
+													: (cse174 + cse190 > 1.0e-100)))))))))))
+				       : (cse178))));
 		const amrex::Real cse192 =
-		    ((cse121) ? (cse141 + cse190 > 1.0e-100)
-			      : (((cse110) ? (cse141 + cse191 > 1.0e-100)
-					   : (((cse143) ? (cse145 + cse190 > 1.0e-100)
-							: (((cse112) ? (cse145 + cse191 > 1.0e-100)
-								     : (((cse118) ? (cse147 + cse190 > 1.0e-100) : (cse147 + cse191 > 1.0e-100))))))))));
-		const amrex::Real cse193 =
-		    ((cse121) ? (cse178 + cse190 > 1.0e-100)
-			      : (((cse110) ? (cse178 + cse191 > 1.0e-100)
-					   : (((cse143) ? (cse179 + cse190 > 1.0e-100)
-							: (((cse112) ? (cse179 + cse191 > 1.0e-100)
-								     : (((cse118) ? (cse180 + cse190 > 1.0e-100) : (cse180 + cse191 > 1.0e-100))))))))));
-		const amrex::Real cse194 = std::max(1.0000000000000001e-30, std::max(cse125, std::max(cse154, cse160)));
-		const amrex::Real cse195 = cse115 * cse194;
-		const amrex::Real cse196 = cse117 * cse195;
-		const amrex::Real cse197 = cse119 * cse195;
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse142 + cse189 > 1.0e-100)
+						    : (((cse112) ? (cse142 + cse190 > 1.0e-100)
+								 : (((cse148) ? (cse149 + cse189 > 1.0e-100)
+									      : (((cse116) ? (cse149 + cse190 > 1.0e-100)
+											   : (((cse122) ? (cse151 + cse189 > 1.0e-100)
+													: (cse151 + cse190 > 1.0e-100)))))))))))
+				       : (cse178))));
+		const amrex::Real cse193 = std::max(1.0000000000000001e-30, std::max(cse127, std::max(cse131, std::max(cse135, state.xn[1]))));
+		const amrex::Real cse194 = cse119 * cse193;
+		const amrex::Real cse195 = cse121 * cse194;
+		const amrex::Real cse196 = cse124 * cse194;
+		const amrex::Real cse197 =
+		    ((cse126) ? (cse146 + cse195 > 1.0e-100)
+			      : (((cse112) ? (cse146 + cse196 > 1.0e-100)
+					   : (((cse148) ? (cse150 + cse195 > 1.0e-100)
+							: (((cse116) ? (cse150 + cse196 > 1.0e-100)
+								     : (((cse122) ? (cse152 + cse195 > 1.0e-100) : (cse152 + cse196 > 1.0e-100))))))))));
 		const amrex::Real cse198 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse166 + cse196 > 1.0e-100)
-						    : (((cse110) ? (cse166 + cse197 > 1.0e-100)
-								 : (((cse143) ? (cse168 + cse196 > 1.0e-100)
-									      : (((cse112) ? (cse168 + cse197 > 1.0e-100)
-											   : (((cse118) ? (cse169 + cse196 > 1.0e-100)
-													: (cse169 + cse197 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse199 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse137 + cse196 > 1.0e-100)
-						    : (((cse110) ? (cse137 + cse197 > 1.0e-100)
-								 : (((cse143) ? (cse144 + cse196 > 1.0e-100)
-									      : (((cse112) ? (cse144 + cse197 > 1.0e-100)
-											   : (((cse118) ? (cse146 + cse196 > 1.0e-100)
-													: (cse146 + cse197 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse200 = std::max(1.0000000000000001e-30, std::max(cse125, std::max(cse154, cse159)));
-		const amrex::Real cse201 = cse115 * cse200;
-		const amrex::Real cse202 = cse117 * cse201;
-		const amrex::Real cse203 = cse119 * cse201;
+		    ((cse126) ? (cse183 + cse195 > 1.0e-100)
+			      : (((cse112) ? (cse183 + cse196 > 1.0e-100)
+					   : (((cse148) ? (cse184 + cse195 > 1.0e-100)
+							: (((cse116) ? (cse184 + cse196 > 1.0e-100)
+								     : (((cse122) ? (cse185 + cse195 > 1.0e-100) : (cse185 + cse196 > 1.0e-100))))))))));
+		const amrex::Real cse199 = std::max(1.0000000000000001e-30, std::max(cse130, std::max(cse159, cse165)));
+		const amrex::Real cse200 = cse119 * cse199;
+		const amrex::Real cse201 = cse121 * cse200;
+		const amrex::Real cse202 = cse124 * cse200;
+		const amrex::Real cse203 =
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse171 + cse201 > 1.0e-100)
+						    : (((cse112) ? (cse171 + cse202 > 1.0e-100)
+								 : (((cse148) ? (cse173 + cse201 > 1.0e-100)
+									      : (((cse116) ? (cse173 + cse202 > 1.0e-100)
+											   : (((cse122) ? (cse174 + cse201 > 1.0e-100)
+													: (cse174 + cse202 > 1.0e-100)))))))))))
+				       : (cse178))));
 		const amrex::Real cse204 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse166 + cse202 > 1.0e-100)
-						    : (((cse110) ? (cse166 + cse203 > 1.0e-100)
-								 : (((cse143) ? (cse168 + cse202 > 1.0e-100)
-									      : (((cse112) ? (cse168 + cse203 > 1.0e-100)
-											   : (((cse118) ? (cse169 + cse202 > 1.0e-100)
-													: (cse169 + cse203 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse205 =
-		    ((cse5) ? (cse153)
-			    : (((cse2) ? (((cse121) ? (cse137 + cse202 > 1.0e-100)
-						    : (((cse110) ? (cse137 + cse203 > 1.0e-100)
-								 : (((cse143) ? (cse144 + cse202 > 1.0e-100)
-									      : (((cse112) ? (cse144 + cse203 > 1.0e-100)
-											   : (((cse118) ? (cse146 + cse202 > 1.0e-100)
-													: (cse146 + cse203 > 1.0e-100)))))))))))
-				       : (cse173))));
-		const amrex::Real cse206 = std::max(1.0000000000000001e-30, std::max(cse122, std::max(cse123, std::max(cse132, state.xn[1]))));
-		const amrex::Real cse207 = cse115 * cse206;
-		const amrex::Real cse208 = cse117 * cse207;
-		const amrex::Real cse209 = cse119 * cse207;
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse142 + cse201 > 1.0e-100)
+						    : (((cse112) ? (cse142 + cse202 > 1.0e-100)
+								 : (((cse148) ? (cse149 + cse201 > 1.0e-100)
+									      : (((cse116) ? (cse149 + cse202 > 1.0e-100)
+											   : (((cse122) ? (cse151 + cse201 > 1.0e-100)
+													: (cse151 + cse202 > 1.0e-100)))))))))))
+				       : (cse178))));
+		const amrex::Real cse205 = std::max(1.0000000000000001e-30, std::max(cse130, std::max(cse159, cse164)));
+		const amrex::Real cse206 = cse119 * cse205;
+		const amrex::Real cse207 = cse121 * cse206;
+		const amrex::Real cse208 = cse124 * cse206;
+		const amrex::Real cse209 =
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse171 + cse207 > 1.0e-100)
+						    : (((cse112) ? (cse171 + cse208 > 1.0e-100)
+								 : (((cse148) ? (cse173 + cse207 > 1.0e-100)
+									      : (((cse116) ? (cse173 + cse208 > 1.0e-100)
+											   : (((cse122) ? (cse174 + cse207 > 1.0e-100)
+													: (cse174 + cse208 > 1.0e-100)))))))))))
+				       : (cse178))));
 		const amrex::Real cse210 =
-		    ((cse121) ? (cse141 + cse208 > 1.0e-100)
-			      : (((cse110) ? (cse141 + cse209 > 1.0e-100)
-					   : (((cse143) ? (cse145 + cse208 > 1.0e-100)
-							: (((cse112) ? (cse145 + cse209 > 1.0e-100)
-								     : (((cse118) ? (cse147 + cse208 > 1.0e-100) : (cse147 + cse209 > 1.0e-100))))))))));
-		const amrex::Real cse211 =
-		    ((cse121) ? (cse178 + cse208 > 1.0e-100)
-			      : (((cse110) ? (cse178 + cse209 > 1.0e-100)
-					   : (((cse143) ? (cse179 + cse208 > 1.0e-100)
-							: (((cse112) ? (cse179 + cse209 > 1.0e-100)
-								     : (((cse118) ? (cse180 + cse208 > 1.0e-100) : (cse180 + cse209 > 1.0e-100))))))))));
-		const amrex::Real cse212 = std::max(1.0000000000000001e-30, std::max(cse122, std::max(cse123, std::max(cse130, state.xn[1]))));
-		const amrex::Real cse213 = cse115 * cse212;
-		const amrex::Real cse214 = cse117 * cse213;
-		const amrex::Real cse215 = cse119 * cse213;
+		    ((cse5) ? (cse158)
+			    : (((cse2) ? (((cse126) ? (cse142 + cse207 > 1.0e-100)
+						    : (((cse112) ? (cse142 + cse208 > 1.0e-100)
+								 : (((cse148) ? (cse149 + cse207 > 1.0e-100)
+									      : (((cse116) ? (cse149 + cse208 > 1.0e-100)
+											   : (((cse122) ? (cse151 + cse207 > 1.0e-100)
+													: (cse151 + cse208 > 1.0e-100)))))))))))
+				       : (cse178))));
+		const amrex::Real cse211 = std::max(1.0000000000000001e-30, std::max(cse127, std::max(cse128, std::max(cse137, state.xn[1]))));
+		const amrex::Real cse212 = cse119 * cse211;
+		const amrex::Real cse213 = cse121 * cse212;
+		const amrex::Real cse214 = cse124 * cse212;
+		const amrex::Real cse215 =
+		    ((cse126) ? (cse146 + cse213 > 1.0e-100)
+			      : (((cse112) ? (cse146 + cse214 > 1.0e-100)
+					   : (((cse148) ? (cse150 + cse213 > 1.0e-100)
+							: (((cse116) ? (cse150 + cse214 > 1.0e-100)
+								     : (((cse122) ? (cse152 + cse213 > 1.0e-100) : (cse152 + cse214 > 1.0e-100))))))))));
 		const amrex::Real cse216 =
-		    ((cse121) ? (cse141 + cse214 > 1.0e-100)
-			      : (((cse110) ? (cse141 + cse215 > 1.0e-100)
-					   : (((cse143) ? (cse145 + cse214 > 1.0e-100)
-							: (((cse112) ? (cse145 + cse215 > 1.0e-100)
-								     : (((cse118) ? (cse147 + cse214 > 1.0e-100) : (cse147 + cse215 > 1.0e-100))))))))));
-		const amrex::Real cse217 =
-		    ((cse121) ? (cse178 + cse214 > 1.0e-100)
-			      : (((cse110) ? (cse178 + cse215 > 1.0e-100)
-					   : (((cse143) ? (cse179 + cse214 > 1.0e-100)
-							: (((cse112) ? (cse179 + cse215 > 1.0e-100)
-								     : (((cse118) ? (cse180 + cse214 > 1.0e-100) : (cse180 + cse215 > 1.0e-100))))))))));
-		const amrex::Real cse218 = std::max(1.0, cmb_temperature);
-		const amrex::Real cse219 = 1.0 / cse218;
-		const amrex::Real cse220 = std::sqrt(cse218);
-		const amrex::Real cse221 = 1.0 / cse220;
-		const amrex::Real cse222 = std::log(0.0001 * cse218);
-		const amrex::Real cse223 = std::min(2000.0, cse218);
-		const amrex::Real cse224 = std::pow(cse223, 0.25);
-		const amrex::Real cse225 = std::log(cse220 * cse74 + 50);
-		const amrex::Real cse226 = (1.0 / 100.0) * cse218;
-		const amrex::Real cse227 = std::log(cse226);
-		const amrex::Real cse228 =
-		    cse221 * cse80 + std::pow(cse226, 0.0086999999999999994 * cse227 + 0.12809999999999999) * cse79 +
-		    cse70 * ((cse218 < 500) ? (1.65e-13 * cse218 + 5.1049999999999994e-10) : (3.7831766035775004e-10 * std::pow(cse218, 0.070000000000000007)));
-		const amrex::Real cse229 = cse228 * std::exp(-91.261428502102987 * cse219);
-		const amrex::Real cse230 = std::pow(cse218, -0.025999999999999999) * cse92 +
-					   std::pow(cse226, 0.36899999999999999 - 0.0060000000000000001 * cse227) * cse91 +
-					   cse70 * (5.9250000000000002e-11 * std::pow(cse226, 0.016 * cse227 + 0.255) +
-						    1.6725000000000002e-10 * std::pow(cse226, 0.035000000000000003 * cse227 + 0.28399999999999997));
-		const amrex::Real cse231 = std::pow(cse218, 0.92600000000000005) * cse89 + std::pow(cse226, 0.755 - 0.16 * cse227) * cse88 +
-					   cse70 * (5.2499999999999998e-13 * std::pow(cse226, 0.070000000000000007 * cse227 + 1.117) +
-						    2.2500000000000003e-12 * std::pow(cse226, 0.188 * cse227 + 0.79200000000000004));
-		const amrex::Real cse232 = std::pow(cse218, -0.074999999999999997) * cse86 +
-					   std::pow(cse226, 0.41899999999999998 - 0.0030000000000000001 * cse227) * cse85 +
-					   cse70 * (3.7250000000000001e-11 * std::pow(cse226, 0.36899999999999999 - 0.025999999999999999 * cse227) +
-						    1.0274999999999999e-10 * std::pow(cse226, 0.39500000000000002 - 0.0050000000000000001 * cse227));
-		const amrex::Real cse233 = cse232 + 8.9099999999999997e-5;
-		const amrex::Real cse234 = 0.20000000000000001 * cse230 * std::exp(-326.58554056823999 * cse219);
-		const amrex::Real cse235 = 0.066666666666666666 * cse230 * cse231 * std::exp(-425.45208811218492 * cse219) +
-					   0.19999999999999998 * cse231 * cse232 * std::exp(-326.58554056824005 * cse219) + cse233 * cse234;
-		const amrex::Real cse236 = cse231 + 1.7499999999999998e-5;
-		const amrex::Real cse237 = cse230 + 1.34e-10;
-		const amrex::Real cse238 = 0.59999999999999998 * cse232 * std::exp(-227.71899302429512 * cse219);
-		const amrex::Real cse239 = cse234 * cse236 + cse236 * cse238 + cse237 * cse238;
-		const amrex::Real cse240 =
-		    1.0 / ((1.0 / 3.0) * cse231 * cse237 * std::exp(-98.866547543944918 * cse219) + cse233 * cse236 + cse233 * cse237 + cse235 + cse239);
-		const amrex::Real cse241 = std::min(6000.0, std::max(10.0, cmb_temperature));
-		const amrex::Real cse242 = 1.0 / cse241;
-		const amrex::Real cse243 = 4.985670872372847e-33 * std::pow(cse241, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse241, 3)) /
-					       (6.0142468035272636e-8 * std::pow(cse241, 2.1000000000000001) + 1) +
-					   1.6e-18 * std::exp(-11700.0 * cse242) + 6.7e-19 * std::exp(-5860.0 * cse242) + 3.0e-24 * std::exp(-510.0 * cse242);
-		const amrex::Real cse244 = cse105 * std::log(0.001 * cse241);
-		const amrex::Real cse245 = std::pow(
-		    10, cse244 * (cse244 * (cse244 * (cse244 * (0.32168730000000001 * cse244 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
+		    ((cse126) ? (cse183 + cse213 > 1.0e-100)
+			      : (((cse112) ? (cse183 + cse214 > 1.0e-100)
+					   : (((cse148) ? (cse184 + cse213 > 1.0e-100)
+							: (((cse116) ? (cse184 + cse214 > 1.0e-100)
+								     : (((cse122) ? (cse185 + cse213 > 1.0e-100) : (cse185 + cse214 > 1.0e-100))))))))));
+		const amrex::Real cse217 = std::max(1.0000000000000001e-30, std::max(cse127, std::max(cse128, std::max(cse135, state.xn[1]))));
+		const amrex::Real cse218 = cse119 * cse217;
+		const amrex::Real cse219 = cse121 * cse218;
+		const amrex::Real cse220 = cse124 * cse218;
+		const amrex::Real cse221 =
+		    ((cse126) ? (cse146 + cse219 > 1.0e-100)
+			      : (((cse112) ? (cse146 + cse220 > 1.0e-100)
+					   : (((cse148) ? (cse150 + cse219 > 1.0e-100)
+							: (((cse116) ? (cse150 + cse220 > 1.0e-100)
+								     : (((cse122) ? (cse152 + cse219 > 1.0e-100) : (cse152 + cse220 > 1.0e-100))))))))));
+		const amrex::Real cse222 =
+		    ((cse126) ? (cse183 + cse219 > 1.0e-100)
+			      : (((cse112) ? (cse183 + cse220 > 1.0e-100)
+					   : (((cse148) ? (cse184 + cse219 > 1.0e-100)
+							: (((cse116) ? (cse184 + cse220 > 1.0e-100)
+								     : (((cse122) ? (cse185 + cse219 > 1.0e-100) : (cse185 + cse220 > 1.0e-100))))))))));
+		const amrex::Real cse223 = std::max(1.0, cmb_temperature);
+		const amrex::Real cse224 = 1.0 / cse223;
+		const amrex::Real cse225 = std::sqrt(cse223);
+		const amrex::Real cse226 = 1.0 / cse225;
+		const amrex::Real cse227 = std::log(0.0001 * cse223);
+		const amrex::Real cse228 = std::min(2000.0, cse223);
+		const amrex::Real cse229 = std::pow(cse228, 0.25);
+		const amrex::Real cse230 = std::log(cse225 * cse74 + 50);
+		const amrex::Real cse231 = (1.0 / 100.0) * cse223;
+		const amrex::Real cse232 = std::log(cse231);
+		const amrex::Real cse233 =
+		    cse226 * cse80 + std::pow(cse231, 0.0086999999999999994 * cse232 + 0.12809999999999999) * cse79 +
+		    cse70 * ((cse223 < 500) ? (1.65e-13 * cse223 + 5.1049999999999994e-10) : (3.7831766035775004e-10 * std::pow(cse223, 0.070000000000000007)));
+		const amrex::Real cse234 = cse233 * std::exp(-91.261428502102987 * cse224);
+		const amrex::Real cse235 = std::pow(cse223, -0.025999999999999999) * cse92 +
+					   std::pow(cse231, 0.36899999999999999 - 0.0060000000000000001 * cse232) * cse91 +
+					   cse70 * (5.9250000000000002e-11 * std::pow(cse231, 0.016 * cse232 + 0.255) +
+						    1.6725000000000002e-10 * std::pow(cse231, 0.035000000000000003 * cse232 + 0.28399999999999997));
+		const amrex::Real cse236 = std::pow(cse223, 0.92600000000000005) * cse89 + std::pow(cse231, 0.755 - 0.16 * cse232) * cse88 +
+					   cse70 * (5.2499999999999998e-13 * std::pow(cse231, 0.070000000000000007 * cse232 + 1.117) +
+						    2.2500000000000003e-12 * std::pow(cse231, 0.188 * cse232 + 0.79200000000000004));
+		const amrex::Real cse237 = std::pow(cse223, -0.074999999999999997) * cse86 +
+					   std::pow(cse231, 0.41899999999999998 - 0.0030000000000000001 * cse232) * cse85 +
+					   cse70 * (3.7250000000000001e-11 * std::pow(cse231, 0.36899999999999999 - 0.025999999999999999 * cse232) +
+						    1.0274999999999999e-10 * std::pow(cse231, 0.39500000000000002 - 0.0050000000000000001 * cse232));
+		const amrex::Real cse238 = cse237 + 8.9099999999999997e-5;
+		const amrex::Real cse239 = 0.20000000000000001 * cse235 * std::exp(-326.58554056823999 * cse224);
+		const amrex::Real cse240 = 0.066666666666666666 * cse235 * cse236 * std::exp(-425.45208811218492 * cse224) +
+					   0.19999999999999998 * cse236 * cse237 * std::exp(-326.58554056824005 * cse224) + cse238 * cse239;
+		const amrex::Real cse241 = cse236 + 1.7499999999999998e-5;
+		const amrex::Real cse242 = cse235 + 1.34e-10;
+		const amrex::Real cse243 = 0.59999999999999998 * cse237 * std::exp(-227.71899302429512 * cse224);
+		const amrex::Real cse244 = cse239 * cse241 + cse241 * cse243 + cse242 * cse243;
+		const amrex::Real cse245 =
+		    1.0 / ((1.0 / 3.0) * cse236 * cse242 * std::exp(-98.866547543944918 * cse224) + cse238 * cse241 + cse238 * cse242 + cse240 + cse244);
+		const amrex::Real cse246 = std::max(10.0, cmb_temperature);
+		const amrex::Real cse247 = std::min(6000.0, cse246);
+		const amrex::Real cse248 = 1.0 / cse247;
+		const amrex::Real cse249 = 4.985670872372847e-33 * std::pow(cse247, 3.7599999999999998) * std::exp(-2197000.0 / std::pow(cse247, 3)) /
+					       (6.0142468035272636e-8 * std::pow(cse247, 2.1000000000000001) + 1) +
+					   1.6e-18 * std::exp(-11700.0 * cse248) + 6.7e-19 * std::exp(-5860.0 * cse248) + 3.0e-24 * std::exp(-510.0 * cse248);
+		const amrex::Real cse250 = cse106 * std::log(0.001 * cse247);
+		const amrex::Real cse251 = std::pow(
+		    10, cse250 * (cse250 * (cse250 * (cse250 * (0.32168730000000001 * cse250 - 0.51002221000000003) - 0.23619984999999999) + 0.015391166) +
 				  1.5714710999999999) -
 			    22.089523);
-		const amrex::Real cse246 =
-		    std::pow(10, cse244 * (cse244 * (cse244 * (cse244 * (-0.033638326000000003 * cse244 - 0.14913216000000001) + 0.43693353000000001) -
+		const amrex::Real cse252 =
+		    std::pow(10, cse250 * (cse250 * (cse250 * (cse250 * (-0.033638326000000003 * cse250 - 0.14913216000000001) + 0.43693353000000001) -
 						     0.77151435999999995) +
 					   2.0943374000000001) -
 				     23.962112000000001);
-		const amrex::Real cse247 = std::pow(
-		    10, cse244 * (cse244 * (cse244 * (cse244 * (3.8479610000000002 * cse244 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
+		const amrex::Real cse253 = cse106 * std::log(0.001 * std::min(100.0, cse246));
+		const amrex::Real cse254 = std::pow(
+		    10, cse253 * (cse253 * (cse253 * (cse253 * (3.8479610000000002 * cse253 + 20.159831000000001) + 48.656103000000002) + 58.145166000000003) +
 				  37.383713) -
 			    16.818342000000001);
-		const amrex::Real cse248 = cse241 < 100;
-		const amrex::Real cse249 =
-		    std::pow(10, cse244 * (cse244 * (cse244 * (cse244 * (-4.2519023000000002 * cse244 - 21.328264000000001) - 27.850082) - 11.33286) +
+		const amrex::Real cse255 = cse247 < 100;
+		const amrex::Real cse256 = std::max(100.0, cse247);
+		const amrex::Real cse257 = cse106 * std::log(0.001 * std::min(1000.0, cse256));
+		const amrex::Real cse258 =
+		    std::pow(10, cse257 * (cse257 * (cse257 * (cse257 * (-4.2519023000000002 * cse257 - 21.328264000000001) - 27.850082) - 11.33286) +
 					   3.5692468000000002) -
 				     24.311209000000002);
-		const amrex::Real cse250 = cse241 < 1000;
-		const amrex::Real cse251 = std::pow(
-		    10, cse244 * (cse244 * (cse244 * (cse244 * (1.5538288 * cse244 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
+		const amrex::Real cse259 = cse247 < 1000;
+		const amrex::Real cse260 = cse106 * std::log(0.001 * std::max(1000.0, cse247));
+		const amrex::Real cse261 = std::pow(
+		    10, cse260 * (cse260 * (cse260 * (cse260 * (1.5538288 * cse260 - 5.5108049000000001) + 5.9369081000000001) - 3.7209846) + 4.6450521) -
 			    24.311209000000002);
-		const amrex::Real cse252 = std::max(100.0, cse241);
-		const amrex::Real cse253 = std::exp(-510 * cse242 + 510 / cse252);
-		const amrex::Real cse254 = cse105 * std::log(0.001 * cse252);
-		const amrex::Real cse255 = std::pow(
+		const amrex::Real cse262 = std::exp(-510 * cse248 + 510 / cse256);
+		const amrex::Real cse263 = cse106 * std::log(0.001 * std::min(500.0, cse256));
+		const amrex::Real cse264 = std::pow(
 		    10,
-		    cse254 * (cse254 *
-				  (cse254 * (cse254 * (cse254 * (cse254 * (cse254 * (70.609154000000004 * cse254 + 364.14445999999998) + 801.81246999999996) +
+		    cse263 * (cse263 *
+				  (cse263 * (cse263 * (cse263 * (cse263 * (cse263 * (70.609154000000004 * cse263 + 364.14445999999998) + 801.81246999999996) +
 								 983.67575999999997) +
 						       734.71650999999997) +
 					     343.1918) +
 				   96.743155000000002) +
 			      16.815729999999999) -
 			21.928795999999998);
-		const amrex::Real cse256 = cse252 < 500;
-		const amrex::Real cse257 = std::pow(
+		const amrex::Real cse265 = cse256 < 500;
+		const amrex::Real cse266 = cse106 * std::log(0.001 * std::max(500.0, cse247));
+		const amrex::Real cse267 = std::pow(
 		    10,
-		    cse254 * (cse254 *
-				  (cse254 * (cse254 * (cse254 * (cse254 * (cse254 * (6.4380698000000001 - 6.3701156000000001 * cse254) + 8.9167182999999994) -
+		    cse266 * (cse266 *
+				  (cse266 * (cse266 * (cse266 * (cse266 * (cse266 * (6.4380698000000001 - 6.3701156000000001 * cse266) + 8.9167182999999994) -
 								 8.8077017000000009) -
 						       4.7274035999999997) +
 					     4.0406627000000004) +
 				   0.93310621999999999) +
 			      1.6802758) -
 			22.921188999999998);
-		const amrex::Real cse258 = cse248 && cse256;
-		const amrex::Real cse259 = cse133 * cse253;
-		const amrex::Real cse260 = cse255 * cse259;
-		const amrex::Real cse261 = cse247 * state.xn[0];
-		const amrex::Real cse262 = cse245 * state.xn[1];
-		const amrex::Real cse263 = 0.5 * cse246;
-		const amrex::Real cse264 = cse128 * cse263 + cse262;
-		const amrex::Real cse265 = cse136 * cse261 + cse264;
-		const amrex::Real cse266 = cse257 * cse259;
-		const amrex::Real cse267 = cse250 && cse256;
-		const amrex::Real cse268 = cse249 * state.xn[0];
-		const amrex::Real cse269 = cse136 * cse268 + cse264;
-		const amrex::Real cse270 = cse251 * state.xn[0];
-		const amrex::Real cse271 = cse136 * cse270 + cse264;
-		const amrex::Real cse272 =
-		    ((cse258) ? (cse260 + cse265 > 1.0e-100)
-			      : (((cse248) ? (cse265 + cse266 > 1.0e-100)
-					   : (((cse267) ? (cse260 + cse269 > 1.0e-100)
-							: (((cse250) ? (cse266 + cse269 > 1.0e-100)
-								     : (((cse256) ? (cse260 + cse271 > 1.0e-100) : (cse266 + cse271 > 1.0e-100))))))))));
-		const amrex::Real cse273 = cse149 * cse253;
-		const amrex::Real cse274 = cse255 * cse273 + cse262 > 1.0e-100;
-		const amrex::Real cse275 = cse257 * cse273 + cse262 > 1.0e-100;
-		const amrex::Real cse276 =
-		    ((cse258) ? (cse274) : (((cse248) ? (cse275) : (((cse267) ? (cse274) : (((cse250) ? (cse275) : (((cse256) ? (cse274) : (cse275))))))))));
-		const amrex::Real cse277 = cse161 * cse253;
-		const amrex::Real cse278 = cse255 * cse277;
-		const amrex::Real cse279 = cse157 * cse263;
-		const amrex::Real cse280 = cse164 * cse261 + cse279;
-		const amrex::Real cse281 = cse257 * cse277;
-		const amrex::Real cse282 = cse164 * cse268 + cse279;
-		const amrex::Real cse283 = cse164 * cse270 + cse279;
-		const amrex::Real cse284 = 1.0000000000000001e-30 * cse253;
-		const amrex::Real cse285 = cse255 * cse284 > 1.0e-100;
-		const amrex::Real cse286 = cse257 * cse284 > 1.0e-100;
-		const amrex::Real cse287 =
-		    ((cse258) ? (cse285) : (((cse248) ? (cse286) : (((cse267) ? (cse285) : (((cse250) ? (cse286) : (((cse256) ? (cse285) : (cse286))))))))));
-		const amrex::Real cse288 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse278 + cse280 > 1.0e-100)
-						    : (((cse248) ? (cse280 + cse281 > 1.0e-100)
-								 : (((cse267) ? (cse278 + cse282 > 1.0e-100)
-									      : (((cse250) ? (cse281 + cse282 > 1.0e-100)
-											   : (((cse256) ? (cse278 + cse283 > 1.0e-100)
-													: (cse281 + cse283 > 1.0e-100)))))))))))
-				       : (cse287))));
-		const amrex::Real cse289 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse261 + cse278 > 1.0e-100)
-						    : (((cse248) ? (cse261 + cse281 > 1.0e-100)
-								 : (((cse267) ? (cse268 + cse278 > 1.0e-100)
-									      : (((cse250) ? (cse268 + cse281 > 1.0e-100)
-											   : (((cse256) ? (cse270 + cse278 > 1.0e-100)
-													: (cse270 + cse281 > 1.0e-100)))))))))))
-				       : (cse287))));
-		const amrex::Real cse290 = cse261 + cse262;
-		const amrex::Real cse291 = cse262 + cse268;
-		const amrex::Real cse292 = cse262 + cse270;
-		const amrex::Real cse293 =
-		    ((cse258) ? (cse260 + cse290 > 1.0e-100)
-			      : (((cse248) ? (cse266 + cse290 > 1.0e-100)
-					   : (((cse267) ? (cse260 + cse291 > 1.0e-100)
-							: (((cse250) ? (cse266 + cse291 > 1.0e-100)
-								     : (((cse256) ? (cse260 + cse292 > 1.0e-100) : (cse266 + cse292 > 1.0e-100))))))))));
-		const amrex::Real cse294 = cse182 * cse253;
-		const amrex::Real cse295 = cse255 * cse294;
-		const amrex::Real cse296 = cse257 * cse294;
+		const amrex::Real cse268 = cse255 && cse265;
+		const amrex::Real cse269 = cse138 * cse262;
+		const amrex::Real cse270 = cse264 * cse269;
+		const amrex::Real cse271 = cse254 * state.xn[0];
+		const amrex::Real cse272 = cse251 * state.xn[1];
+		const amrex::Real cse273 = 0.5 * cse252;
+		const amrex::Real cse274 = cse133 * cse273 + cse272;
+		const amrex::Real cse275 = cse141 * cse271 + cse274;
+		const amrex::Real cse276 = cse267 * cse269;
+		const amrex::Real cse277 = cse259 && cse265;
+		const amrex::Real cse278 = cse258 * state.xn[0];
+		const amrex::Real cse279 = cse141 * cse278 + cse274;
+		const amrex::Real cse280 = cse261 * state.xn[0];
+		const amrex::Real cse281 = cse141 * cse280 + cse274;
+		const amrex::Real cse282 =
+		    ((cse268) ? (cse270 + cse275 > 1.0e-100)
+			      : (((cse255) ? (cse275 + cse276 > 1.0e-100)
+					   : (((cse277) ? (cse270 + cse279 > 1.0e-100)
+							: (((cse259) ? (cse276 + cse279 > 1.0e-100)
+								     : (((cse265) ? (cse270 + cse281 > 1.0e-100) : (cse276 + cse281 > 1.0e-100))))))))));
+		const amrex::Real cse283 = cse154 * cse262;
+		const amrex::Real cse284 = cse264 * cse283 + cse272 > 1.0e-100;
+		const amrex::Real cse285 = cse267 * cse283 + cse272 > 1.0e-100;
+		const amrex::Real cse286 =
+		    ((cse268) ? (cse284) : (((cse255) ? (cse285) : (((cse277) ? (cse284) : (((cse259) ? (cse285) : (((cse265) ? (cse284) : (cse285))))))))));
+		const amrex::Real cse287 = cse166 * cse262;
+		const amrex::Real cse288 = cse264 * cse287;
+		const amrex::Real cse289 = cse162 * cse273;
+		const amrex::Real cse290 = cse169 * cse271 + cse289;
+		const amrex::Real cse291 = cse267 * cse287;
+		const amrex::Real cse292 = cse169 * cse278 + cse289;
+		const amrex::Real cse293 = cse169 * cse280 + cse289;
+		const amrex::Real cse294 = 1.0000000000000001e-30 * cse262;
+		const amrex::Real cse295 = cse264 * cse294 > 1.0e-100;
+		const amrex::Real cse296 = cse267 * cse294 > 1.0e-100;
 		const amrex::Real cse297 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse280 + cse295 > 1.0e-100)
-						    : (((cse248) ? (cse280 + cse296 > 1.0e-100)
-								 : (((cse267) ? (cse282 + cse295 > 1.0e-100)
-									      : (((cse250) ? (cse282 + cse296 > 1.0e-100)
-											   : (((cse256) ? (cse283 + cse295 > 1.0e-100)
-													: (cse283 + cse296 > 1.0e-100)))))))))))
-				       : (cse287))));
+		    ((cse268) ? (cse295) : (((cse255) ? (cse296) : (((cse277) ? (cse295) : (((cse259) ? (cse296) : (((cse265) ? (cse295) : (cse296))))))))));
 		const amrex::Real cse298 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse261 + cse295 > 1.0e-100)
-						    : (((cse248) ? (cse261 + cse296 > 1.0e-100)
-								 : (((cse267) ? (cse268 + cse295 > 1.0e-100)
-									      : (((cse250) ? (cse268 + cse296 > 1.0e-100)
-											   : (((cse256) ? (cse270 + cse295 > 1.0e-100)
-													: (cse270 + cse296 > 1.0e-100)))))))))))
-				       : (cse287))));
-		const amrex::Real cse299 = cse188 * cse253;
-		const amrex::Real cse300 = cse255 * cse299;
-		const amrex::Real cse301 = cse257 * cse299;
-		const amrex::Real cse302 =
-		    ((cse258) ? (cse265 + cse300 > 1.0e-100)
-			      : (((cse248) ? (cse265 + cse301 > 1.0e-100)
-					   : (((cse267) ? (cse269 + cse300 > 1.0e-100)
-							: (((cse250) ? (cse269 + cse301 > 1.0e-100)
-								     : (((cse256) ? (cse271 + cse300 > 1.0e-100) : (cse271 + cse301 > 1.0e-100))))))))));
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse288 + cse290 > 1.0e-100)
+						    : (((cse255) ? (cse290 + cse291 > 1.0e-100)
+								 : (((cse277) ? (cse288 + cse292 > 1.0e-100)
+									      : (((cse259) ? (cse291 + cse292 > 1.0e-100)
+											   : (((cse265) ? (cse288 + cse293 > 1.0e-100)
+													: (cse291 + cse293 > 1.0e-100)))))))))))
+				       : (cse297))));
+		const amrex::Real cse299 =
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse271 + cse288 > 1.0e-100)
+						    : (((cse255) ? (cse271 + cse291 > 1.0e-100)
+								 : (((cse277) ? (cse278 + cse288 > 1.0e-100)
+									      : (((cse259) ? (cse278 + cse291 > 1.0e-100)
+											   : (((cse265) ? (cse280 + cse288 > 1.0e-100)
+													: (cse280 + cse291 > 1.0e-100)))))))))))
+				       : (cse297))));
+		const amrex::Real cse300 = cse271 + cse272;
+		const amrex::Real cse301 = cse272 + cse278;
+		const amrex::Real cse302 = cse272 + cse280;
 		const amrex::Real cse303 =
-		    ((cse258) ? (cse290 + cse300 > 1.0e-100)
-			      : (((cse248) ? (cse290 + cse301 > 1.0e-100)
-					   : (((cse267) ? (cse291 + cse300 > 1.0e-100)
-							: (((cse250) ? (cse291 + cse301 > 1.0e-100)
-								     : (((cse256) ? (cse292 + cse300 > 1.0e-100) : (cse292 + cse301 > 1.0e-100))))))))));
-		const amrex::Real cse304 = cse194 * cse253;
-		const amrex::Real cse305 = cse255 * cse304;
-		const amrex::Real cse306 = cse257 * cse304;
+		    ((cse268) ? (cse270 + cse300 > 1.0e-100)
+			      : (((cse255) ? (cse276 + cse300 > 1.0e-100)
+					   : (((cse277) ? (cse270 + cse301 > 1.0e-100)
+							: (((cse259) ? (cse276 + cse301 > 1.0e-100)
+								     : (((cse265) ? (cse270 + cse302 > 1.0e-100) : (cse276 + cse302 > 1.0e-100))))))))));
+		const amrex::Real cse304 = cse187 * cse262;
+		const amrex::Real cse305 = cse264 * cse304;
+		const amrex::Real cse306 = cse267 * cse304;
 		const amrex::Real cse307 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse280 + cse305 > 1.0e-100)
-						    : (((cse248) ? (cse280 + cse306 > 1.0e-100)
-								 : (((cse267) ? (cse282 + cse305 > 1.0e-100)
-									      : (((cse250) ? (cse282 + cse306 > 1.0e-100)
-											   : (((cse256) ? (cse283 + cse305 > 1.0e-100)
-													: (cse283 + cse306 > 1.0e-100)))))))))))
-				       : (cse287))));
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse290 + cse305 > 1.0e-100)
+						    : (((cse255) ? (cse290 + cse306 > 1.0e-100)
+								 : (((cse277) ? (cse292 + cse305 > 1.0e-100)
+									      : (((cse259) ? (cse292 + cse306 > 1.0e-100)
+											   : (((cse265) ? (cse293 + cse305 > 1.0e-100)
+													: (cse293 + cse306 > 1.0e-100)))))))))))
+				       : (cse297))));
 		const amrex::Real cse308 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse261 + cse305 > 1.0e-100)
-						    : (((cse248) ? (cse261 + cse306 > 1.0e-100)
-								 : (((cse267) ? (cse268 + cse305 > 1.0e-100)
-									      : (((cse250) ? (cse268 + cse306 > 1.0e-100)
-											   : (((cse256) ? (cse270 + cse305 > 1.0e-100)
-													: (cse270 + cse306 > 1.0e-100)))))))))))
-				       : (cse287))));
-		const amrex::Real cse309 = cse200 * cse253;
-		const amrex::Real cse310 = cse255 * cse309;
-		const amrex::Real cse311 = cse257 * cse309;
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse271 + cse305 > 1.0e-100)
+						    : (((cse255) ? (cse271 + cse306 > 1.0e-100)
+								 : (((cse277) ? (cse278 + cse305 > 1.0e-100)
+									      : (((cse259) ? (cse278 + cse306 > 1.0e-100)
+											   : (((cse265) ? (cse280 + cse305 > 1.0e-100)
+													: (cse280 + cse306 > 1.0e-100)))))))))))
+				       : (cse297))));
+		const amrex::Real cse309 = cse193 * cse262;
+		const amrex::Real cse310 = cse264 * cse309;
+		const amrex::Real cse311 = cse267 * cse309;
 		const amrex::Real cse312 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse280 + cse310 > 1.0e-100)
-						    : (((cse248) ? (cse280 + cse311 > 1.0e-100)
-								 : (((cse267) ? (cse282 + cse310 > 1.0e-100)
-									      : (((cse250) ? (cse282 + cse311 > 1.0e-100)
-											   : (((cse256) ? (cse283 + cse310 > 1.0e-100)
-													: (cse283 + cse311 > 1.0e-100)))))))))))
-				       : (cse287))));
+		    ((cse268) ? (cse275 + cse310 > 1.0e-100)
+			      : (((cse255) ? (cse275 + cse311 > 1.0e-100)
+					   : (((cse277) ? (cse279 + cse310 > 1.0e-100)
+							: (((cse259) ? (cse279 + cse311 > 1.0e-100)
+								     : (((cse265) ? (cse281 + cse310 > 1.0e-100) : (cse281 + cse311 > 1.0e-100))))))))));
 		const amrex::Real cse313 =
-		    ((cse5) ? (cse276)
-			    : (((cse2) ? (((cse258) ? (cse261 + cse310 > 1.0e-100)
-						    : (((cse248) ? (cse261 + cse311 > 1.0e-100)
-								 : (((cse267) ? (cse268 + cse310 > 1.0e-100)
-									      : (((cse250) ? (cse268 + cse311 > 1.0e-100)
-											   : (((cse256) ? (cse270 + cse310 > 1.0e-100)
-													: (cse270 + cse311 > 1.0e-100)))))))))))
-				       : (cse287))));
-		const amrex::Real cse314 = cse206 * cse253;
-		const amrex::Real cse315 = cse255 * cse314;
-		const amrex::Real cse316 = cse257 * cse314;
+		    ((cse268) ? (cse300 + cse310 > 1.0e-100)
+			      : (((cse255) ? (cse300 + cse311 > 1.0e-100)
+					   : (((cse277) ? (cse301 + cse310 > 1.0e-100)
+							: (((cse259) ? (cse301 + cse311 > 1.0e-100)
+								     : (((cse265) ? (cse302 + cse310 > 1.0e-100) : (cse302 + cse311 > 1.0e-100))))))))));
+		const amrex::Real cse314 = cse199 * cse262;
+		const amrex::Real cse315 = cse264 * cse314;
+		const amrex::Real cse316 = cse267 * cse314;
 		const amrex::Real cse317 =
-		    ((cse258) ? (cse265 + cse315 > 1.0e-100)
-			      : (((cse248) ? (cse265 + cse316 > 1.0e-100)
-					   : (((cse267) ? (cse269 + cse315 > 1.0e-100)
-							: (((cse250) ? (cse269 + cse316 > 1.0e-100)
-								     : (((cse256) ? (cse271 + cse315 > 1.0e-100) : (cse271 + cse316 > 1.0e-100))))))))));
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse290 + cse315 > 1.0e-100)
+						    : (((cse255) ? (cse290 + cse316 > 1.0e-100)
+								 : (((cse277) ? (cse292 + cse315 > 1.0e-100)
+									      : (((cse259) ? (cse292 + cse316 > 1.0e-100)
+											   : (((cse265) ? (cse293 + cse315 > 1.0e-100)
+													: (cse293 + cse316 > 1.0e-100)))))))))))
+				       : (cse297))));
 		const amrex::Real cse318 =
-		    ((cse258) ? (cse290 + cse315 > 1.0e-100)
-			      : (((cse248) ? (cse290 + cse316 > 1.0e-100)
-					   : (((cse267) ? (cse291 + cse315 > 1.0e-100)
-							: (((cse250) ? (cse291 + cse316 > 1.0e-100)
-								     : (((cse256) ? (cse292 + cse315 > 1.0e-100) : (cse292 + cse316 > 1.0e-100))))))))));
-		const amrex::Real cse319 = cse212 * cse253;
-		const amrex::Real cse320 = cse255 * cse319;
-		const amrex::Real cse321 = cse257 * cse319;
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse271 + cse315 > 1.0e-100)
+						    : (((cse255) ? (cse271 + cse316 > 1.0e-100)
+								 : (((cse277) ? (cse278 + cse315 > 1.0e-100)
+									      : (((cse259) ? (cse278 + cse316 > 1.0e-100)
+											   : (((cse265) ? (cse280 + cse315 > 1.0e-100)
+													: (cse280 + cse316 > 1.0e-100)))))))))))
+				       : (cse297))));
+		const amrex::Real cse319 = cse205 * cse262;
+		const amrex::Real cse320 = cse264 * cse319;
+		const amrex::Real cse321 = cse267 * cse319;
 		const amrex::Real cse322 =
-		    ((cse258) ? (cse265 + cse320 > 1.0e-100)
-			      : (((cse248) ? (cse265 + cse321 > 1.0e-100)
-					   : (((cse267) ? (cse269 + cse320 > 1.0e-100)
-							: (((cse250) ? (cse269 + cse321 > 1.0e-100)
-								     : (((cse256) ? (cse271 + cse320 > 1.0e-100) : (cse271 + cse321 > 1.0e-100))))))))));
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse290 + cse320 > 1.0e-100)
+						    : (((cse255) ? (cse290 + cse321 > 1.0e-100)
+								 : (((cse277) ? (cse292 + cse320 > 1.0e-100)
+									      : (((cse259) ? (cse292 + cse321 > 1.0e-100)
+											   : (((cse265) ? (cse293 + cse320 > 1.0e-100)
+													: (cse293 + cse321 > 1.0e-100)))))))))))
+				       : (cse297))));
 		const amrex::Real cse323 =
-		    ((cse258) ? (cse290 + cse320 > 1.0e-100)
-			      : (((cse248) ? (cse290 + cse321 > 1.0e-100)
-					   : (((cse267) ? (cse291 + cse320 > 1.0e-100)
-							: (((cse250) ? (cse291 + cse321 > 1.0e-100)
-								     : (((cse256) ? (cse292 + cse320 > 1.0e-100) : (cse292 + cse321 > 1.0e-100))))))))));
+		    ((cse5) ? (cse286)
+			    : (((cse2) ? (((cse268) ? (cse271 + cse320 > 1.0e-100)
+						    : (((cse255) ? (cse271 + cse321 > 1.0e-100)
+								 : (((cse277) ? (cse278 + cse320 > 1.0e-100)
+									      : (((cse259) ? (cse278 + cse321 > 1.0e-100)
+											   : (((cse265) ? (cse280 + cse320 > 1.0e-100)
+													: (cse280 + cse321 > 1.0e-100)))))))))))
+				       : (cse297))));
+		const amrex::Real cse324 = cse211 * cse262;
+		const amrex::Real cse325 = cse264 * cse324;
+		const amrex::Real cse326 = cse267 * cse324;
+		const amrex::Real cse327 =
+		    ((cse268) ? (cse275 + cse325 > 1.0e-100)
+			      : (((cse255) ? (cse275 + cse326 > 1.0e-100)
+					   : (((cse277) ? (cse279 + cse325 > 1.0e-100)
+							: (((cse259) ? (cse279 + cse326 > 1.0e-100)
+								     : (((cse265) ? (cse281 + cse325 > 1.0e-100) : (cse281 + cse326 > 1.0e-100))))))))));
+		const amrex::Real cse328 =
+		    ((cse268) ? (cse300 + cse325 > 1.0e-100)
+			      : (((cse255) ? (cse300 + cse326 > 1.0e-100)
+					   : (((cse277) ? (cse301 + cse325 > 1.0e-100)
+							: (((cse259) ? (cse301 + cse326 > 1.0e-100)
+								     : (((cse265) ? (cse302 + cse325 > 1.0e-100) : (cse302 + cse326 > 1.0e-100))))))))));
+		const amrex::Real cse329 = cse217 * cse262;
+		const amrex::Real cse330 = cse264 * cse329;
+		const amrex::Real cse331 = cse267 * cse329;
+		const amrex::Real cse332 =
+		    ((cse268) ? (cse275 + cse330 > 1.0e-100)
+			      : (((cse255) ? (cse275 + cse331 > 1.0e-100)
+					   : (((cse277) ? (cse279 + cse330 > 1.0e-100)
+							: (((cse259) ? (cse279 + cse331 > 1.0e-100)
+								     : (((cse265) ? (cse281 + cse330 > 1.0e-100) : (cse281 + cse331 > 1.0e-100))))))))));
+		const amrex::Real cse333 =
+		    ((cse268) ? (cse300 + cse330 > 1.0e-100)
+			      : (((cse255) ? (cse300 + cse331 > 1.0e-100)
+					   : (((cse277) ? (cse301 + cse330 > 1.0e-100)
+							: (((cse259) ? (cse301 + cse331 > 1.0e-100)
+								     : (((cse265) ? (cse302 + cse330 > 1.0e-100) : (cse302 + cse331 > 1.0e-100))))))))));
 		return energy_switch *
 		       (-std::pow(10,
 				  cse62 * (cse62 * (cse62 * (cse62 * (cse62 * (0.0076600000000000001 - 0.0050800000000000003 * cse62) + 0.11799999999999999) -
@@ -1875,84 +1895,84 @@ struct ThermophotochemistryISMMolecularGenerated {
 			cse61 * std::pow(state.T, 0.14999999999999999) * std::exp(-118400.0 * cse4) /
 			    (0.00088240812266906664 * std::pow(state.T, 0.65000000000000002) + 1) -
 			cse70 *
-			    ((((cse120)
-				   ? (((cse120)
-					   ? (((cse120) ? (((cse27) ? (cse148) : (cse174)))
-							: (((cse175) ? (((cse27) ? (cse148) : (cse176)))
-								     : (((cse177) ? (((cse27) ? (cse181) : (cse174))) : (((cse27) ? (cse181) : (cse176)))))))))
-					   : (((cse175) ? (((cse120) ? (((cse27) ? (cse148) : (cse186)))
-								     : (((cse175) ? (((cse27) ? (cse148) : (cse187)))
-										  : (((cse177) ? (((cse27) ? (cse181) : (cse186)))
-											       : (((cse27) ? (cse181) : (cse187)))))))))
-							: (((cse177) ? (((cse120) ? (((cse27) ? (cse192) : (cse174)))
-										  : (((cse175) ? (((cse27) ? (cse192) : (cse176)))
-											       : (((cse177) ? (((cse27) ? (cse193) : (cse174)))
-													    : (((cse27) ? (cse193) : (cse176)))))))))
-								     : (((cse120) ? (((cse27) ? (cse192) : (cse186)))
-										  : (((cse175) ? (((cse27) ? (cse192) : (cse187)))
-											       : (((cse177) ? (((cse27) ? (cse193) : (cse186)))
-													    : (((cse27) ? (cse193) : (cse187)))))))))))))))
-				   : (((cse175)
-					   ? (((cse120)
-						   ? (((cse120) ? (((cse27) ? (cse148) : (cse198)))
-								: (((cse175) ? (((cse27) ? (cse148) : (cse199)))
-									     : (((cse177) ? (((cse27) ? (cse181) : (cse198)))
-											  : (((cse27) ? (cse181) : (cse199)))))))))
-						   : (((cse175)
-							   ? (((cse120) ? (((cse27) ? (cse148) : (cse204)))
-									: (((cse175) ? (((cse27) ? (cse148) : (cse205)))
-										     : (((cse177) ? (((cse27) ? (cse181) : (cse204)))
-												  : (((cse27) ? (cse181) : (cse205)))))))))
-							   : (((cse177) ? (((cse120) ? (((cse27) ? (cse192) : (cse198)))
-										     : (((cse175) ? (((cse27) ? (cse192) : (cse199)))
-												  : (((cse177) ? (((cse27) ? (cse193) : (cse198)))
-													       : (((cse27) ? (cse193) : (cse199)))))))))
-									: (((cse120) ? (((cse27) ? (cse192) : (cse204)))
-										     : (((cse175) ? (((cse27) ? (cse192) : (cse205)))
-												  : (((cse177) ? (((cse27) ? (cse193) : (cse204)))
-													       : (((cse27) ? (cse193) : (cse205)))))))))))))))
-					   : (((cse177)
-						   ? (((cse120)
-							   ? (((cse120) ? (((cse27) ? (cse210) : (cse174)))
-									: (((cse175) ? (((cse27) ? (cse210) : (cse176)))
-										     : (((cse177) ? (((cse27) ? (cse211) : (cse174)))
-												  : (((cse27) ? (cse211) : (cse176)))))))))
-							   : (((cse175)
-								   ? (((cse120) ? (((cse27) ? (cse210) : (cse186)))
-										: (((cse175) ? (((cse27) ? (cse210) : (cse187)))
-											     : (((cse177) ? (((cse27) ? (cse211) : (cse186)))
-													  : (((cse27) ? (cse211) : (cse187)))))))))
-								   : (((cse177) ? (((cse120) ? (((cse27) ? (cse216) : (cse174)))
-											     : (((cse175) ? (((cse27) ? (cse216) : (cse176)))
-													  : (((cse177) ? (((cse27) ? (cse217) : (cse174)))
-														       : (((cse27) ? (cse217) : (cse176)))))))))
-										: (((cse120) ? (((cse27) ? (cse216) : (cse186)))
-											     : (((cse175) ? (((cse27) ? (cse216) : (cse187)))
-													  : (((cse177) ? (((cse27) ? (cse217) : (cse186)))
-														       : (((cse27) ? (cse217)
-																   : (cse187)))))))))))))))
-						   : (((cse120)
-							   ? (((cse120) ? (((cse27) ? (cse210) : (cse198)))
-									: (((cse175) ? (((cse27) ? (cse210) : (cse199)))
-										     : (((cse177) ? (((cse27) ? (cse211) : (cse198)))
-												  : (((cse27) ? (cse211) : (cse199)))))))))
-							   : (((cse175)
-								   ? (((cse120) ? (((cse27) ? (cse210) : (cse204)))
-										: (((cse175) ? (((cse27) ? (cse210) : (cse205)))
-											     : (((cse177) ? (((cse27) ? (cse211) : (cse204)))
-													  : (((cse27) ? (cse211) : (cse205)))))))))
-								   : (((cse177)
-									   ? (((cse120) ? (((cse27) ? (cse216) : (cse198)))
-											: (((cse175) ? (((cse27) ? (cse216) : (cse199)))
-												     : (((cse177) ? (((cse27) ? (cse217) : (cse198)))
-														  : (((cse27) ? (cse217) : (cse199)))))))))
-									   : (((cse120) ? (((cse27) ? (cse216) : (cse204)))
-											: (((cse175) ? (((cse27) ? (cse216) : (cse205)))
-												     : (((cse177) ? (((cse27) ? (cse217) : (cse204)))
-														  : (((cse27) ? (cse217)
-															      : (cse205)))))))))))))))))))))
-				 ? (cse104 / (cse104 / std::max(1.0e-100, cse107 * cse6 + cse108 * cse70 + cse115 * cse59 * ((cse118) ? (cse117) : (cse119)) +
-									      cse60 * ((cse110) ? (cse109) : ((cse112) ? (cse111) : (cse113)))) +
+			    ((((cse125)
+				   ? (((cse125)
+					   ? (((cse125) ? (((cse27) ? (cse153) : (cse179)))
+							: (((cse180) ? (((cse27) ? (cse153) : (cse181)))
+								     : (((cse182) ? (((cse27) ? (cse186) : (cse179))) : (((cse27) ? (cse186) : (cse181)))))))))
+					   : (((cse180) ? (((cse125) ? (((cse27) ? (cse153) : (cse191)))
+								     : (((cse180) ? (((cse27) ? (cse153) : (cse192)))
+										  : (((cse182) ? (((cse27) ? (cse186) : (cse191)))
+											       : (((cse27) ? (cse186) : (cse192)))))))))
+							: (((cse182) ? (((cse125) ? (((cse27) ? (cse197) : (cse179)))
+										  : (((cse180) ? (((cse27) ? (cse197) : (cse181)))
+											       : (((cse182) ? (((cse27) ? (cse198) : (cse179)))
+													    : (((cse27) ? (cse198) : (cse181)))))))))
+								     : (((cse125) ? (((cse27) ? (cse197) : (cse191)))
+										  : (((cse180) ? (((cse27) ? (cse197) : (cse192)))
+											       : (((cse182) ? (((cse27) ? (cse198) : (cse191)))
+													    : (((cse27) ? (cse198) : (cse192)))))))))))))))
+				   : (((cse180)
+					   ? (((cse125)
+						   ? (((cse125) ? (((cse27) ? (cse153) : (cse203)))
+								: (((cse180) ? (((cse27) ? (cse153) : (cse204)))
+									     : (((cse182) ? (((cse27) ? (cse186) : (cse203)))
+											  : (((cse27) ? (cse186) : (cse204)))))))))
+						   : (((cse180)
+							   ? (((cse125) ? (((cse27) ? (cse153) : (cse209)))
+									: (((cse180) ? (((cse27) ? (cse153) : (cse210)))
+										     : (((cse182) ? (((cse27) ? (cse186) : (cse209)))
+												  : (((cse27) ? (cse186) : (cse210)))))))))
+							   : (((cse182) ? (((cse125) ? (((cse27) ? (cse197) : (cse203)))
+										     : (((cse180) ? (((cse27) ? (cse197) : (cse204)))
+												  : (((cse182) ? (((cse27) ? (cse198) : (cse203)))
+													       : (((cse27) ? (cse198) : (cse204)))))))))
+									: (((cse125) ? (((cse27) ? (cse197) : (cse209)))
+										     : (((cse180) ? (((cse27) ? (cse197) : (cse210)))
+												  : (((cse182) ? (((cse27) ? (cse198) : (cse209)))
+													       : (((cse27) ? (cse198) : (cse210)))))))))))))))
+					   : (((cse182)
+						   ? (((cse125)
+							   ? (((cse125) ? (((cse27) ? (cse215) : (cse179)))
+									: (((cse180) ? (((cse27) ? (cse215) : (cse181)))
+										     : (((cse182) ? (((cse27) ? (cse216) : (cse179)))
+												  : (((cse27) ? (cse216) : (cse181)))))))))
+							   : (((cse180)
+								   ? (((cse125) ? (((cse27) ? (cse215) : (cse191)))
+										: (((cse180) ? (((cse27) ? (cse215) : (cse192)))
+											     : (((cse182) ? (((cse27) ? (cse216) : (cse191)))
+													  : (((cse27) ? (cse216) : (cse192)))))))))
+								   : (((cse182) ? (((cse125) ? (((cse27) ? (cse221) : (cse179)))
+											     : (((cse180) ? (((cse27) ? (cse221) : (cse181)))
+													  : (((cse182) ? (((cse27) ? (cse222) : (cse179)))
+														       : (((cse27) ? (cse222) : (cse181)))))))))
+										: (((cse125) ? (((cse27) ? (cse221) : (cse191)))
+											     : (((cse180) ? (((cse27) ? (cse221) : (cse192)))
+													  : (((cse182) ? (((cse27) ? (cse222) : (cse191)))
+														       : (((cse27) ? (cse222)
+																   : (cse192)))))))))))))))
+						   : (((cse125)
+							   ? (((cse125) ? (((cse27) ? (cse215) : (cse203)))
+									: (((cse180) ? (((cse27) ? (cse215) : (cse204)))
+										     : (((cse182) ? (((cse27) ? (cse216) : (cse203)))
+												  : (((cse27) ? (cse216) : (cse204)))))))))
+							   : (((cse180)
+								   ? (((cse125) ? (((cse27) ? (cse215) : (cse209)))
+										: (((cse180) ? (((cse27) ? (cse215) : (cse210)))
+											     : (((cse182) ? (((cse27) ? (cse216) : (cse209)))
+													  : (((cse27) ? (cse216) : (cse210)))))))))
+								   : (((cse182)
+									   ? (((cse125) ? (((cse27) ? (cse221) : (cse203)))
+											: (((cse180) ? (((cse27) ? (cse221) : (cse204)))
+												     : (((cse182) ? (((cse27) ? (cse222) : (cse203)))
+														  : (((cse27) ? (cse222) : (cse204)))))))))
+									   : (((cse125) ? (((cse27) ? (cse221) : (cse209)))
+											: (((cse180) ? (((cse27) ? (cse221) : (cse210)))
+												     : (((cse182) ? (((cse27) ? (cse222) : (cse209)))
+														  : (((cse27) ? (cse222)
+															      : (cse210)))))))))))))))))))))
+				 ? (cse105 / (cse105 / std::max(1.0e-100, cse108 * cse6 + cse109 * cse70 + cse119 * cse59 * ((cse122) ? (cse121) : (cse124)) +
+									      cse60 * ((cse112) ? (cse111) : ((cse116) ? (cse115) : (cse118)))) +
 					      1))
 				 : (0.0)) *
 			    ((state.T < 10) ? (1.4093490824269389e+22 * std::exp(-510 * cse4)) : (1.0)) -
@@ -1960,110 +1980,110 @@ struct ThermophotochemistryISMMolecularGenerated {
 			fine_structure_cooling_switch * (cse82 * cse83 / (cse81 + 2 * cse82 + 2.3e-6) +
 							 cse84 * (2.8013040000000002e-18 * cse100 * cse101 + 2.3888104205999999e-19 * cse101 * cse96)) +
 			((cmb_temperature > 0)
-			     ? (std::pow(10, cse222 * (cse222 * (cse222 * (cse222 * (cse222 * (0.0076600000000000001 - 0.0050800000000000003 * cse222) +
+			     ? (std::pow(10, cse227 * (cse227 * (cse227 * (cse227 * (cse227 * (0.0076600000000000001 - 0.0050800000000000003 * cse227) +
 										     0.11799999999999999) -
 									   0.505) +
 								 0.81599999999999995) -
 						       0.58599999999999997) +
 						 0.69199999999999995) *
-				    cse221 * cse64 * std::exp(-38600.0 * cse219) / (0.12 * std::pow(cse63, 0.38 - 0.12 * cse222) + 1) +
-				std::pow(cse218, 0.14999999999999999) * cse61 * std::exp(-118400.0 * cse219) /
-				    (0.00088240812266906664 * std::pow(cse218, 0.65000000000000002) + 1) +
-				std::pow(cse218, 0.45350000000000001 + 2.234 / cse225) * cse76 *
-				    std::exp(cse225 * (1.4419999999999999 - 0.050889999999999998 * cse225)) +
-				cse46 * co_cooling_interp(cse223, cse69, cse224 * cse72 + cse70 + cse73 / cse224) +
+				    cse226 * cse64 * std::exp(-38600.0 * cse224) / (0.12 * std::pow(cse63, 0.38 - 0.12 * cse227) + 1) +
+				std::pow(cse223, 0.14999999999999999) * cse61 * std::exp(-118400.0 * cse224) /
+				    (0.00088240812266906664 * std::pow(cse223, 0.65000000000000002) + 1) +
+				std::pow(cse223, 0.45350000000000001 + 2.234 / cse230) * cse76 *
+				    std::exp(cse230 * (1.4419999999999999 - 0.050889999999999998 * cse230)) +
+				cse46 * co_cooling_interp(cse228, cse69, cse229 * cse72 + cse70 + cse73 / cse229) +
 				cse70 *
-				    ((((cse120)
-					   ? (((cse120)
-						   ? (((cse120) ? (((cse27) ? (cse272) : (cse288)))
-								: (((cse175) ? (((cse27) ? (cse272) : (cse289)))
-									     : (((cse177) ? (((cse27) ? (cse293) : (cse288)))
-											  : (((cse27) ? (cse293) : (cse289)))))))))
-						   : (((cse175)
-							   ? (((cse120) ? (((cse27) ? (cse272) : (cse297)))
-									: (((cse175) ? (((cse27) ? (cse272) : (cse298)))
-										     : (((cse177) ? (((cse27) ? (cse293) : (cse297)))
-												  : (((cse27) ? (cse293) : (cse298)))))))))
-							   : (((cse177) ? (((cse120) ? (((cse27) ? (cse302) : (cse288)))
-										     : (((cse175) ? (((cse27) ? (cse302) : (cse289)))
-												  : (((cse177) ? (((cse27) ? (cse303) : (cse288)))
-													       : (((cse27) ? (cse303) : (cse289)))))))))
-									: (((cse120) ? (((cse27) ? (cse302) : (cse297)))
-										     : (((cse175) ? (((cse27) ? (cse302) : (cse298)))
-												  : (((cse177) ? (((cse27) ? (cse303) : (cse297)))
-													       : (((cse27) ? (cse303) : (cse298)))))))))))))))
-					   : (((cse175)
-						   ? (((cse120)
-							   ? (((cse120) ? (((cse27) ? (cse272) : (cse307)))
-									: (((cse175) ? (((cse27) ? (cse272) : (cse308)))
-										     : (((cse177) ? (((cse27) ? (cse293) : (cse307)))
-												  : (((cse27) ? (cse293) : (cse308)))))))))
-							   : (((cse175)
-								   ? (((cse120) ? (((cse27) ? (cse272) : (cse312)))
-										: (((cse175) ? (((cse27) ? (cse272) : (cse313)))
-											     : (((cse177) ? (((cse27) ? (cse293) : (cse312)))
-													  : (((cse27) ? (cse293) : (cse313)))))))))
-								   : (((cse177) ? (((cse120) ? (((cse27) ? (cse302) : (cse307)))
-											     : (((cse175) ? (((cse27) ? (cse302) : (cse308)))
-													  : (((cse177) ? (((cse27) ? (cse303) : (cse307)))
-														       : (((cse27) ? (cse303) : (cse308)))))))))
-										: (((cse120) ? (((cse27) ? (cse302) : (cse312)))
-											     : (((cse175) ? (((cse27) ? (cse302) : (cse313)))
-													  : (((cse177) ? (((cse27) ? (cse303) : (cse312)))
-														       : (((cse27) ? (cse303)
-																   : (cse313)))))))))))))))
-						   : (((cse177)
-							   ? (((cse120)
-								   ? (((cse120) ? (((cse27) ? (cse317) : (cse288)))
-										: (((cse175) ? (((cse27) ? (cse317) : (cse289)))
-											     : (((cse177) ? (((cse27) ? (cse318) : (cse288)))
-													  : (((cse27) ? (cse318) : (cse289)))))))))
-								   : (((cse175)
-									   ? (((cse120) ? (((cse27) ? (cse317) : (cse297)))
-											: (((cse175) ? (((cse27) ? (cse317) : (cse298)))
-												     : (((cse177) ? (((cse27) ? (cse318) : (cse297)))
-														  : (((cse27) ? (cse318) : (cse298)))))))))
-									   : (((cse177)
-										   ? (((cse120)
-											   ? (((cse27) ? (cse322) : (cse288)))
-											   : (((cse175) ? (((cse27) ? (cse322) : (cse289)))
-													: (((cse177) ? (((cse27) ? (cse323) : (cse288)))
-														     : (((cse27) ? (cse323) : (cse289)))))))))
-										   : (((cse120) ? (((cse27) ? (cse322) : (cse297)))
-												: (((cse175) ? (((cse27) ? (cse322) : (cse298)))
-													     : (((cse177) ? (((cse27) ? (cse323) : (cse297)))
-															  : (((cse27) ? (cse323)
-																      : (cse298)))))))))))))))
-							   : (((cse120)
-								   ? (((cse120) ? (((cse27) ? (cse317) : (cse307)))
-										: (((cse175) ? (((cse27) ? (cse317) : (cse308)))
-											     : (((cse177) ? (((cse27) ? (cse318) : (cse307)))
-													  : (((cse27) ? (cse318) : (cse308)))))))))
-								   : (((cse175)
-									   ? (((cse120) ? (((cse27) ? (cse317) : (cse312)))
-											: (((cse175) ? (((cse27) ? (cse317) : (cse313)))
-												     : (((cse177) ? (((cse27) ? (cse318) : (cse312)))
-														  : (((cse27) ? (cse318) : (cse313)))))))))
-									   : (((cse177)
-										   ? (((cse120)
-											   ? (((cse27) ? (cse322) : (cse307)))
-											   : (((cse175) ? (((cse27) ? (cse322) : (cse308)))
-													: (((cse177) ? (((cse27) ? (cse323) : (cse307)))
-														     : (((cse27) ? (cse323) : (cse308)))))))))
-										   : (((cse120)
-											   ? (((cse27) ? (cse322) : (cse312)))
-											   : (((cse175) ? (((cse27) ? (cse322) : (cse313)))
-													: (((cse177) ? (((cse27) ? (cse323) : (cse312)))
-														     : (((cse27) ? (cse323)
-																 : (cse313)))))))))))))))))))))
-					 ? (cse243 /
-					    (cse243 / std::max(1.0e-100, cse245 * cse6 + cse246 * cse70 + cse253 * cse59 * ((cse256) ? (cse255) : (cse257)) +
-									     cse60 * ((cse248) ? (cse247) : ((cse250) ? (cse249) : (cse251)))) +
+				    ((((cse125)
+					   ? (((cse125)
+						   ? (((cse125) ? (((cse27) ? (cse282) : (cse298)))
+								: (((cse180) ? (((cse27) ? (cse282) : (cse299)))
+									     : (((cse182) ? (((cse27) ? (cse303) : (cse298)))
+											  : (((cse27) ? (cse303) : (cse299)))))))))
+						   : (((cse180)
+							   ? (((cse125) ? (((cse27) ? (cse282) : (cse307)))
+									: (((cse180) ? (((cse27) ? (cse282) : (cse308)))
+										     : (((cse182) ? (((cse27) ? (cse303) : (cse307)))
+												  : (((cse27) ? (cse303) : (cse308)))))))))
+							   : (((cse182) ? (((cse125) ? (((cse27) ? (cse312) : (cse298)))
+										     : (((cse180) ? (((cse27) ? (cse312) : (cse299)))
+												  : (((cse182) ? (((cse27) ? (cse313) : (cse298)))
+													       : (((cse27) ? (cse313) : (cse299)))))))))
+									: (((cse125) ? (((cse27) ? (cse312) : (cse307)))
+										     : (((cse180) ? (((cse27) ? (cse312) : (cse308)))
+												  : (((cse182) ? (((cse27) ? (cse313) : (cse307)))
+													       : (((cse27) ? (cse313) : (cse308)))))))))))))))
+					   : (((cse180)
+						   ? (((cse125)
+							   ? (((cse125) ? (((cse27) ? (cse282) : (cse317)))
+									: (((cse180) ? (((cse27) ? (cse282) : (cse318)))
+										     : (((cse182) ? (((cse27) ? (cse303) : (cse317)))
+												  : (((cse27) ? (cse303) : (cse318)))))))))
+							   : (((cse180)
+								   ? (((cse125) ? (((cse27) ? (cse282) : (cse322)))
+										: (((cse180) ? (((cse27) ? (cse282) : (cse323)))
+											     : (((cse182) ? (((cse27) ? (cse303) : (cse322)))
+													  : (((cse27) ? (cse303) : (cse323)))))))))
+								   : (((cse182) ? (((cse125) ? (((cse27) ? (cse312) : (cse317)))
+											     : (((cse180) ? (((cse27) ? (cse312) : (cse318)))
+													  : (((cse182) ? (((cse27) ? (cse313) : (cse317)))
+														       : (((cse27) ? (cse313) : (cse318)))))))))
+										: (((cse125) ? (((cse27) ? (cse312) : (cse322)))
+											     : (((cse180) ? (((cse27) ? (cse312) : (cse323)))
+													  : (((cse182) ? (((cse27) ? (cse313) : (cse322)))
+														       : (((cse27) ? (cse313)
+																   : (cse323)))))))))))))))
+						   : (((cse182)
+							   ? (((cse125)
+								   ? (((cse125) ? (((cse27) ? (cse327) : (cse298)))
+										: (((cse180) ? (((cse27) ? (cse327) : (cse299)))
+											     : (((cse182) ? (((cse27) ? (cse328) : (cse298)))
+													  : (((cse27) ? (cse328) : (cse299)))))))))
+								   : (((cse180)
+									   ? (((cse125) ? (((cse27) ? (cse327) : (cse307)))
+											: (((cse180) ? (((cse27) ? (cse327) : (cse308)))
+												     : (((cse182) ? (((cse27) ? (cse328) : (cse307)))
+														  : (((cse27) ? (cse328) : (cse308)))))))))
+									   : (((cse182)
+										   ? (((cse125)
+											   ? (((cse27) ? (cse332) : (cse298)))
+											   : (((cse180) ? (((cse27) ? (cse332) : (cse299)))
+													: (((cse182) ? (((cse27) ? (cse333) : (cse298)))
+														     : (((cse27) ? (cse333) : (cse299)))))))))
+										   : (((cse125) ? (((cse27) ? (cse332) : (cse307)))
+												: (((cse180) ? (((cse27) ? (cse332) : (cse308)))
+													     : (((cse182) ? (((cse27) ? (cse333) : (cse307)))
+															  : (((cse27) ? (cse333)
+																      : (cse308)))))))))))))))
+							   : (((cse125)
+								   ? (((cse125) ? (((cse27) ? (cse327) : (cse317)))
+										: (((cse180) ? (((cse27) ? (cse327) : (cse318)))
+											     : (((cse182) ? (((cse27) ? (cse328) : (cse317)))
+													  : (((cse27) ? (cse328) : (cse318)))))))))
+								   : (((cse180)
+									   ? (((cse125) ? (((cse27) ? (cse327) : (cse322)))
+											: (((cse180) ? (((cse27) ? (cse327) : (cse323)))
+												     : (((cse182) ? (((cse27) ? (cse328) : (cse322)))
+														  : (((cse27) ? (cse328) : (cse323)))))))))
+									   : (((cse182)
+										   ? (((cse125)
+											   ? (((cse27) ? (cse332) : (cse317)))
+											   : (((cse180) ? (((cse27) ? (cse332) : (cse318)))
+													: (((cse182) ? (((cse27) ? (cse333) : (cse317)))
+														     : (((cse27) ? (cse333) : (cse318)))))))))
+										   : (((cse125)
+											   ? (((cse27) ? (cse332) : (cse322)))
+											   : (((cse180) ? (((cse27) ? (cse332) : (cse323)))
+													: (((cse182) ? (((cse27) ? (cse333) : (cse322)))
+														     : (((cse27) ? (cse333)
+																 : (cse323)))))))))))))))))))))
+					 ? (cse249 /
+					    (cse249 / std::max(1.0e-100, cse251 * cse6 + cse252 * cse70 + cse262 * cse59 * ((cse265) ? (cse264) : (cse267)) +
+									     cse60 * ((cse255) ? (cse254) : ((cse259) ? (cse258) : (cse261)))) +
 					     1))
 					 : (0.0)) *
-				    ((cse218 < 10) ? (1.4093490824269389e+22 * std::exp(-510 * cse219)) : (1.0)) +
-				fine_structure_cooling_switch * (cse229 * cse83 / (cse228 + 2 * cse229 + 2.3e-6) +
-								 cse84 * (2.3888104205999999e-19 * cse235 * cse240 + 2.8013040000000002e-18 * cse239 * cse240)))
+				    ((cse223 < 10) ? (1.4093490824269389e+22 * std::exp(-510 * cse224)) : (1.0)) +
+				fine_structure_cooling_switch * (cse234 * cse83 / (cse233 + 2 * cse234 + 2.3e-6) +
+								 cse84 * (2.3888104205999999e-19 * cse240 * cse245 + 2.8013040000000002e-18 * cse244 * cse245)))
 			     : (0.0)));
 		// $$JAFF END
 	}
@@ -2133,31 +2153,31 @@ struct ThermophotochemistryISMMolecularGenerated {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void jac(const BurnT &state, [[maybe_unused]] const Params &p, MatrixType &jac)
 	{
 		// $$JAFF REPEAT idx, parameter IN parameters
-		const amrex::Real cmb_temperature = p.cmb_temperature;
-		const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
-		const amrex::Real cr_heating_switch = p.cr_heating_switch;
-		const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
-		const amrex::Real dust_kappa = p.dust_kappa;
-		const amrex::Real energy_switch = p.energy_switch;
-		const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
-		const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
-		const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
-		const amrex::Real ism_metallicity = p.ism_metallicity;
-		const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
-		const amrex::Real molecular_temperature = p.molecular_temperature;
-		const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
-		const amrex::Real pe_heating_switch = p.pe_heating_switch;
-		const amrex::Real photoheating_switch = p.photoheating_switch;
-		const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
-		const amrex::Real recombination_switch = p.recombination_switch;
-		const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
-		const amrex::Real shielding_length_max = p.shielding_length_max;
+		[[maybe_unused]] const amrex::Real cmb_temperature = p.cmb_temperature;
+		[[maybe_unused]] const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
+		[[maybe_unused]] const amrex::Real cr_heating_switch = p.cr_heating_switch;
+		[[maybe_unused]] const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
+		[[maybe_unused]] const amrex::Real dust_kappa = p.dust_kappa;
+		[[maybe_unused]] const amrex::Real energy_switch = p.energy_switch;
+		[[maybe_unused]] const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
+		[[maybe_unused]] const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
+		[[maybe_unused]] const amrex::Real ism_metallicity = p.ism_metallicity;
+		[[maybe_unused]] const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
+		[[maybe_unused]] const amrex::Real molecular_temperature = p.molecular_temperature;
+		[[maybe_unused]] const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
+		[[maybe_unused]] const amrex::Real pe_heating_switch = p.pe_heating_switch;
+		[[maybe_unused]] const amrex::Real photoheating_switch = p.photoheating_switch;
+		[[maybe_unused]] const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real recombination_switch = p.recombination_switch;
+		[[maybe_unused]] const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
+		[[maybe_unused]] const amrex::Real shielding_length_max = p.shielding_length_max;
 		// $$JAFF END
 		// The network's state variables ([network] state_variables in jaffgen.toml), e.g. a local FUV field, are
 		// members of the burn state.
 		// $$JAFF REPEAT idx, state_variable, state_member IN state_variables
-		const amrex::Real G0 = state.G0;
-		const amrex::Real rho_gas = state.rho;
+		[[maybe_unused]] const amrex::Real G0 = state.G0;
+		[[maybe_unused]] const amrex::Real rho_gas = state.rho;
 		// $$JAFF END
 		// $$JAFF REPEAT idx, expr, cse IN jacobian {
 		// USE quokka_names

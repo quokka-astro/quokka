@@ -219,29 +219,29 @@ struct ThermophotochemistryISMGenerated {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void rhs(const BurnT &state, [[maybe_unused]] const Params &p, Vector &ydot)
 	{
 		// $$JAFF REPEAT idx, parameter IN parameters
-		const amrex::Real cmb_temperature = p.cmb_temperature;
-		const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
-		const amrex::Real cr_heating_switch = p.cr_heating_switch;
-		const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
-		const amrex::Real dust_kappa = p.dust_kappa;
-		const amrex::Real energy_switch = p.energy_switch;
-		const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
-		const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
-		const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
-		const amrex::Real ism_metallicity = p.ism_metallicity;
-		const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
-		const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
-		const amrex::Real pe_heating_switch = p.pe_heating_switch;
-		const amrex::Real photoheating_switch = p.photoheating_switch;
-		const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
-		const amrex::Real recombination_switch = p.recombination_switch;
-		const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
+		[[maybe_unused]] const amrex::Real cmb_temperature = p.cmb_temperature;
+		[[maybe_unused]] const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
+		[[maybe_unused]] const amrex::Real cr_heating_switch = p.cr_heating_switch;
+		[[maybe_unused]] const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
+		[[maybe_unused]] const amrex::Real dust_kappa = p.dust_kappa;
+		[[maybe_unused]] const amrex::Real energy_switch = p.energy_switch;
+		[[maybe_unused]] const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
+		[[maybe_unused]] const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
+		[[maybe_unused]] const amrex::Real ism_metallicity = p.ism_metallicity;
+		[[maybe_unused]] const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
+		[[maybe_unused]] const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
+		[[maybe_unused]] const amrex::Real pe_heating_switch = p.pe_heating_switch;
+		[[maybe_unused]] const amrex::Real photoheating_switch = p.photoheating_switch;
+		[[maybe_unused]] const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real recombination_switch = p.recombination_switch;
+		[[maybe_unused]] const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
 		// $$JAFF END
 		// The network's state variables ([network] state_variables in jaffgen.toml), e.g. a local FUV field, are
 		// members of the burn state.
 		// $$JAFF REPEAT idx, state_variable, state_member IN state_variables
-		const amrex::Real G0 = state.G0;
-		const amrex::Real rho_gas = state.rho;
+		[[maybe_unused]] const amrex::Real G0 = state.G0;
+		[[maybe_unused]] const amrex::Real rho_gas = state.rho;
 		// $$JAFF END
 		// $$JAFF REPEAT idx, rhs, cse IN rhses {
 		// USE quokka_names
@@ -594,29 +594,29 @@ struct ThermophotochemistryISMGenerated {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE static void jac(const BurnT &state, [[maybe_unused]] const Params &p, MatrixType &jac)
 	{
 		// $$JAFF REPEAT idx, parameter IN parameters
-		const amrex::Real cmb_temperature = p.cmb_temperature;
-		const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
-		const amrex::Real cr_heating_switch = p.cr_heating_switch;
-		const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
-		const amrex::Real dust_kappa = p.dust_kappa;
-		const amrex::Real energy_switch = p.energy_switch;
-		const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
-		const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
-		const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
-		const amrex::Real ism_metallicity = p.ism_metallicity;
-		const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
-		const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
-		const amrex::Real pe_heating_switch = p.pe_heating_switch;
-		const amrex::Real photoheating_switch = p.photoheating_switch;
-		const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
-		const amrex::Real recombination_switch = p.recombination_switch;
-		const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
+		[[maybe_unused]] const amrex::Real cmb_temperature = p.cmb_temperature;
+		[[maybe_unused]] const amrex::Real collisional_ionization_switch = p.collisional_ionization_switch;
+		[[maybe_unused]] const amrex::Real cr_heating_switch = p.cr_heating_switch;
+		[[maybe_unused]] const amrex::Real cr_ionization_rate_HI = p.cr_ionization_rate_HI;
+		[[maybe_unused]] const amrex::Real dust_kappa = p.dust_kappa;
+		[[maybe_unused]] const amrex::Real energy_switch = p.energy_switch;
+		[[maybe_unused]] const amrex::Real fine_structure_cooling_switch = p.fine_structure_cooling_switch;
+		[[maybe_unused]] const amrex::Real grain_recombination_cooling_switch = p.grain_recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real ion_ff_cooling_switch = p.ion_ff_cooling_switch;
+		[[maybe_unused]] const amrex::Real ism_metallicity = p.ism_metallicity;
+		[[maybe_unused]] const amrex::Real lya_cooling_switch = p.lya_cooling_switch;
+		[[maybe_unused]] const amrex::Real nebular_cooling_switch = p.nebular_cooling_switch;
+		[[maybe_unused]] const amrex::Real pe_heating_switch = p.pe_heating_switch;
+		[[maybe_unused]] const amrex::Real photoheating_switch = p.photoheating_switch;
+		[[maybe_unused]] const amrex::Real recombination_cooling_switch = p.recombination_cooling_switch;
+		[[maybe_unused]] const amrex::Real recombination_switch = p.recombination_switch;
+		[[maybe_unused]] const amrex::Real recombination_temperature_dependent = p.recombination_temperature_dependent;
 		// $$JAFF END
 		// The network's state variables ([network] state_variables in jaffgen.toml), e.g. a local FUV field, are
 		// members of the burn state.
 		// $$JAFF REPEAT idx, state_variable, state_member IN state_variables
-		const amrex::Real G0 = state.G0;
-		const amrex::Real rho_gas = state.rho;
+		[[maybe_unused]] const amrex::Real G0 = state.G0;
+		[[maybe_unused]] const amrex::Real rho_gas = state.rho;
 		// $$JAFF END
 		// $$JAFF REPEAT idx, expr, cse IN jacobian {
 		// USE quokka_names

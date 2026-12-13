@@ -231,13 +231,13 @@ def h2_cooling(nHa, nH2, nHp, ne, T):
     LH2 = poly((-23.962112, 2.09433740, -0.77151436, 0.43693353, -0.14913216, -0.033638326))
     LHp = poly((-22.089523, 1.5714711, 0.015391166, -0.23619985, -0.51002221, 0.32168730))
     # the H2-e fit diverges below ~30 K: below 100 K, its 100 K value times exp[-510 K (1/T - 1/100 K)]
-    Te = max(Tc, 100.0)
-    le = np.log10(Te / 1.0e3)
-    if Te < 500.0:
+    T_fit = max(Tc, 100.0)
+    le = np.log10(T_fit / 1.0e3)
+    if T_fit < 500.0:
         c_e = (-21.928796, 16.815730, 96.743155, 343.19180, 734.71651, 983.67576, 801.81247, 364.14446, 70.609154)
     else:
         c_e = (-22.921189, 1.6802758, 0.93310622, 4.0406627, -4.7274036, -8.8077017, 8.9167183, 6.4380698, -6.3701156)
-    Le = 10.0 ** sum(ci * le**k for k, ci in enumerate(c_e)) * np.exp(-510.0 * (1.0 / Tc - 1.0 / Te))
+    Le = 10.0 ** sum(ci * le**k for k, ci in enumerate(c_e)) * np.exp(-510.0 * (1.0 / Tc - 1.0 / T_fit))
     gamma_n0 = LHI * nHa + LH2 * nH2 + LHp * nHp + Le * ne
     T3 = Tc / 1.0e3
     gamma_lte = (
