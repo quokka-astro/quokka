@@ -74,7 +74,7 @@ SCHEMES = (
     ("GL4", "C1", "s"),
     ("TP25-R", "C0", "o"),
     ("T2A1", "C3", "D"),
-    ("T1A2", "C4", "v"),
+    ("T1A2", "C9", "v"),
 )
 REGIMES = ("resolved", "mixed", "stiff")
 MARKER_INTERVAL = 0.5
