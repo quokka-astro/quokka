@@ -34,14 +34,10 @@
 ///
 /// Mode "jacobian" is a host-only unit test:
 ///
-/// For six gas states, chosen so that every branch of n_e^max is active in at least one (asserted), with G0 = 1, it checks, with n_gamma = 1e-3
-/// and again with no photons (so that photoheating does not set the scale of the energy row), that
-///  - every entry of Network::jac matches a centred finite difference of Network::rhs in the variables of the generated Jacobian (the
-///    species at fixed E = rho e, then e and the radiation), and
-///  - the specific energy rate of Network::rhs, without the CMB floor, equals the sum of the rate functions of cooling/ISMCooling.hpp called
-///    directly. This ties the generated network to the rate functions, which ISMCoolingRates checks against the Python reference.
-/// The molecular network checks only the Jacobian, at molecular states (H2, CO, dense warm gas, the warm-gas taper of f_H2, and gas near T_CMB)
-/// and at two atomic ones.
+/// For six atomic gas states, one on each branch of n_e^max, with G0 = 1, it checks, with n_gamma = 1e-3 and again with no photons (so that
+/// photoheating does not set the scale of the energy row), that every entry of Network::jac matches a centred finite difference of Network::rhs in
+/// the variables of the generated Jacobian (the species at fixed E = rho e, then e and the radiation). The molecular network uses molecular states
+/// (H2, CO, dense warm gas, the warm-gas taper of f_H2, and gas near T_CMB) and two atomic ones. The rates themselves are checked by mode "rates".
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
@@ -51,7 +47,6 @@
 
 #include "QuokkaSimulation.hpp"
 #include "cooling/GrackleNTTable.hpp"
-#include "cooling/ISMCooling.hpp"
 #include "hydro/EOS.hpp"
 #include "microphysics/burn_state.hpp"
 #include "microphysics/burner.hpp"
@@ -72,6 +67,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -138,7 +134,6 @@ constexpr Real fd_noise_floor = 1.0e-9;
 // error is about sqrt(eps) times the size of the terms over x: the floor of that row is ten times that.
 const Real fd_noise_floor_cooling = 10.0 * std::sqrt(std::numeric_limits<Real>::epsilon());
 constexpr int max_reports = 10;
-constexpr Real sum_rtol = 1.0e-12;
 constexpr Real G0_test = 1.0;
 constexpr Real n_gamma_test = 1.0e-3;
 constexpr Real n_gamma_flux_test = 5.0e-4;
@@ -161,29 +156,28 @@ struct GasState {
 	Real nH;
 	Real T;
 	Real xHp;
-	int branch; ///< the active branch of n_e^max of the atomic network: 0 network, 1 CIE, 2 C+ floor, 3 CR floor; -1 not checked
 };
 
 constexpr std::array<GasState, 6> gas_states = {{
-    {.name = "CNM", .nH = 30.0, .T = 60.0, .xHp = 1.0e-4, .branch = 2},
-    {.name = "WNM", .nH = 0.5, .T = 8000.0, .xHp = 0.02, .branch = 0},
-    {.name = "HII", .nH = 10.0, .T = 9000.0, .xHp = 0.999, .branch = 0},
-    {.name = "partial", .nH = 1.0, .T = 1.2e4, .xHp = 0.5, .branch = 0},
-    {.name = "CIE", .nH = 1.0, .T = 2.0e4, .xHp = 1.0e-3, .branch = 1},
-    {.name = "CR", .nH = 1.0, .T = 120.0, .xHp = 1.0e-5, .branch = 3}, // not T = 100 K: the recombination cooling fit switches on there,
+    {.name = "CNM", .nH = 30.0, .T = 60.0, .xHp = 1.0e-4},
+    {.name = "WNM", .nH = 0.5, .T = 8000.0, .xHp = 0.02},
+    {.name = "HII", .nH = 10.0, .T = 9000.0, .xHp = 0.999},
+    {.name = "partial", .nH = 1.0, .T = 1.2e4, .xHp = 0.5},
+    {.name = "CIE", .nH = 1.0, .T = 2.0e4, .xHp = 1.0e-3},
+    {.name = "CR", .nH = 1.0, .T = 120.0, .xHp = 1.0e-5}, // not T = 100 K: the recombination cooling fit switches on there,
 }};
 
 /// The states of the molecular network: f_H2 between 0 and 1, CO-dominated cooling, dense warm gas, the warm-gas taper of f_H2, and gas near T_CMB,
 /// then two atomic states. None sits on a node of the CO tables (dense-warm is at 320 K, not 300 K), where the one-sided difference of jac and the
 /// centred difference of the test legitimately differ.
 constexpr std::array<GasState, 7> molecular_gas_states = {{
-    {.name = "H2-partial", .nH = 40.0, .T = 50.0, .xHp = 1.0e-4, .branch = -1},
-    {.name = "CO", .nH = 1.0e4, .T = 15.0, .xHp = 1.0e-6, .branch = -1},
-    {.name = "dense-warm", .nH = 1.0e3, .T = 320.0, .xHp = 1.0e-5, .branch = -1},
-    {.name = "taper", .nH = 300.0, .T = 2500.0, .xHp = 1.0e-4, .branch = -1},
-    {.name = "near-CMB", .nH = 1.0e4, .T = 4.0, .xHp = 1.0e-6, .branch = -1},
-    {.name = "WNM", .nH = 0.5, .T = 8000.0, .xHp = 0.02, .branch = -1},
-    {.name = "HII", .nH = 10.0, .T = 9000.0, .xHp = 0.999, .branch = -1},
+    {.name = "H2-partial", .nH = 40.0, .T = 50.0, .xHp = 1.0e-4},
+    {.name = "CO", .nH = 1.0e4, .T = 15.0, .xHp = 1.0e-6},
+    {.name = "dense-warm", .nH = 1.0e3, .T = 320.0, .xHp = 1.0e-5},
+    {.name = "taper", .nH = 300.0, .T = 2500.0, .xHp = 1.0e-4},
+    {.name = "near-CMB", .nH = 1.0e4, .T = 4.0, .xHp = 1.0e-6},
+    {.name = "WNM", .nH = 0.5, .T = 8000.0, .xHp = 0.02},
+    {.name = "HII", .nH = 10.0, .T = 9000.0, .xHp = 0.999},
 }};
 
 /// The network parameters of the run, with the dust opacity of the test.
@@ -295,85 +289,6 @@ auto CheckJacobian(const GasState &g, bool photons) -> int
 	return failures;
 }
 
-auto ElectronDensityOf(const IsmBurnState &state) -> ISM::ElectronDensity
-{
-	const Network::Params &p = Network::Parameters();
-	const Real T = state.T;
-	const auto nt = ISM::LookupGrackleNT(state.xn[Network::H] + state.xn[Network::H_p], T, *ISM::GetGrackleNTTable());
-	const auto alphaB = ISM::CaseBRecombinationCoefficient(T, p.recombination_temperature_dependent != 0);
-	return ISM::ElectronDensityMax(state.xn[Network::H], state.xn[Network::H_p], nt.xe, nt.dxe_dT, nt.dxe_dnH, p.ism_metallicity, p.cr_ionization_rate_HI,
-				       alphaB.val, alphaB.dT);
-}
-
-#ifndef ISM_COOLING_MOLECULAR
-auto CheckBranch(const GasState &g) -> int
-{
-	const int branch = ElectronDensityOf(MakeState(g)).branch;
-	if (branch != g.branch) {
-		std::cout << "  " << g.name << ": n_e^max branch " << branch << ", expected " << g.branch << '\n';
-		return 1;
-	}
-	return 0;
-}
-
-/// The energy rate [erg cm^-3 s^-1] from the rate functions, written out independently of Network::rhs.
-auto DirectEnergySum(const GasState &g, bool photons) -> Real
-{
-	const IsmBurnState state = MakeState(g, photons);
-	const Network::Params p = TestParams();
-	const Real T = state.T;
-	const Real n_e = state.xn[Network::e];
-	const Real n_HI = state.xn[Network::H];
-	const Real n_Hp = state.xn[Network::H_p];
-
-	// the new terms, on n_e^max
-	const auto *table = ISM::GetGrackleNTTable();
-	const auto nt = ISM::LookupGrackleNT(n_HI + n_Hp, T, *table);
-	const auto alphaB = ISM::CaseBRecombinationCoefficient(T, p.recombination_temperature_dependent != 0);
-	const auto ne_max =
-	    ISM::ElectronDensityMax(n_HI, n_Hp, nt.xe, nt.dxe_dT, nt.dxe_dnH, p.ism_metallicity, p.cr_ionization_rate_HI, alphaB.val, alphaB.dT);
-	const Real Zp = p.ism_metallicity;
-	Real sum = 0.0;
-	sum -= ISM::LyaCooling(n_HI, ne_max.ne, T).val;
-	sum -= ISM::NebularCooling(n_Hp, ne_max.ne, T, Zp).val;
-	sum -= ISM::CIICooling(n_HI, n_Hp, ne_max.ne, T, Zp).val;
-	sum -= ISM::OICooling(n_HI, ne_max.ne, T, Zp).val;
-	sum -= ISM::GrainRecombinationCooling(n_HI, n_Hp, ne_max.ne, T, G0_test, Zp).val;
-	sum += ISM::PEHeating(n_HI, n_Hp, ne_max.ne, T, G0_test, Zp).val;
-	sum += ISM::CRHeating(n_HI, p.cr_ionization_rate_HI, 0.0).val;
-
-	// the kept H terms, on the network n_e: photoheating by the 13.6-26 eV band (cross-section of the case B networks, mean photon energy of a
-	// flat photon-number spectrum), collisional ionization (Krumholz et al. 2007), recombination cooling (Krumholz et al. 2007) and free-free
-	constexpr Real sigma_photo = 3.2385396673401957e-18;
-	const Real E_photon = 13.6 * 26.0 * std::log(26.0 / 13.6) / (26.0 - 13.6) * C::ev2erg;
-	const Real rydberg = 13.6 * C::ev2erg;
-	const Real photoionization = state.c_hat * sigma_photo * n_HI * state.rn[0];
-	const Real collisional = n_e * n_HI * 5.84e-11 * std::sqrt(T) * std::exp(-2.18e-11 / (C::k_B * T));
-	sum += (E_photon - rydberg) * photoionization;
-	sum -= ((T < 100.0) ? 0.0 : 6.1e-10 * C::k_B * T * std::pow(T, -0.89)) * n_e * n_Hp;
-	sum -= rydberg * collisional;
-	sum -= 1.3 * 1.427e-27 * std::sqrt(T) * n_e * n_Hp;
-	return sum;
-}
-
-auto CheckEnergySum(const GasState &g, bool photons) -> int
-{
-	const IsmBurnState state = MakeState(g, photons);
-	RhsVector ydot{};
-	// the rate functions of ISMCooling.hpp have no CMB floor
-	Network::Params p = TestParams();
-	p.cmb_temperature = 0.0;
-	Network::rhs(state, p, ydot);
-	const Real got = ydot[Network::NumSpec] * state.rho;
-	const Real expected = DirectEnergySum(g, photons);
-	if (!(std::abs(got - expected) <= sum_rtol * std::abs(expected))) {
-		std::cout << "  " << g.name << (photons ? "" : " (no photons)") << ": energy rate " << got << ", sum of the rate functions " << expected
-			  << '\n';
-		return 1;
-	}
-	return 0;
-}
-#endif // ISM_COOLING_MOLECULAR
 
 } // namespace
 
@@ -578,22 +493,11 @@ auto RunJacobianMode() -> int
 	const auto table = RegisterTable();
 
 	int failures = 0;
-#ifdef ISM_COOLING_MOLECULAR
-	for (const GasState &g : molecular_gas_states) {
+	for (const GasState &g : (molecular_network ? std::span<const GasState>(molecular_gas_states) : std::span<const GasState>(gas_states))) {
 		const int jac_failures = CheckJacobian(g, true) + CheckJacobian(g, false);
 		std::cout << "ISMCoolingOneZone " << g.name << ": " << jac_failures << " Jacobian entries failed\n";
 		failures += jac_failures;
 	}
-#else
-	for (const GasState &g : gas_states) {
-		const int branch_failures = CheckBranch(g);
-		const int jac_failures = CheckJacobian(g, true) + CheckJacobian(g, false);
-		const int sum_failures = CheckEnergySum(g, true) + CheckEnergySum(g, false);
-		std::cout << "ISMCoolingOneZone " << g.name << ": " << branch_failures << " branch, " << jac_failures << " Jacobian entries and "
-			  << sum_failures << " energy sums failed\n";
-		failures += branch_failures + jac_failures + sum_failures;
-	}
-#endif
 	std::cout << (failures == 0 ? "ISMCoolingOneZone: PASSED\n" : "ISMCoolingOneZone: FAILED\n");
 	return (failures == 0) ? 0 : 1;
 }
@@ -754,7 +658,7 @@ auto RunEquilibriumMode() -> int
 	}
 
 	std::cout << "ISMCoolingOneZone equilibrium: t = " << t_end << " s\n"
-		  << "  n_H [cm^-3]   T_C++ [K]   T_Python [K]   rel. error   drift(last 10%)   branch C++/Python   x_H+ C++/Python   T_steady [K]\n";
+		  << "  n_H [cm^-3]   T_C++ [K]   T_Python [K]   rel. error   drift(last 10%)   branch (Python)   x_H+ C++/Python   T_steady [K]\n";
 	bool has_cold_phase = false;
 	bool has_warm_phase = false;
 	for (size_t i = 0; i < n; ++i) {
@@ -763,13 +667,8 @@ auto RunEquilibriumMode() -> int
 		const Real T_ref = reference[i][1];
 		const Real err = std::abs(T - T_ref) / T_ref;
 		const Real drift = std::abs(T - sim.userData_.gas_history_[i_late].T[i]) / T;
-		IsmBurnState state{};
-		state.xn[Network::H] = final_gas.n_HI[i];
-		state.xn[Network::H_p] = final_gas.n_Hp[i];
-		state.T = T;
-		const int branch = ElectronDensityOf(state).branch;
 		std::cout << "  " << std::setw(11) << std::setprecision(5) << n_H << "  " << std::setw(10) << T << "  " << std::setw(12) << T_ref << "  "
-			  << std::setw(10) << std::setprecision(3) << err << "  " << std::setw(14) << drift << "  " << std::setw(9) << branch << "/"
+			  << std::setw(10) << std::setprecision(3) << err << "  " << std::setw(14) << drift << "  " << std::setw(15)
 			  << static_cast<int>(reference[i][4]) << "  " << std::setw(12) << final_gas.n_Hp[i] / n_H << "/" << reference[i][2] << "  "
 			  << std::setprecision(5) << reference[i][5] << '\n';
 		if (!(err <= temperature_rtol)) {

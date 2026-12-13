@@ -28,7 +28,6 @@
 #include "AMReX_iMultiFab.H"
 
 #include "cooling/GrackleNTTable.hpp"
-#include "cooling/ISMCooling.hpp"
 #include "cooling/ResampledCooling.hpp"
 #include "hydro/EOS.hpp"
 #include "math/ODEIntegrate.hpp"
@@ -93,9 +92,31 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto CellNumberDensities(amrex::Array4<
 	return xn;
 }
 
+/// The gas of a hot cell as Network::heating_cooling_rate reads it: species, temperature, FUV field and density.
+template <typename problem_t> struct HotGasHeatingState {
+	NumberDensities<problem_t> xn; ///< species number densities [cm^-3]
+	amrex::Real T;		       ///< temperature [K]
+	amrex::Real G0;		       ///< FUV field [Habing units]
+	amrex::Real rho;	       ///< gas density [g cm^-3]
+};
+
+/// The parameters of the network with every cooling term of heating_cooling_rate switched off, so that it returns the network's heating only.
+template <typename problem_t> auto HeatingOnlyParams() -> typename ISMNetwork<problem_t>::Params
+{
+	auto p = ISMNetwork<problem_t>::Parameters();
+	p.lya_cooling_switch = 0.0;
+	p.nebular_cooling_switch = 0.0;
+	p.fine_structure_cooling_switch = 0.0;
+	p.grain_recombination_cooling_switch = 0.0;
+	p.recombination_cooling_switch = 0.0;
+	p.ion_ff_cooling_switch = 0.0;
+	return p;
+}
+
 /// The right-hand side dE/dt = -n_H^2 Lambda_net(n_H, T) + G_PE + G_CR [erg cm^-3 s^-1] of a fully ionized hot cell at fixed density, for
-/// rk_adaptive_integrate. T comes from the photochemistry EOS at each call. The photoelectric heating uses n_e^max with n_HI = 0 and n_H+ = n_H; the
-/// cosmic-ray heating, proportional to n_HI, is zero. Each heating term is off if its network switch (pe_heating_switch, cr_heating_switch) is 0,
+/// rk_adaptive_integrate. T comes from the photochemistry EOS at each call. The heating is the network's own (heating_cooling_rate with its cooling
+/// switched off): the photoelectric heating on n_e^max with n_HI = 0 and n_H+ = n_H, and the cosmic-ray heating, proportional to the neutral H, which
+/// is zero; H2 and CO, proportional to it too, are absent. Each heating term is off if its network switch (pe_heating_switch, cr_heating_switch) is 0,
 /// as in cold cells. At or below T_cool_min the table term can only heat (net cooling is set to zero), so that cooling cannot drive T below
 /// T_cool_min: without a heating source a cell with t_cool << dt would otherwise reach E_int = 0.
 template <typename problem_t> struct HotGasCoolingRHS {
@@ -103,12 +124,8 @@ template <typename problem_t> struct HotGasCoolingRHS {
 	amrex::Real nH;		       ///< hydrogen number density [cm^-3]
 	NumberDensities<problem_t> xn; ///< species number densities, fully ionized [cm^-3]
 	amrex::Real G0;		       ///< FUV field [Habing units]
-	amrex::Real Zp;		       ///< metallicity [Z_sun]
-	amrex::Real zetaHI;	       ///< cosmic-ray ionization rate of HI [s^-1]
 	amrex::Real T_cool_min;	       ///< no net cooling at or below this temperature [K]: max(temperature_floor, table T_min, T_CMB)
-	bool alphaB_T_dependent;       ///< network.recombination_temperature_dependent != 0
-	bool pe_heating;	       ///< network.pe_heating_switch != 0
-	bool cr_heating;	       ///< network.cr_heating_switch != 0
+	typename ISMNetwork<problem_t>::Params heating_params; ///< the network's parameters, with its cooling off (HeatingOnlyParams)
 
 	/// The internal energy density [erg cm^-3] at temperature T.
 	[[nodiscard]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto InternalEnergy(amrex::Real T) const -> amrex::Real
@@ -120,16 +137,11 @@ template <typename problem_t> struct HotGasCoolingRHS {
 	[[nodiscard]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto NetHeating(amrex::Real T) const -> amrex::Real
 	{
 		namespace ISM = quokka::ISMCooling;
-		constexpr amrex::Real nHI = 0.0;
-		constexpr amrex::Real yHe = 0.0; // SPEC §5.0
 		const auto nt = ISM::LookupGrackleNT(nH, T, *ISM::GetGrackleNTTable());
-		const auto alphaB = ISM::CaseBRecombinationCoefficient(T, alphaB_T_dependent);
-		const amrex::Real ne = amrex::max(ISM::ElectronDensityMax(nHI, nH, nt.xe, nt.dxe_dT, nt.dxe_dnH, Zp, zetaHI, alphaB.val, alphaB.dT).ne,
-						  amrex::Real{ISM::ne_floor});
-		const amrex::Real pe = pe_heating ? ISM::PEHeating(nHI, nH, ne, T, G0, Zp).val : 0.0;
-		const amrex::Real cr = cr_heating ? ISM::CRHeating(nHI, zetaHI, yHe).val : 0.0;
+		const HotGasHeatingState<problem_t> gas{.xn = xn, .T = T, .G0 = G0, .rho = rho};
+		const amrex::Real heating = ISMNetwork<problem_t>::heating_cooling_rate(gas, heating_params);
 		const amrex::Real Lambda = (T <= T_cool_min) ? amrex::min(nt.Lambda, 0.0) : nt.Lambda;
-		return -nH * nH * Lambda + pe + cr;
+		return -nH * nH * Lambda + heating;
 	}
 
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto operator()(amrex::Real /*t*/, quokka::valarray<amrex::Real, 1> &y,
@@ -199,12 +211,8 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 	constexpr amrex::Real rtol = 1.0e-4;	   // as ResampledCooling::computeCooling
 	constexpr amrex::Real reltol_floor = 0.01; // absolute tolerance, relative to the energy at tempFloor
 	const auto &params = Network::Parameters();
-	const amrex::Real Zp = params.ism_metallicity;
-	const amrex::Real zetaHI = params.cr_ionization_rate_HI;
-	const bool pe_heating = (params.pe_heating_switch != 0);
-	const bool cr_heating = (params.cr_heating_switch != 0);
 	const bool energy_on = (params.energy_switch != 0);
-	const bool alphaB_T_dependent = (params.recombination_temperature_dependent != 0);
+	const auto heating_params = detail::HeatingOnlyParams<problem_t>();
 	const amrex::Real T_table_min = std::exp(quokka::ISMCooling::GetGrackleNTTable()->table.coord_min[1]);
 	// the CMB floor of the network (cmb_temperature > 0): its cooling stops at T_CMB, so the hot-cell step does not cool below it either
 	const amrex::Real T_cool_min = amrex::max(amrex::max(tempFloor, T_table_min), (params.cmb_temperature > 0) ? params.cmb_temperature : 0.0);
@@ -251,12 +259,8 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 								      .nH = nH,
 								      .xn = xn,
 								      .G0 = G0,
-								      .Zp = Zp,
-								      .zetaHI = zetaHI,
 								      .T_cool_min = T_cool_min,
-								      .alphaB_T_dependent = alphaB_T_dependent,
-								      .pe_heating = pe_heating,
-								      .cr_heating = cr_heating};
+								      .heating_params = heating_params};
 			const amrex::Real Eint_floor = (tempFloor > 0.0) ? rhs.InternalEnergy(tempFloor) : 0.0;
 			quokka::valarray<amrex::Real, 1> y = {Eint};
 			quokka::valarray<amrex::Real, 1> const abstol = {reltol_floor * amrex::max(Eint_floor, std::numeric_limits<amrex::Real>::min())};

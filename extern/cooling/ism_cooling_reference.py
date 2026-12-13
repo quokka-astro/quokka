@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Reference values for the ISM cooling and heating rates in src/cooling/ISMCooling.hpp.
+"""Reference values for the atomic ISM cooling and heating, independent of the C++ code.
 
-The formulas are written once with sympy, and the partial derivatives are taken symbolically,
-so this file shares no code (and no hand-derived derivative) with the C++ implementation.
-Run it to regenerate ism_cooling_reference.csv (the repository stores it as ism_cooling_reference.csv.zip, which CMake extracts; re-zip it
-with `zip -9 -X ism_cooling_reference.csv.zip ism_cooling_reference.csv`):
+The formulas are written once with sympy; ism_network_reference.py builds the reference of the generated networks on them. Run
 
-    python3 ism_cooling_reference.py [ism_output.csv [grackle_output.csv [equilibrium_output.csv [hot_cell_output.csv]]]]
+    python3 ism_cooling_reference.py [grackle_output.csv [equilibrium_output.csv [hot_cell_output.csv]]]
 
-It also writes ism_equilibrium_reference.csv, T(n_H) after 1 Gyr of the ISMCoolingOneZone network, integrated from T = 1e3 K (see equilibrium_rows),
+to write ism_equilibrium_reference.csv, T(n_H) after 1 Gyr of the ISMCoolingOneZone network, integrated from T = 1e3 K (see equilibrium_rows),
 ism_hot_cell_reference.csv, the internal energy of a hot cell after one hydro step of the hot-cell cooling (see hot_cell_reference),
 and grackle_nT_reference.csv: Lambda_net and xe_CIE of CloudyData_UVB=HM2012_shielded_nT_Z1.h5 at off-grid points,
 by bilinear interpolation in (log nH, log T), with the analytic derivatives of that interpolant (the C++ lookup is checked against them).
@@ -183,67 +180,6 @@ def electron_density_max(nHIv, nHpv, Tv, xecie, dxecie_dT, dxecie_dnH, Zpv, zeta
     else:
         d = (-cr / (2 * alphab) * dalphab_dT, cr / (2 * nHv), cr / (2 * nHv))
     return [cands[b], d[0], d[1], d[2], b]
-
-
-# ---------------------------------------------------------------- grid
-NH_GRID = [10.0**k for k in range(-3, 4)]
-T_GRID = [10, 30, 100, 300, 1e3, 3e3, 8e3, 1.5e4, 3e4, 1e6, 1e9]
-XHP_GRID = [1e-4, 0.5, 1 - 1e-4]
-G0_GRID = [0.0, 1.0, 100.0]
-Z_GRID = [0.1, 1.0]
-ZETA_GRID = [1.78e-18, 1e-15]
-YHE_GRID = [0.0, 0.1]
-
-COLUMNS = ["func", "nHI", "nHp", "ne", "T", "G0", "Zp", "zeta", "yHe", "xeCIE", "dxeCIE_dT", "dxeCIE_dnH", "alphaB", "dalphaB_dT", "val", "dT", "dne", "dnHI", "dnHp", "branch"]
-USES = {  # which of (Zp, G0) each function depends on
-    "Lya": (False, False),
-    "Nebular": (True, False),
-    "CII": (True, False),
-    "OI": (True, False),
-    "GrainRecombination": (True, True),
-    "PEHeating": (True, True),
-}
-
-
-def rows():
-    out = []
-
-    def add(func, nHIv, nHpv, nev, Tv, G0v=0.0, Zpv=0.0, zetav=0.0, yHev=0.0, extra=(0.0, 0.0, 0.0, 0.0, 0.0), res=(0, 0, 0, 0, 0), branch=0):
-        out.append([func, nHIv, nHpv, nev, Tv, G0v, Zpv, zetav, yHev, *extra, *res, branch])
-
-    for nHv in NH_GRID:
-        for xp in XHP_GRID:
-            nHpv, nHIv = xp * nHv, (1 - xp) * nHv
-            nev = nHpv
-            for Tv in T_GRID:
-                for func, (useZ, useG) in USES.items():
-                    for Zpv in Z_GRID if useZ else [1.0]:
-                        for G0v in G0_GRID if useG else [0.0]:
-                            key = "PE" if func == "PEHeating" else func
-                            r = rate(key, Tv, nev, nHIv, nHpv, Zpv, G0v)
-                            add(func, nHIv, nHpv, nev, Tv, G0v, Zpv, res=r)
-            # edge block: tiny electron density, with and without radiation
-            for Tv in T_GRID if (xp == 0.5 and nHv in (1e-3, 1.0, 1e3)) else []:
-                for G0v in (0.0, 100.0):
-                    for func in ("GrainRecombination", "PEHeating"):
-                        r = rate("PE" if func == "PEHeating" else func, Tv, 1e-30, nHIv, nHpv, 1.0, G0v)
-                        add(func, nHIv, nHpv, 1e-30, Tv, G0v, 1.0, res=r)
-                    for func in ("Lya", "Nebular", "CII", "OI"):
-                        r = rate(func, Tv, 1e-30, nHIv, nHpv, 1.0)
-                        add(func, nHIv, nHpv, 1e-30, Tv, 0.0, 1.0, res=r)
-            for zv in ZETA_GRID:
-                for yv in YHE_GRID:
-                    r = rate("CR", 100.0, nHpv, nHIv, nHpv, 1.0, 0.0, zv, yv)
-                    add("CRHeating", nHIv, nHpv, nHpv, 100.0, 0.0, 1.0, zv, yv, res=r)
-            for Tv in T_GRID:
-                xc, dxc = xe_cie(Tv)
-                dxc_dnH = -0.05 * xc / nHv  # arbitrary nonzero value, so that the n_H partial of the CIE branch is exercised
-                ab, dab = alpha_b(Tv)
-                for Zpv in Z_GRID:
-                    for zv in ZETA_GRID:
-                        e = electron_density_max(nHIv, nHpv, Tv, xc, dxc, dxc_dnH, Zpv, zv, ab, dab)
-                        add("ElectronDensityMax", nHIv, nHpv, 0.0, Tv, 0.0, Zpv, zv, 0.0, (xc, dxc, dxc_dnH, ab, dab), (e[0], e[1], 0.0, e[2], e[3]), e[4])
-    return out
 
 
 # ---------------------------------------------------------------- Grackle (nH, T) table lookup
@@ -471,8 +407,7 @@ def hot_cell_rows():
 
 
 def main():
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("ism_cooling_reference.csv")
-    grackle_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).with_name("grackle_nT_reference.csv")
+    grackle_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("grackle_nT_reference.csv")
     with open(grackle_path, "w", newline="") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(GRACKLE_COLUMNS)
@@ -480,7 +415,7 @@ def main():
         for r in grackle:
             w.writerow([repr(float(v)) for v in r])
     print(f"wrote {len(grackle)} rows to {grackle_path}")
-    equilibrium_path = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).with_name("ism_equilibrium_reference.csv")
+    equilibrium_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).with_name("ism_equilibrium_reference.csv")
     with open(equilibrium_path, "w", newline="") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(EQUILIBRIUM_COLUMNS)
@@ -488,7 +423,7 @@ def main():
         for r in equilibrium:
             w.writerow([repr(float(v)) for v in r[:4]] + [int(r[4])] + [repr(float(v)) for v in r[5:7]] + [int(r[7])])
     print(f"wrote {len(equilibrium)} rows to {equilibrium_path}")
-    hot_path = Path(sys.argv[4]) if len(sys.argv) > 4 else Path(__file__).with_name("ism_hot_cell_reference.csv")
+    hot_path = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).with_name("ism_hot_cell_reference.csv")
     with open(hot_path, "w", newline="") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(HOT_CELL_COLUMNS)
@@ -496,16 +431,6 @@ def main():
         for r in hot:
             w.writerow([repr(float(v)) for v in r])
     print(f"wrote {len(hot)} rows to {hot_path}")
-    data = rows()
-    branches = {r[-1] for r in data if r[0] == "ElectronDensityMax"}
-    assert branches == {0, 1, 2, 3}, f"ElectronDensityMax grid misses branches: {branches}"
-    with open(path, "w", newline="") as fh:
-        w = csv.writer(fh, lineterminator="\n")
-        w.writerow(COLUMNS)
-        for r in data:
-            w.writerow([r[0]] + [repr(float(v)) for v in r[1:-1]] + [int(r[-1])])
-    print(f"wrote {len(data)} rows to {path}")
-
 
 if __name__ == "__main__":
     main()
