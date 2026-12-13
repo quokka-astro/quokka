@@ -86,3 +86,37 @@ On restart the catalogue, response, isotope order, prior losses and elapsed time
 ./scripts/bash/quokka build -d 3d FixedStellarDisk FixedAGBReturn
 ./scripts/bash/quokka run -d 3d --filter '^Fixed(StellarDisk|AGBReturn)' -j 2
 ```
+
+## AGB deposition on a test mesh (beta)
+
+`FixedAGBDeposit` checks a single level of cell-centred, double-precision gas in CGS units.
+The integer domain starts at zero. Use cubic cells, at least five per axis, periodic x and y,
+and periodic or open z. The test does not advance hydrodynamics or enable MHD.
+The existing chemical feedback Wendland C2 kernel has a two-cell radius. The transfer allocates
+two ghost layers on its scratch mesh and updates only valid cells of the caller's gas state.
+
+For each age group, the transfer rounds the mass contributions to a common unit before summing
+across ranks. The parent loses the full realized mass. With open z boundaries the checkpoint
+reports the part of the kernel above and below the box separately from the mass added to the grid.
+This records where ejecta were injected. Measuring subsequent outflow requires a separate flux budget.
+The test layout stores total, SNII, WR, AGB and old AGB isotope blocks, followed by an old AGB
+mass tracer. The AGB and old AGB fields overlap by design. Do not sum them to obtain total metals.
+
+The caller supplies wind velocity in cm/s and specific internal energy in erg/g. The test sums
+absolute density addition errors against the in-box mass increment with a relative tolerance of
+`1e-9`. Only an unresolved increment can wait for a later step. The caller sets the maximum extra
+wait in seconds from the first rejection and must check for a successful final settlement. Zero
+disables deferral. Restart requires both the transfer and schedule records when using this option.
+
+The default tests use synthetic data. To run the additional K16 tests, point the CMake variable
+`QUOKKA_FIXED_AGB_K16_TABLE` at the absolute path of the external `K16_Z014_v2` extract.
+The tests pass it as `old_agb.table`. The file format and digest are in `src/particles/fixed_agb_k16.hpp`.
+No yield data are bundled or downloaded. The optional reader uses total ejecta at Z = 0.014 from
+Karakas & Lugaro (2016), a Kroupa IMF normalized to the full birth mass from 0.1 to 100 solar masses,
+and returns material at the tabulated lifetime. Its age domain is 0.300 to 12.185 Gyr. Select two
+isotopes for this test layout. An unrecognized table or isotope fails validation.
+
+```bash
+./scripts/bash/quokka build -d 3d FixedAGBDeposit
+./scripts/bash/quokka run -d 3d --filter '^FixedAGBDeposit' -j 2
+```
