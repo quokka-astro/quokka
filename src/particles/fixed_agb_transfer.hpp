@@ -92,6 +92,86 @@ inline auto validExterior(std::vector<double> const &outside, int nIso) -> bool
 	}
 	return true;
 }
+
+// NVCC requires the enclosing functions of extended device lambdas to be publicly accessible.
+template <class Problem> struct AGBKernels {
+	using Hydro = HydroSystem<Problem>;
+	static constexpr int first = Hydro::scalar0_index;
+	static constexpr int nIso = (Physics_Traits<Problem>::numPassiveScalars - 1) / 5;
+	static constexpr int tracer = first + 5 * nIso;
+	static_assert(AMREX_SPACEDIM == 3 && !Physics_Traits<Problem>::is_mhd_enabled && nIso > 0 && tracer + 1 == Hydro::nvar_);
+
+	static void updateParticles(Particles &pc, std::vector<double> const &mass, bool restore)
+	{
+		amrex::Gpu::DeviceVector<double> buffer(mass.size());
+		amrex::Gpu::copy(amrex::Gpu::hostToDevice, mass.begin(), mass.end(), buffer.begin());
+		const auto *data = buffer.data();
+		for (Particles::ParIterType it(pc, 0); it.isValid(); ++it) {
+			auto *particles = it.GetArrayOfStructs()().data();
+			amrex::ParallelFor(it.numParticles(), [=] AMREX_GPU_DEVICE(int i) {
+				auto &p = particles[i];
+				const double m = data[p.id() - 1];
+				if (restore) {
+					p.rdata(currentMass) = m;
+				} else {
+					commitAGBDebit(p, m);
+				}
+			});
+		}
+		amrex::Gpu::streamSynchronize();
+	}
+
+	static void addWind(amrex::MultiFab &state, amrex::MultiFab &scratch, amrex::GpuArray<double, nIso> single, double invVol, int *bad,
+			    amrex::GpuArray<double, 4> wind, bool grouped)
+	{
+		// Preserve the original order of floating-point operations for one SSP.
+		for (amrex::MFIter it(state); it.isValid(); ++it) {
+			const auto u = state.array(it);
+			const auto s = scratch.array(it);
+			amrex::ParallelFor(it.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+				const double mass = s(i, j, k, 0);
+				const double dm = mass * invVol;
+				if (mass > 0. && !(dm > 0.)) {
+					amrex::Gpu::Atomic::Exch(bad, 1);
+					return;
+				}
+				if (dm == 0.) {
+					return;
+				}
+				const double rho = u(i, j, k, Hydro::density_index);
+				if (!(rho > 0.) || !(u(i, j, k, Hydro::internalEnergy_index) > 0.)) {
+					amrex::Gpu::Atomic::Exch(bad, 1);
+					return;
+				}
+				double e = wind[3];
+				double mix = wind[3];
+				for (int d = 0; d < 3; ++d) {
+					auto &momentum = u(i, j, k, Hydro::x1Momentum_index + d);
+					const double dv = momentum / rho - wind[d];
+					e += 0.5 * wind[d] * wind[d];
+					mix += 0.5 * (rho / (rho + dm)) * dv * dv;
+					momentum += dm * wind[d];
+				}
+				u(i, j, k, Hydro::density_index) += dm;
+				s(i, j, k, 0) = std::abs((u(i, j, k, Hydro::density_index) - rho) - dm);
+				u(i, j, k, Hydro::energy_index) += dm * e;
+				u(i, j, k, Hydro::internalEnergy_index) += dm * mix;
+				u(i, j, k, tracer) += dm;
+				for (int c = 0; c < nIso; ++c) {
+					const double di = grouped ? s(i, j, k, c + 1) * invVol : dm * single[c];
+					u(i, j, k, first + c) += di;
+					u(i, j, k, first + 3 * nIso + c) += di;
+					u(i, j, k, first + 4 * nIso + c) += di;
+				}
+				for (int c = 0; c <= tracer; ++c) {
+					if (!amrex::Math::isfinite(u(i, j, k, c))) {
+						amrex::Gpu::Atomic::Exch(bad, 1);
+					}
+				}
+			});
+		}
+	}
+};
 } // namespace detail
 
 // Opt-in test layout. First four blocks match the total, SNII, WR and AGB ordering
@@ -99,11 +179,8 @@ inline auto validExterior(std::vector<double> const &outside, int nIso) -> bool
 // Wind components are lab velocity [cm/s] and specific internal energy [erg/g].
 template <class Problem> class AGBTransfer
 {
-	using Hydro = HydroSystem<Problem>;
-	static constexpr int first = Hydro::scalar0_index;
-	static constexpr int nIso = (Physics_Traits<Problem>::numPassiveScalars - 1) / 5;
-	static constexpr int tracer = first + 5 * nIso;
-	static_assert(AMREX_SPACEDIM == 3 && !Physics_Traits<Problem>::is_mhd_enabled && nIso > 0 && tracer + 1 == Hydro::nvar_);
+	using Kernels = detail::AGBKernels<Problem>;
+	static constexpr int nIso = Kernels::nIso;
 
       public:
 	AGBTransfer(std::reference_wrapper<Population const> pop, std::reference_wrapper<ssp_response::DeviceTable const> table)
@@ -181,7 +258,7 @@ template <class Problem> class AGBTransfer
 			return "incompatible AGB inventory";
 		}
 		if (saved != nullptr) {
-			updateParticles(pc, mass, true);
+			Kernels::updateParticles(pc, mass, true);
 		}
 		policy_ = policy;
 		outside_ = std::move(outside);
@@ -212,8 +289,8 @@ template <class Problem> class AGBTransfer
 		if (!error.empty()) {
 			return error;
 		}
-		if (!detail::allValid(pc.Geom(0).isPeriodic(2) == outside_.empty() && gas.nComp() == Hydro::nvar_ && gas.boxArray() == pc.ParticleBoxArray(0) &&
-				      gas.DistributionMap() == pc.ParticleDistributionMap(0)) ||
+		if (!detail::allValid(pc.Geom(0).isPeriodic(2) == outside_.empty() && gas.nComp() == HydroSystem<Problem>::nvar_ &&
+				      gas.boxArray() == pc.ParticleBoxArray(0) && gas.DistributionMap() == pc.ParticleDistributionMap(0)) ||
 		    !detail::validParticles(pc, pop_.get(), balance_) || !detail::allValid(pc.OK())) {
 			return "inconsistent AGB particle or grid state";
 		}
@@ -337,7 +414,7 @@ template <class Problem> class AGBTransfer
 		amrex::MultiFab candidate(gas.boxArray(), gas.DistributionMap(), gas.nComp(), 0);
 		amrex::MultiFab::Copy(candidate, gas, 0, 0, gas.nComp(), 0);
 		const double invVol = inv[0] * inv[1] * inv[2];
-		addWind(candidate, combined, single, invVol, bad);
+		Kernels::addWind(candidate, combined, single, invVol, bad, wind_, pop_.get().groupCount() > 1);
 		amrex::Gpu::streamSynchronize();
 		if (!detail::allValid(failure.dataValue() == 0)) {
 			return "invalid gas after AGB return";
@@ -349,7 +426,7 @@ template <class Problem> class AGBTransfer
 		}
 		// No state changes until the last collective validation has passed.
 		outside_ = std::move(outside);
-		updateParticles(pc, debits, false);
+		Kernels::updateParticles(pc, debits, false);
 		amrex::MultiFab::Copy(gas, candidate, 0, 0, gas.nComp(), 0);
 		balance_.swap(remaining);
 		model_ = std::move(next);
@@ -399,77 +476,6 @@ template <class Problem> class AGBTransfer
 		return true;
 	}
 
-	static void updateParticles(Particles &pc, std::vector<double> const &mass, bool restore)
-	{
-		amrex::Gpu::DeviceVector<double> buffer(mass.size());
-		amrex::Gpu::copy(amrex::Gpu::hostToDevice, mass.begin(), mass.end(), buffer.begin());
-		const auto *data = buffer.data();
-		for (Particles::ParIterType it(pc, 0); it.isValid(); ++it) {
-			auto *particles = it.GetArrayOfStructs()().data();
-			amrex::ParallelFor(it.numParticles(), [=] AMREX_GPU_DEVICE(int i) {
-				auto &p = particles[i];
-				const double m = data[p.id() - 1];
-				if (restore) {
-					p.rdata(currentMass) = m;
-				} else {
-					commitAGBDebit(p, m);
-				}
-			});
-		}
-		amrex::Gpu::streamSynchronize();
-	}
-
-	void addWind(amrex::MultiFab &state, amrex::MultiFab &scratch, amrex::GpuArray<double, nIso> single, double invVol, int *bad) const
-	{
-		const auto wind = wind_;
-		// Preserve the original order of floating-point operations for one SSP.
-		const bool grouped = pop_.get().groupCount() > 1;
-		for (amrex::MFIter it(state); it.isValid(); ++it) {
-			const auto u = state.array(it);
-			const auto s = scratch.array(it);
-			amrex::ParallelFor(it.validbox(), [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-				const double mass = s(i, j, k, 0);
-				const double dm = mass * invVol;
-				if (mass > 0. && !(dm > 0.)) {
-					amrex::Gpu::Atomic::Exch(bad, 1);
-					return;
-				}
-				if (dm == 0.) {
-					return;
-				}
-				const double rho = u(i, j, k, Hydro::density_index);
-				if (!(rho > 0.) || !(u(i, j, k, Hydro::internalEnergy_index) > 0.)) {
-					amrex::Gpu::Atomic::Exch(bad, 1);
-					return;
-				}
-				double e = wind[3];
-				double mix = wind[3];
-				for (int d = 0; d < 3; ++d) {
-					auto &momentum = u(i, j, k, Hydro::x1Momentum_index + d);
-					const double dv = momentum / rho - wind[d];
-					e += 0.5 * wind[d] * wind[d];
-					mix += 0.5 * (rho / (rho + dm)) * dv * dv;
-					momentum += dm * wind[d];
-				}
-				u(i, j, k, Hydro::density_index) += dm;
-				s(i, j, k, 0) = std::abs((u(i, j, k, Hydro::density_index) - rho) - dm);
-				u(i, j, k, Hydro::energy_index) += dm * e;
-				u(i, j, k, Hydro::internalEnergy_index) += dm * mix;
-				u(i, j, k, tracer) += dm;
-				for (int c = 0; c < nIso; ++c) {
-					const double di = grouped ? s(i, j, k, c + 1) * invVol : dm * single[c];
-					u(i, j, k, first + c) += di;
-					u(i, j, k, first + 3 * nIso + c) += di;
-					u(i, j, k, first + 4 * nIso + c) += di;
-				}
-				for (int c = 0; c <= tracer; ++c) {
-					if (!amrex::Math::isfinite(u(i, j, k, c))) {
-						amrex::Gpu::Atomic::Exch(bad, 1);
-					}
-				}
-			});
-		}
-	}
 	std::reference_wrapper<Population const> pop_;
 	std::unique_ptr<AGBLedger> model_;
 	amrex::GpuArray<double, 4> wind_{};
