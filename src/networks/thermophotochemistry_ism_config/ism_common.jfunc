@@ -1,6 +1,6 @@
 # The parts shared by the two ISM thermophotochemistry networks: the chemistry, the atomic cooling and heating terms
 # and the CMB floor. Each network adds its net ISM rate and heatingCoolingRate: ism_atomic.jfunc (thermophotochemistry_ism,
-# atomic gas) or ism_molecular.jfunc (thermophotochemistry_ism_molecular, with H2 and CO). jaffgen reads this file first
+# atomic gas) or ism_atomic_and_molecular.jfunc (thermophotochemistry_ism_molecular, with H2 and CO). jaffgen reads this file first
 # ([network] funcfile in each jaffgen toml). The physics, with every equation and coefficient, is in
 # docs/markdown/ism_cooling.md. The rates follow src/cooling/ISMCooling.hpp and the hand-written network it replaces,
 # src/networks/thermophotochemistry_ism_handwritten/network.hpp on branch chong/rigel-cooling (Quokka PR #2460).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates the two ISM networks (their network.hpp) from this directory's thermophotochemistry_ism.jet:
 # thermophotochemistry_ism (atomic gas) from jaffgen.toml, and thermophotochemistry_ism_molecular (with H2 and CO) from
-# jaffgen_molecular.toml. Both read ism_common.jfunc, then their own ism_atomic.jfunc or ism_molecular.jfunc. By default, clones jaff at the
+# jaffgen_molecular.toml. Both read ism_common.jfunc, then their own ism_atomic.jfunc or ism_atomic_and_molecular.jfunc. By default, clones jaff at the
 # pinned commit into a temp dir and runs jaffgen there. Pass --jaff-path to
 # use an existing local jaff checkout instead, bypassing the clone.
 #

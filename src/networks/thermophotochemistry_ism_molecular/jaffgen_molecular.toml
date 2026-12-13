@@ -3,7 +3,7 @@
 # thermophotochemistry_ism_molecular wraps it as ThermophotochemistryISMMolecular
 label = "ThermophotochemistryISMMolecularGenerated"
 # the auxiliary functions: the shared part, then the net ISM rate with H2 and CO
-funcfile = ["ism_common.jfunc", "ism_molecular.jfunc"]
+funcfile = ["ism_common.jfunc", "ism_atomic_and_molecular.jfunc"]
 # read from the burn state (ISMPhotochemBurnState): the FUV field G0 [Habing units] of the cell, and the gas density
 # rho_gas = state.rho [g cm^-3] for the dust absorption and the Jeans shielding length (the .jfunc's rho would be the mass of the network's species only)
 state_variables = { G0 = "G0", rho_gas = "rho" }
