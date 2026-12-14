@@ -21,7 +21,7 @@ template <typename problem_t> class DustSources
 	static constexpr int nscalars_ = Physics_Traits<problem_t>::numPassiveScalars;
 	static constexpr int nMassScalars_ = Physics_Traits<problem_t>::numMassScalars;
 	static constexpr int nHydroScalars_ = Physics_NumVars::numHydroVars + nscalars_;
-	static constexpr int numDustVars_ = Physics_NumVars::numDustVarsPerGroup; // number of dust variables for each dust group
+	static constexpr int numDustVars_ = Physics_Indices<problem_t>::numDustVarsPerGroup; // number of dust variables for each dust group
 	static constexpr int nDustGroups_ = Physics_Traits<problem_t>::nDustGroups;
 	static constexpr int nMomentumComponents_ = 3;
 
@@ -133,13 +133,18 @@ template <typename problem_t> class DustSources
 	};
 
 	struct DustCoefficientState {
-		amrex::Real rhoGas;
-		amrex::GpuArray<amrex::Real, nDustGroups_> rhoDust;
-		amrex::GpuArray<amrex::Real, nDustGroups_> relativeVelocityMagnitude;
-		amrex::Real soundSpeed;
+		amrex::Real rhoGas = 0;
+		amrex::GpuArray<amrex::Real, nDustGroups_> rhoDust{};
+		amrex::GpuArray<amrex::Real, nDustGroups_> relativeVelocityMagnitude{};
+		amrex::Real soundSpeed = 0;
+		// Spectrum-averaged drag radius [L] and grain material density [M/L^3]; unused by fixed-grain models.
+		amrex::GpuArray<amrex::Real, nDustGroups_> dragRadius{};
+		amrex::GpuArray<amrex::Real, nDustGroups_> grainDensity{};
 	};
 	AMREX_GPU_HOST_DEVICE static auto BuildDustCoefficientState(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d, Vec3 const &p_g,
-								    amrex::GpuArray<Vec3, nDustGroups_> const &p_d, amrex::Real sound_speed)
+								    amrex::GpuArray<Vec3, nDustGroups_> const &p_d, amrex::Real sound_speed,
+								    amrex::GpuArray<amrex::Real, nDustGroups_> const &drag_radius = {},
+								    amrex::GpuArray<amrex::Real, nDustGroups_> const &grain_density = {})
 	    -> DustCoefficientState;
 
 	// compute reciprocal of dust stopping time
@@ -150,6 +155,12 @@ template <typename problem_t> class DustSources
 									    amrex::GpuArray<amrex::Real, nDustGroups_> dust_grain_radius,
 									    amrex::GpuArray<amrex::Real, nDustGroups_> dust_grain_density,
 									    bool enable_supersonic_correction) -> amrex::GpuArray<amrex::Real, nDustGroups_>;
+	AMREX_GPU_HOST_DEVICE static auto ComputeReciprocalStoppingTimeKwokGsd(DustCoefficientState const &state, bool enable_supersonic_correction)
+	    -> amrex::GpuArray<amrex::Real, nDustGroups_>
+	{
+		return ComputeReciprocalStoppingTimeKwok(state.rhoGas, state.rhoDust, state.relativeVelocityMagnitude, state.soundSpeed, state.dragRadius,
+							 state.grainDensity, enable_supersonic_correction);
+	}
 	AMREX_GPU_HOST_DEVICE static auto ComputeSoundSpeedFromGasState(amrex::Real rho_g, amrex::Real gas_momentum_sq, amrex::Real E_tot_g,
 									amrex::Real magnetic_energy,
 									amrex::GpuArray<amrex::Real, nMassScalars_> const &massScalars) -> amrex::Real;
@@ -171,16 +182,18 @@ template <typename problem_t> class DustSources
 									    amrex::GpuArray<amrex::Real, nDustGroups_> const &omega_L1,
 									    amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2,
 									    amrex::GpuArray<amrex::Real, nDustGroups_> const &omega_L2) -> amrex::Real;
-	// compute dust source terms and update conserved variables
+	// Update conserved variables. GSD calls require radius/density properties prepared from the current spectrum.
 	static void computeDustDrag(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
-				    amrex::Real dust_omega_drag_, quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_);
+				    amrex::Real dust_omega_drag_, quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_,
+				    amrex::MultiFab const *gsd_properties = nullptr);
 	static void computeDustDragAndLorentz(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
 					      amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_,
 					      quokka::dust::ResolvedRkScheme resolved_rk_scheme_, quokka::dust::CoefficientIterationConfig iteration_config,
-					      bool print_dust_counter_);
+					      bool print_dust_counter_, amrex::MultiFab const *gsd_properties = nullptr);
 	static void computeDustSource(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
 				      amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_, quokka::dust::ResolvedRkScheme resolved_rk_scheme_,
-				      quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_, bool include_lorentz_force);
+				      quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_, bool include_lorentz_force,
+				      amrex::MultiFab const *gsd_properties = nullptr);
 };
 
 template <typename problem_t>
@@ -195,9 +208,12 @@ AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::ComputeReciprocalStoppingTime
 template <typename problem_t>
 AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::BuildDustCoefficientState(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d,
 									     Vec3 const &p_g, amrex::GpuArray<Vec3, nDustGroups_> const &p_d,
-									     amrex::Real sound_speed) -> DustCoefficientState
+									     amrex::Real sound_speed,
+									     amrex::GpuArray<amrex::Real, nDustGroups_> const &drag_radius,
+									     amrex::GpuArray<amrex::Real, nDustGroups_> const &grain_density)
+    -> DustCoefficientState
 {
-	DustCoefficientState state{rho_g, rho_d, {}, sound_speed};
+	DustCoefficientState state{rho_g, rho_d, {}, sound_speed, drag_radius, grain_density};
 	Vec3 v_g = Vec3::Zero();
 	if (rho_g > 0.0) {
 		v_g = (1.0 / rho_g) * p_g;
@@ -397,31 +413,38 @@ AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::ComputeMaximumDustSourceTimes
 
 template <typename problem_t>
 void DustSources<problem_t>::computeDustDrag(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
-					     amrex::Real dust_omega_drag_, quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_)
+					     amrex::Real dust_omega_drag_, quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_,
+					     amrex::MultiFab const *gsd_properties)
 {
 	computeDustSource(consVar_cc_mf, consVar_fc_mf, dt, dust_omega_drag_, 0.0, quokka::dust::ResolvedRkScheme::TP2025, iteration_config,
-			  print_dust_counter_, false);
+			  print_dust_counter_, false, gsd_properties);
 }
 
 template <typename problem_t>
 void DustSources<problem_t>::computeDustDragAndLorentz(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf,
 						       amrex::Real dt, amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_,
 						       quokka::dust::ResolvedRkScheme resolved_rk_scheme_,
-						       quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_)
+						       quokka::dust::CoefficientIterationConfig iteration_config, bool print_dust_counter_,
+						       amrex::MultiFab const *gsd_properties)
 {
 	computeDustSource(consVar_cc_mf, consVar_fc_mf, dt, dust_omega_drag_, dust_omega_gyro_res_, resolved_rk_scheme_, iteration_config, print_dust_counter_,
-			  true);
+			  true, gsd_properties);
 }
 
 template <typename problem_t>
 void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
 					       amrex::Real dust_omega_drag_, amrex::Real dust_omega_gyro_res_,
 					       quokka::dust::ResolvedRkScheme resolved_rk_scheme_, quokka::dust::CoefficientIterationConfig iteration_config,
-					       bool print_dust_counter_, bool include_lorentz_force)
+					       bool print_dust_counter_, bool include_lorentz_force, amrex::MultiFab const *gsd_properties)
 {
 	amrex::Gpu::Buffer<int> iteration_counter({0, 0, 0, 0}); // [sum of iterations, number of cells, max iterations in any cell, unconverged cells]
 	int *p_iteration_counter = iteration_counter.data();
 	auto const &consVar_cc = consVar_cc_mf.arrays();
+	amrex::MultiArray4<amrex::Real const> properties;
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gsd_properties != nullptr, "GSD dust sources require prepared drag properties.");
+		properties = gsd_properties->const_arrays();
+	}
 	auto const &cons_fc_x0 = consVar_fc_mf[0].const_arrays();
 #if AMREX_SPACEDIM >= 2
 	auto const &cons_fc_x1 = consVar_fc_mf[1].const_arrays();
@@ -430,7 +453,7 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 	auto const &cons_fc_x2 = consVar_fc_mf[2].const_arrays();
 #endif
 
-	int const numDustVars = Physics_NumVars::numDustVarsPerGroup;
+	int const numDustVars = Physics_Indices<problem_t>::numDustVarsPerGroup;
 	amrex::Real const omega_drag = dust_omega_drag_;
 	amrex::Real const omega_gyro_res = dust_omega_gyro_res_;
 	bool const iteration_enabled = iteration_config.enabled;
@@ -439,7 +462,15 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 	amrex::Real const charge_relative_tolerance = iteration_config.chargeRelativeTolerance;
 	int const configured_max_iterations = iteration_config.maxIterations;
 
-	amrex::ParallelFor(consVar_cc_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) {
+	amrex::ParallelFor(consVar_cc_mf, [=, properties = properties] AMREX_GPU_DEVICE(int bx, int i, int j, int k) {
+		amrex::GpuArray<amrex::Real, nDustGroups_> drag_radius{};
+		amrex::GpuArray<amrex::Real, nDustGroups_> grain_density{};
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			for (int g = 0; g < nDustGroups_; ++g) {
+				drag_radius[g] = properties[bx](i, j, k, 2 * g);
+				grain_density[g] = properties[bx](i, j, k, 2 * g + 1);
+			}
+		}
 		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
 		if (Physics_Traits<problem_t>::is_mhd_enabled) {
 			cons_fc[0] = cons_fc_x0[bx];
@@ -512,8 +543,10 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			amrex::Real const cs2 =
 			    ComputeSoundSpeedFromGasState(rho_g, p_g_stage2_old.dot(p_g_stage2_old), E_g_stage2_old, magnetic_energy, massScalars);
 
-			DustCoefficientState const coefficient_state1 = BuildDustCoefficientState(rho_g, rho_d, p_g_stage1_old, p_d_stage1_old, cs1);
-			DustCoefficientState const coefficient_state2 = BuildDustCoefficientState(rho_g, rho_d, p_g_stage2_old, p_d_stage2_old, cs2);
+			DustCoefficientState const coefficient_state1 =
+			    BuildDustCoefficientState(rho_g, rho_d, p_g_stage1_old, p_d_stage1_old, cs1, drag_radius, grain_density);
+			DustCoefficientState const coefficient_state2 =
+			    BuildDustCoefficientState(rho_g, rho_d, p_g_stage2_old, p_d_stage2_old, cs2, drag_radius, grain_density);
 			auto const alpha1 = ComputeReciprocalStoppingTime(coefficient_state1);
 			auto const alpha2 = ComputeReciprocalStoppingTime(coefficient_state2);
 			amrex::GpuArray<amrex::Real, nDustGroups_> charge1{};
@@ -648,8 +681,10 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			    ComputeSoundSpeedFromGasState(rho_g, p_g_stage1_new.dot(p_g_stage1_new), E_g_stage1_new, magnetic_energy, massScalars);
 			amrex::Real const cs2_new =
 			    ComputeSoundSpeedFromGasState(rho_g, p_g_stage2_new.dot(p_g_stage2_new), E_g_stage2_new, magnetic_energy, massScalars);
-			DustCoefficientState const coefficient_state1_new = BuildDustCoefficientState(rho_g, rho_d, p_g_stage1_new, p_d_stage1_new, cs1_new);
-			DustCoefficientState const coefficient_state2_new = BuildDustCoefficientState(rho_g, rho_d, p_g_stage2_new, p_d_stage2_new, cs2_new);
+			DustCoefficientState const coefficient_state1_new =
+			    BuildDustCoefficientState(rho_g, rho_d, p_g_stage1_new, p_d_stage1_new, cs1_new, drag_radius, grain_density);
+			DustCoefficientState const coefficient_state2_new =
+			    BuildDustCoefficientState(rho_g, rho_d, p_g_stage2_new, p_d_stage2_new, cs2_new, drag_radius, grain_density);
 			auto const alpha1_new = ComputeReciprocalStoppingTime(coefficient_state1_new);
 			auto const alpha2_new = ComputeReciprocalStoppingTime(coefficient_state2_new);
 			amrex::GpuArray<amrex::Real, nDustGroups_> charge1_new{};
@@ -740,4 +775,6 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			}
 		}
 	}
+	// Synchronize before releasing the iteration counter and drag properties.
+	amrex::Gpu::streamSynchronize();
 }

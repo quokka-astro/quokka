@@ -8,6 +8,7 @@
 #include "AMReX_GpuQualifiers.H"
 
 #include "dust/DustState.hpp"
+#include "physics_info.hpp"
 #include "util/valarray.hpp"
 
 namespace quokka::Riemann
@@ -18,26 +19,15 @@ AMREX_FORCE_INLINE AMREX_GPU_DEVICE auto dustRiemannSolver(quokka::DustState con
 {
 	quokka::valarray<double, fluxdim> F{};
 
-	if (sL.u > 0.0 && sR.u >= 0.0) {
-		F[0] = sL.rho * sL.u;
-		F[1] = sL.rho * sL.u * sL.u;
-		F[2] = sL.rho * sL.u * sL.v;
-		F[3] = sL.rho * sL.u * sL.w;
-	} else if (sL.u <= 0.0 && sR.u < 0.0) {
-		F[0] = sR.rho * sR.u;
-		F[1] = sR.rho * sR.u * sR.u;
-		F[2] = sR.rho * sR.u * sR.v;
-		F[3] = sR.rho * sR.u * sR.w;
-	} else if (sL.u > 0.0 && sR.u < 0.0) {
-		F[0] = sL.rho * sL.u + sR.rho * sR.u;
-		F[1] = sL.rho * sL.u * sL.u + sR.rho * sR.u * sR.u;
-		F[2] = sL.rho * sL.u * sL.v + sR.rho * sR.u * sR.v;
-		F[3] = sL.rho * sL.u * sL.w + sR.rho * sR.u * sR.w;
-	} else {
-		F[0] = 0.0;
-		F[1] = 0.0;
-		F[2] = 0.0;
-		F[3] = 0.0;
+	double const massFluxL = sL.u > 0 ? sL.rho * sL.u : 0;
+	double const massFluxR = sR.u < 0 ? sR.rho * sR.u : 0;
+	F[0] = massFluxL + massFluxR;
+	F[1] = massFluxL * sL.u + massFluxR * sR.u;
+	F[2] = massFluxL * sL.v + massFluxR * sR.v;
+	F[3] = massFluxL * sL.w + massFluxR * sR.w;
+
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		F[4] = (sL.u > 0 ? sL.numberDensity * sL.u : 0) + (sR.u < 0 ? sR.numberDensity * sR.u : 0);
 	}
 
 	return F;

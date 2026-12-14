@@ -22,7 +22,6 @@ constexpr double rho_dust1 = 1.0;
 constexpr double rho_dust2 = 1.0;
 constexpr double v0 = 1.0;
 constexpr double P_INITIAL = 1.0;
-constexpr int numDustVars = Physics_NumVars::numDustVarsPerGroup;
 
 constexpr double B_X = 0.3;
 constexpr double B_Y = 0.4;
@@ -91,6 +90,8 @@ template <> struct Physics_Traits<DustDampingMHDZeroCharge> : DefaultPhysicsTrai
 	static constexpr double c_light = 1.0;
 	static constexpr double radiation_constant = 1.0;
 };
+
+constexpr int numDustVars = Physics_Indices<DustDampingDragReference>::numDustVarsPerGroup;
 
 template <>
 AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingDragReference>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)

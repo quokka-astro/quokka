@@ -1,0 +1,34 @@
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 1.0, 1.0]
+quokka.bc = ["periodic", "periodic", "periodic"]
+amr.n_cell = [8, 8, 8]
+amr.max_level = 0
+amr.v = 0
+hydro.reconstruction_order = 3
+dust.gsd.reconstruction_order = 2
+cfl = 0.3
+constant_dt = 0.0025
+stop_time = 0.01
+max_timesteps = 1000
+do_reflux = 0
+do_subcycle = 0
+suppress_output = 1
+dust.density_floor = 0
+dust.enable_coefficient_iteration = true
+dust.gsd.collisions_enabled = true
+
+[dust.gsd.material0]
+rho_gr = 0.238732414637843
+bin_edges = [0.1, 1.0, 2.0, 4.0]
+v_coag = 2.0
+v_shat = 3.0
+specific_disruption_energy = 0.25
+unresolved_speed = 1.0
+
+[dust.gsd.material1]
+rho_gr = 0.3580986219567645
+bin_edges = [0.1, 1.0, 2.0, 4.0]
+v_coag = 0.0
+v_shat = 0.1
+specific_disruption_energy = 0.25
+unresolved_speed = 1.0
