@@ -451,8 +451,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	[[nodiscard]] auto makeExternalHeatingRate(int lev, Real current_time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
 	/// The FUV field G0 [Habing units] of the `G0_external` parser, to be evaluated per cell. Evaluates to zero if G0_external is not set.
 	[[nodiscard]] auto makeG0Rate(int lev, Real time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
-	/// For an ISM cooling network: read `ism_cooling.grackle_nT_table` and register it, and check G0_external and the metallicity of the table.
-	/// Aborts, naming the parameter, if G0_external or the table path is not set or if network.ism_metallicity is not the metallicity of the table.
+	/// For an ISM cooling network: read `ism_cooling.grackle_nT_table` and register it, read `ism_cooling.hot_gas_table`, and check G0_external
+	/// and the metallicity of the (nH, T) table. Aborts, naming the parameter, if G0_external or a table path is not set, if the hot-gas table
+	/// includes photoelectric heating or has another hydrogen mass fraction, or if network.ism_metallicity is not the metallicity of the table.
 	void readISMCoolingParameters();
 
 	auto isCflViolated(int lev, amrex::Real time, amrex::Real dt_actual) -> bool;

@@ -5,11 +5,14 @@
 #define GRACKLE_NT_TABLE_HPP_
 
 /// \file GrackleNTTable.hpp
-/// \brief The Grackle cooling table on its native (nH, T) grid, for the photochemistry network.
+/// \brief The Grackle table on its native (nH, T) grid (ism_cooling.grackle_nT_table), which gives the CIE electron fraction to the ISM cooling
+/// networks (thermophotochemistry_ism/tables.hpp).
 ///
 /// The table (written by extern/cooling/make_grackle_nT_table.py) holds two outputs on a log-log grid: the net cooling function
-/// Lambda_net(nH, T) in erg cm^3 s^-1, which can be negative, and the CIE electron fraction xe_CIE(nH, T) per H nucleus. The lookup
-/// interpolates bilinearly in (log nH, log T), clamps its inputs to the table range, and returns the derivatives of the interpolant.
+/// Lambda_net(nH, T) in erg cm^3 s^-1, which can be negative, and the CIE electron fraction xe_CIE(nH, T) per H nucleus. The networks use only
+/// xe_CIE; Lambda_net is kept for ISMCoolingGrackleTable, which checks the lookup. Hot cells are cooled with the resampled (rho, e_int) table
+/// instead (ism_cooling.hot_gas_table, src/radiation/photochemistry_hot_gas.hpp). The lookup interpolates bilinearly in (log nH, log T), clamps
+/// its inputs to the table range, and returns the derivatives of the interpolant.
 
 #include "AMReX_Extension.H"
 #include "AMReX_GpuQualifiers.H"
