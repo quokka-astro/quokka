@@ -524,19 +524,23 @@ template <> void QuokkaSimulation<WindCloudProblem>::computeAfterTimestep()
 	if (::do_frame_shift) {
 
 		// N.B. must weight by the cloud tracer, since the wind also carries momentum!
+		// scalar0 is conserved, i.e. scalar0 = rho * C (C = cloud mass fraction), so it is already the cloud
+		// mass density. Weight by C (not by scalar0), so that vz_cm is the cloud's true (mass-weighted) centre-of-mass
+		// velocity: vz_cm = sum(C * rho * vz) / sum(C * rho) = sum(scalar0 * vz) / sum(scalar0).
+		// (Weighting the momentum by scalar0 instead would weight vz by rho^2 C, over-weighting the slow dense core.)
+		// Level 0 holds averaged-down data and has uniform cell volume, so no dV factor is needed.
 		int const nc = 1; // number of components in temporary MF
 		int const ng = 0; // number of ghost cells in temporary MF
 		amrex::MultiFab temp_mf(boxArray(0), DistributionMap(0), nc, ng);
 
-		// compute z-momentum weighted by cloud tracer
+		// compute cloud z-momentum: C * (rho vz) = scalar0 * (rho vz) / rho
 		amrex::MultiFab::Copy(temp_mf, state_new_cc_[0], HydroSystem<WindCloudProblem>::x3Momentum_index, 0, nc, ng);
 		amrex::MultiFab::Multiply(temp_mf, state_new_cc_[0], HydroSystem<WindCloudProblem>::scalar0_index, 0, nc, ng);
+		amrex::MultiFab::Divide(temp_mf, state_new_cc_[0], HydroSystem<WindCloudProblem>::density_index, 0, nc, ng);
 		const Real zmom = temp_mf.sum(0);
 
-		// compute cloud mass (weighted by cloud tracer) within simulation box
-		amrex::MultiFab::Copy(temp_mf, state_new_cc_[0], HydroSystem<WindCloudProblem>::density_index, 0, nc, ng);
-		amrex::MultiFab::Multiply(temp_mf, state_new_cc_[0], HydroSystem<WindCloudProblem>::scalar0_index, 0, nc, ng);
-		const Real cloud_mass = temp_mf.sum(0);
+		// compute cloud mass within simulation box: sum of scalar0 (= C * rho)
+		const Real cloud_mass = state_new_cc_[0].sum(HydroSystem<WindCloudProblem>::scalar0_index);
 
 		// compute center-of-mass velocity of the cloud
 		const Real vz_cm = zmom / cloud_mass;
