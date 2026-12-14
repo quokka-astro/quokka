@@ -93,8 +93,8 @@ template <typename problem_t> class turbulentDriving
 			// dispersion is the default, as in TurbGen's FLASH reference implementation and the
 			// classical density-PDF literature, because the mass-weighted dispersion is biased low
 			// in supersonic turbulence (dense post-shock gas is slow), which overdrives the flow
-			velocity_dispersion = (dispersion_weighting == DispersionWeighting::volume) ? velocity_moments.volume_dispersion
-												    : velocity_moments.dispersion;
+			velocity_dispersion =
+			    (dispersion_weighting == DispersionWeighting::volume) ? velocity_moments.volume_dispersion : velocity_moments.dispersion;
 			tg.check_for_update(time, velocity_dispersion.data());
 
 			const amrex::Real forcing_bias_magnitude =
@@ -221,8 +221,8 @@ template <typename problem_t> auto calculate_dispersion(amrex::MultiFab &state) 
 			 amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum,
 			 amrex::ReduceOpSum, amrex::ReduceOpSum>
 	    reduce_op;
-	amrex::ReduceData<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real,
-			  amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real>
+	amrex::ReduceData<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real,
+			  amrex::Real, amrex::Real, amrex::Real, amrex::Real>
 	    reduce_data(reduce_op);
 	using ReduceTuple = typename decltype(reduce_data)::Type;
 
@@ -245,10 +245,10 @@ template <typename problem_t> auto calculate_dispersion(amrex::MultiFab &state) 
 	}
 
 	ReduceTuple const sums = reduce_data.value();
-	amrex::GpuArray<amrex::Real, 14> reduce_vec = {amrex::get<0>(sums), amrex::get<1>(sums),  amrex::get<2>(sums),	 amrex::get<3>(sums),
-						      amrex::get<4>(sums), amrex::get<5>(sums),	 amrex::get<6>(sums),	 amrex::get<7>(sums),
-						      amrex::get<8>(sums), amrex::get<9>(sums),	 amrex::get<10>(sums), amrex::get<11>(sums),
-						      amrex::get<12>(sums), amrex::get<13>(sums)};
+	amrex::GpuArray<amrex::Real, 14> reduce_vec = {amrex::get<0>(sums),  amrex::get<1>(sums), amrex::get<2>(sums),	amrex::get<3>(sums),
+						       amrex::get<4>(sums),  amrex::get<5>(sums), amrex::get<6>(sums),	amrex::get<7>(sums),
+						       amrex::get<8>(sums),  amrex::get<9>(sums), amrex::get<10>(sums), amrex::get<11>(sums),
+						       amrex::get<12>(sums), amrex::get<13>(sums)};
 	amrex::ParallelDescriptor::ReduceRealSum(reduce_vec.data(), static_cast<int>(reduce_vec.size()));
 
 	const amrex::Real total_rho = reduce_vec[0];
