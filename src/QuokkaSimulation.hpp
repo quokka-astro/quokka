@@ -1424,10 +1424,18 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 				}
 				AMRSimulation<problem_t>::applyMHDDiodeBC(state, state_fc, lev);
 			}
-			// refill the cell-centred ghost cells as above (the face-centred field is not changed by conduction)
+			// Refill the cell-centred ghost cells between RKL2 stages (the face-centred field is not changed by conduction).
+			// The stages only refill `state`, whose coarse-fine ghost cells were filled above: those are interpolated from the
+			// coarser level at `time` alone, which the stages do not change, so they still hold the right values. Refill only the
+			// same-level and domain-boundary ghost cells, i.e. the FillPatchSingleLevel half of the full fill (FillBoundary, then
+			// the physical BCs); the result is bit-for-bit that of fillBoundaryConditions, without repeating the coarse-fine
+			// interpolation and its communication at every stage. (On level 0 the full fill does exactly this.)
 			auto const fillGhost = [&](amrex::MultiFab &stage_state) {
-				fillBoundaryConditions(stage_state, stage_state, lev, time, quokka::centering::cc, quokka::direction::na, PreInterpState,
-						       PostInterpState);
+				stage_state.FillBoundary(geom[lev].periodicity());
+				using BoundaryFunctor = amrex::GpuBndryFuncFab<setBoundaryFunctor<problem_t>>;
+				BoundaryFunctor const boundaryFunctor(setBoundaryFunctor<problem_t>{});
+				amrex::PhysBCFunct<BoundaryFunctor> physicalBoundaryFunctor(geom[lev], BCs_cc_, boundaryFunctor);
+				physicalBoundaryFunctor(stage_state, 0, stage_state.nComp(), stage_state.nGrowVect(), time, 0);
 				if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 					AMRSimulation<problem_t>::applyMHDDiodeBC(stage_state, state_fc, lev);
 				}
