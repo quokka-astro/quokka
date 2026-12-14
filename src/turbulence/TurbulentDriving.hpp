@@ -245,11 +245,12 @@ template <typename problem_t> auto calculate_dispersion(amrex::MultiFab &state) 
 	}
 
 	ReduceTuple const sums = reduce_data.value();
-	amrex::GpuArray<amrex::Real, 14> reduce_vec = {amrex::get<0>(sums),  amrex::get<1>(sums), amrex::get<2>(sums),	amrex::get<3>(sums),
-						       amrex::get<4>(sums),  amrex::get<5>(sums), amrex::get<6>(sums),	amrex::get<7>(sums),
-						       amrex::get<8>(sums),  amrex::get<9>(sums), amrex::get<10>(sums), amrex::get<11>(sums),
-						       amrex::get<12>(sums), amrex::get<13>(sums)};
-	amrex::ParallelDescriptor::ReduceRealSum(reduce_vec.data(), static_cast<int>(reduce_vec.size()));
+	constexpr int n_reduce = 14;
+	amrex::GpuArray<amrex::Real, n_reduce> reduce_vec = {amrex::get<0>(sums),  amrex::get<1>(sums), amrex::get<2>(sums),  amrex::get<3>(sums),
+							     amrex::get<4>(sums),  amrex::get<5>(sums), amrex::get<6>(sums),  amrex::get<7>(sums),
+							     amrex::get<8>(sums),  amrex::get<9>(sums), amrex::get<10>(sums), amrex::get<11>(sums),
+							     amrex::get<12>(sums), amrex::get<13>(sums)};
+	amrex::ParallelDescriptor::ReduceRealSum(reduce_vec.data(), n_reduce);
 
 	const amrex::Real total_rho = reduce_vec[0];
 	const amrex::Real n_cells = reduce_vec[7];
