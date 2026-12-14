@@ -34,10 +34,10 @@
 ///
 /// Mode "jacobian" is a host-only unit test:
 ///
-/// For six atomic gas states, covering each branch of n_e^max (n_H+, C+ and cosmic rays), with G0 = 1, it checks, with n_gamma = 1e-3 and again with no photons (so that
-/// photoheating does not set the scale of the energy row), that every entry of Network::jac matches a centred finite difference of Network::rhs in
-/// the variables of the generated Jacobian (the species at fixed E = rho e, then e and the radiation). The molecular network uses molecular states
-/// (H2, CO, dense warm gas, the warm-gas taper of f_H2, and gas near T_CMB) and two atomic ones. The rates themselves are checked by mode "rates".
+/// For six atomic gas states, covering each branch of n_e^max (n_H+, C+ and cosmic rays), with G0 = 1, it checks, with n_gamma = 1e-3 and again with no photons
+/// (so that photoheating does not set the scale of the energy row), that every entry of Network::jac matches a centred finite difference of Network::rhs in the
+/// variables of the generated Jacobian (the species at fixed E = rho e, then e and the radiation). The molecular network uses molecular states (H2, CO, dense
+/// warm gas, the warm-gas taper of f_H2, and gas near T_CMB) and two atomic ones. The rates themselves are checked by mode "rates".
 
 #include "AMReX.H"
 #include "AMReX_Array.H"
