@@ -235,8 +235,8 @@ template <typename problem_t> class AnisoConduction
 
 	/// \brief Computes the anisotropic heat flux of \p state (as ComputeExplicit, without the update) and returns the explicit
 	///        conduction timestep safety * dx_min^2 / (2 * AMREX_SPACEDIM * D). D is evaluated on each face from
-	///        2 (kappa_par + kappa_perp) / (1 + |q_classical| / q_sat), i.e. the tensor's eigenvalue bound (with the factor-of-2
-	///        margin of the anisotropic scheme) reduced by the same saturation factor the flux applies.
+	///        (kappa_par + kappa_perp) / (1 + |q_classical| / q_sat), i.e. a bound on the tensor's largest eigenvalue,
+	///        reduced by the same saturation factor the flux applies.
 	static auto ComputeHeatFluxAndTimestep(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc,
 					       amrex::Geometry const &geom, AnisoConductionParams const &params, amrex::Real safety,
 					       std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux) -> amrex::ValLocPair<amrex::Real, amrex::IntVect>
@@ -252,7 +252,7 @@ template <typename problem_t> class AnisoConduction
 	/// \brief Computes the anisotropic heat flux of \p state on every face of its valid boxes, without applying it.
 	///        Does not modify \p state; its ghost cells must already be filled. \p heat_flux is (re)defined here (zero if
 	///        conduction is inactive). If \p kappa_eff_face is non-null, it is (re)defined and filled with the effective
-	///        conductivity 2 (kappa_par + kappa_perp) / (1 + |q_classical| / q_sat) on each face (for ComputeConductionTimestep).
+	///        conductivity (kappa_par + kappa_perp) / (1 + |q_classical| / q_sat) on each face (for ComputeConductionTimestep).
 	static void ComputeHeatFlux(amrex::MultiFab const &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc, amrex::Geometry const &geom,
 				    AnisoConductionParams const &params, std::array<amrex::MultiFab, AMREX_SPACEDIM> &heat_flux,
 				    std::array<amrex::MultiFab, AMREX_SPACEDIM> *kappa_eff_face = nullptr)
@@ -409,7 +409,7 @@ void ComputeCornerCC(amrex::MultiFab &kappa_corner_mf, amrex::MultiFab &qsat_cor
 /// averaged, so every term ultimately draws from all 4 corners bounding the face. qsat is likewise the
 /// plain average of all corners bounding the face. See the file doc-comment for the overall scheme and
 /// ComputeDiagTerm/ComputeCrossTerm's doc-comments for the per-term derivations.
-/// If \p kappa_eff_fc is non-null, also stores the face's effective conductivity 2 (kappa_par + kappa_perp) / (1 + |q_classical| / qsat)
+/// If \p kappa_eff_fc is non-null, also stores the face's effective conductivity (kappa_par + kappa_perp) / (1 + |q_classical| / qsat)
 /// in it (kappa_par + kappa_perp averaged over the same corners as kappa_perp), for the explicit timestep.
 template <FluxDir DIR>
 void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab *kappa_eff_fc, amrex::MultiFab const &primVar, amrex::MultiFab const &bhat_corner,
@@ -494,9 +494,11 @@ void ComputeAnisotropicFlux(amrex::MultiFab &heat_flux_fc, amrex::MultiFab *kapp
 
 		flux_out[bx](i, j, k) = SaturateFlux(q_classical, qsat_face);
 		if (store_kappa) {
-			// bound the tensor's largest eigenvalue by kappa_par + kappa_perp, with the scheme's factor-of-2 margin,
-			// and reduce it by the same saturation factor SaturateFlux applies
-			kappa_eff_out[bx](i, j, k) = 2.0 * kappa_sum_face / SaturationLimiter(q_classical, qsat_face);
+			// bound the tensor's largest eigenvalue by kappa_par + kappa_perp, and reduce it by the same saturation
+			// factor SaturateFlux applies. With safety <= 1, dt_expl = safety * dx^2 / (2 * dim * D) stays well inside the
+			// scheme's forward-Euler limit, which is ~dx^2 / (2 D) for a grid-aligned field (the worst orientation), so no
+			// extra margin is applied.
+			kappa_eff_out[bx](i, j, k) = kappa_sum_face / SaturationLimiter(q_classical, qsat_face);
 		}
 	});
 }

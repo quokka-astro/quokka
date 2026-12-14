@@ -91,7 +91,7 @@ The explicit conduction limit is the minimum over all cells of
 \kappa_{\rm eff} =
 \begin{cases}
 \kappa \,/\, \left(1 + |q_{\rm classical}| / q_{\rm sat}\right), & \text{isotropic,} \\
-2 \left( \kappa_\parallel + \kappa_\perp \right) / \left(1 + |q_{\rm classical}| / q_{\rm sat}\right), & \text{anisotropic,}
+\left( \kappa_\parallel + \kappa_\perp \right) / \left(1 + |q_{\rm classical}| / q_{\rm sat}\right), & \text{anisotropic,}
 \end{cases}
 </script>
 
