@@ -23,7 +23,7 @@ An instruction sets the scope: it decides what you build, what you run, and what
 
 Post every PR and issue comment with `--body-file`, never inline `--body "…"` — backticks and `$` in a review comment get command-substituted out of an inline body. End every comment with the fixed line `🤖 AI-assisted review`.
 
-**Exception:** `/azp run …` CI triggers post raw with no footer; Azure Pipelines matches on exact command text.
+**Exception:** `/symphony-lite run` CI triggers post raw with no footer.
 
 ## Setup (once per session)
 

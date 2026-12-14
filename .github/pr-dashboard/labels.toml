@@ -211,7 +211,6 @@ description = "Continuous integration and code checkers"
 relevance_level = 3
 path_patterns = [
     ".github/*",
-    ".ci/*",
     ".devcontainer/*",
     ".dockerignore",
     ".pre-commit-config.yaml",
