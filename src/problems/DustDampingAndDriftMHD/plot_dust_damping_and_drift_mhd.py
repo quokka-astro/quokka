@@ -72,7 +72,7 @@ import numpy as np
 
 SCHEMES = (
     ("GL4", "C1", "s"),
-    ("TP25-R", "C0", "o"),
+    ("TP25-R", "C4", "o"),
     ("T2A1", "C3", "D"),
     ("T1A2", "C9", "v"),
 )

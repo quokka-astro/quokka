@@ -9,14 +9,13 @@
 #include "dust/DustRuntimeParams.hpp"
 #include "util/fextract.hpp"
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <complex>
 #include <fstream>
 #include <iomanip>
 #include <numbers>
-#include <string>
 #include <string_view>
-#include <utility>
+#include <type_traits>
 #include <vector>
 
 namespace
@@ -47,13 +46,11 @@ struct DriftState {
 };
 
 struct DustGyroHistory {
+	bool finite = true;
 	std::vector<double> t_vec_;
 	std::vector<double> wx_vec_;
 	std::vector<double> wy_vec_;
-	std::vector<double> wz_vec_;
-	std::vector<double> center_momentum_x_vec_;
-	std::vector<double> center_momentum_y_vec_;
-	std::vector<double> center_momentum_z_vec_;
+	double conservation_error = 0.0;
 };
 
 auto computeInitialReciprocalStoppingTime() -> double
@@ -76,16 +73,17 @@ struct DustGyroNoDrag {};
 struct DustGyroEpsteinWithB {};
 
 struct DustGyroDynamicCharge {};
+struct DustGyroForced {};
 
 namespace
 {
+constexpr double gyro_stop_time = 2.0;
 template <typename problem_t> struct GyroCaseParams;
 
 template <> struct GyroCaseParams<DustGyroEpsteinNoB> {
 	static constexpr bool enable_epstein_drag = true;
 	static constexpr double magnetic_field_z = 0.0;
 	static constexpr double omega_L = 0.0;
-	static constexpr double stop_time = 2.0;
 	static constexpr double constant_dt = 0.1;
 };
 
@@ -93,7 +91,6 @@ template <> struct GyroCaseParams<DustGyroNoDrag> {
 	static constexpr bool enable_epstein_drag = false;
 	static constexpr double magnetic_field_z = 5.0;
 	static constexpr double omega_L = dimensionless_charge_to_mass_ratio * magnetic_field_z;
-	static constexpr double stop_time = 2.0;
 	static constexpr double constant_dt = 0.1;
 };
 
@@ -101,15 +98,12 @@ template <> struct GyroCaseParams<DustGyroEpsteinWithB> {
 	static constexpr bool enable_epstein_drag = true;
 	static constexpr double magnetic_field_z = 5.0;
 	static constexpr double omega_L = dimensionless_charge_to_mass_ratio * magnetic_field_z;
-	static constexpr double stop_time = 2.0;
 	static constexpr double constant_dt = 0.1;
 };
 
 template <> struct GyroCaseParams<DustGyroDynamicCharge> {
 	static constexpr bool enable_epstein_drag = true;
 	static constexpr double magnetic_field_z = 5.0;
-	static constexpr double stop_time = 2.0;
-	static constexpr double constant_dt = 0.1;
 };
 
 struct DustGyroEOSTraits {
@@ -122,7 +116,7 @@ struct DustGyroPhysicsTraits : DefaultPhysicsTraits {
 	static constexpr bool is_self_gravity_enabled = false;
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr int numMassScalars = 0;
-	static constexpr int numPassiveScalars = numMassScalars + 0;
+	static constexpr int numPassiveScalars = numMassScalars;
 	static constexpr bool is_radiation_enabled = false;
 	static constexpr bool is_dust_enabled = true;
 	static constexpr int nDustGroups = 1;
@@ -137,40 +131,12 @@ struct DustGyroPhysicsTraits : DefaultPhysicsTraits {
 	static constexpr ViscosityModel viscosity_model = ViscosityModel::none;
 };
 
-using ResolvedRkScheme = quokka::dust::ResolvedRkScheme;
+using GirkScheme = quokka::dust::GirkScheme;
 
-struct SchemeRunResult {
-	ResolvedRkScheme scheme;
-	DustGyroHistory data;
-	double drift_l2_error;
-	double amplitude_error;
-	double conservation_error;
+template <> struct GyroCaseParams<DustGyroForced> : GyroCaseParams<DustGyroEpsteinWithB> {
+	static constexpr double constant_dt = 0.25;
+	static constexpr double acceleration = 5.0;
 };
-
-struct CoefficientTreatmentConvergencePoint {
-	ResolvedRkScheme scheme{};
-	int steps = 0;
-	double dt = 0.0;
-	double frozen_error = 0.0;
-	double frozen_order = 0.0;
-	double picard_error = 0.0;
-	double picard_order = 0.0;
-};
-
-constexpr std::array<ResolvedRkScheme, 3> resolved_rk_schemes = {ResolvedRkScheme::TP2025, ResolvedRkScheme::GL4, ResolvedRkScheme::Midpoint};
-
-auto resolvedRkSchemeSlug(ResolvedRkScheme scheme) -> std::string_view
-{
-	switch (scheme) {
-		case ResolvedRkScheme::TP2025:
-			return "tp2025";
-		case ResolvedRkScheme::GL4:
-			return "gl4";
-		case ResolvedRkScheme::Midpoint:
-			return "midpoint";
-	}
-	return "unknown";
-}
 
 } // namespace
 
@@ -180,6 +146,8 @@ template <> struct SimulationData<DustGyroNoDrag> : DustGyroHistory {};
 
 template <> struct SimulationData<DustGyroEpsteinWithB> : DustGyroHistory {};
 
+template <> struct SimulationData<DustGyroForced> : DustGyroHistory {};
+
 template <> struct SimulationData<DustGyroDynamicCharge> : DustGyroHistory {};
 
 template <> struct quokka::EOS_Traits<DustGyroEpsteinNoB> : DustGyroEOSTraits {};
@@ -187,6 +155,8 @@ template <> struct quokka::EOS_Traits<DustGyroEpsteinNoB> : DustGyroEOSTraits {}
 template <> struct quokka::EOS_Traits<DustGyroNoDrag> : DustGyroEOSTraits {};
 
 template <> struct quokka::EOS_Traits<DustGyroEpsteinWithB> : DustGyroEOSTraits {};
+
+template <> struct quokka::EOS_Traits<DustGyroForced> : DustGyroEOSTraits {};
 
 template <> struct quokka::EOS_Traits<DustGyroDynamicCharge> : DustGyroEOSTraits {};
 
@@ -196,11 +166,13 @@ template <> struct Physics_Traits<DustGyroNoDrag> : DustGyroPhysicsTraits {};
 
 template <> struct Physics_Traits<DustGyroEpsteinWithB> : DustGyroPhysicsTraits {};
 
+template <> struct Physics_Traits<DustGyroForced> : DustGyroPhysicsTraits {};
+
 template <> struct Physics_Traits<DustGyroDynamicCharge> : DustGyroPhysicsTraits {};
 
 template <typename problem_t>
-AMREX_GPU_HOST_DEVICE auto computeDustGyroReciprocalStoppingTime(typename DustSources<problem_t>::DustCoefficientState const &state)
-    -> amrex::GpuArray<amrex::Real, 1>
+AMREX_GPU_HOST_DEVICE auto
+computeDustGyroReciprocalStoppingTime(typename DustSources<problem_t>::DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, 1>
 {
 	if constexpr (GyroCaseParams<problem_t>::enable_epstein_drag) {
 		return DustSources<problem_t>::ComputeReciprocalStoppingTimeKwok(state.rhoGas, state.rhoDust, state.relativeVelocityMagnitude, state.soundSpeed,
@@ -213,68 +185,73 @@ AMREX_GPU_HOST_DEVICE auto computeDustGyroReciprocalStoppingTime(typename DustSo
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinNoB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
-    -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroEpsteinNoB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroEpsteinNoB>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroNoDrag>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
-    -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroNoDrag>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroNoDrag>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinWithB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
-    -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroEpsteinWithB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroEpsteinWithB>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroDynamicCharge>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
-    -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroForced>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+{
+	return computeDustGyroReciprocalStoppingTime<DustGyroForced>(state);
+}
+
+template <>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroDynamicCharge>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroDynamicCharge>(state);
 }
 
-template <typename problem_t> AMREX_GPU_HOST_DEVICE auto computeDustGyroDimensionlessChargeToMassRatio() -> amrex::GpuArray<amrex::Real, 1>
+template <>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroEpsteinNoB>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
-	amrex::GpuArray<amrex::Real, 1> dimensionless_charge_to_mass_ratio_array{};
-	dimensionless_charge_to_mass_ratio_array[0] = dimensionless_charge_to_mass_ratio;
-	return dimensionless_charge_to_mass_ratio_array;
+	return {dimensionless_charge_to_mass_ratio};
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinNoB>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/)
-    -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroNoDrag>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
-	return computeDustGyroDimensionlessChargeToMassRatio<DustGyroEpsteinNoB>();
-}
-
-template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroNoDrag>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/)
-    -> amrex::GpuArray<amrex::Real, nDustGroups_>
-{
-	return computeDustGyroDimensionlessChargeToMassRatio<DustGyroNoDrag>();
+	return {dimensionless_charge_to_mass_ratio};
 }
 
 template <>
 AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinWithB>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/)
     -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
-	return computeDustGyroDimensionlessChargeToMassRatio<DustGyroEpsteinWithB>();
+	return {dimensionless_charge_to_mass_ratio};
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroDynamicCharge>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const &state)
-    -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroForced>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
-	amrex::GpuArray<amrex::Real, nDustGroups_> charge_to_mass_ratio{};
-	charge_to_mass_ratio[0] = dynamicChargeFromDrift(state.relativeVelocityMagnitude[0]);
-	return charge_to_mass_ratio;
+	return {dimensionless_charge_to_mass_ratio};
+}
+
+template <>
+AMREX_GPU_HOST_DEVICE auto
+DustSources<DustGyroDynamicCharge>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+{
+	return {dynamicChargeFromDrift(state.relativeVelocityMagnitude[0])};
 }
 
 template <typename problem_t> void setDustGyroInitialConditions(quokka::grid const &grid_elem)
@@ -292,15 +269,10 @@ template <typename problem_t> void setDustGyroInitialConditions(quokka::grid con
 
 		state_cc(i, j, k, HydroSystem<problem_t>::density_index) = rho_gas;
 		state_cc(i, j, k, HydroSystem<problem_t>::energy_index) = gas_energy;
-		state_cc(i, j, k, HydroSystem<problem_t>::internalEnergy_index) = 0.0; // isothermal setup
 		state_cc(i, j, k, HydroSystem<problem_t>::x1Momentum_index) = rho_gas * gas_velocity_x0;
-		state_cc(i, j, k, HydroSystem<problem_t>::x2Momentum_index) = 0.0;
-		state_cc(i, j, k, HydroSystem<problem_t>::x3Momentum_index) = 0.0;
 
 		state_cc(i, j, k, HydroSystem<problem_t>::dustDensity_index) = rho_dust;
 		state_cc(i, j, k, HydroSystem<problem_t>::x1DustMomentum_index) = rho_dust * dust_velocity_x0;
-		state_cc(i, j, k, HydroSystem<problem_t>::x2DustMomentum_index) = 0.0;
-		state_cc(i, j, k, HydroSystem<problem_t>::x3DustMomentum_index) = 0.0;
 	});
 }
 
@@ -337,6 +309,11 @@ template <> void QuokkaSimulation<DustGyroEpsteinWithB>::setInitialConditionsOnG
 	setDustGyroInitialConditions<DustGyroEpsteinWithB>(grid_elem);
 }
 
+template <> void QuokkaSimulation<DustGyroForced>::setInitialConditionsOnGrid(quokka::grid const &grid_elem)
+{
+	setDustGyroInitialConditions<DustGyroForced>(grid_elem);
+}
+
 template <> void QuokkaSimulation<DustGyroDynamicCharge>::setInitialConditionsOnGrid(quokka::grid const &grid_elem)
 {
 	setDustGyroInitialConditions<DustGyroDynamicCharge>(grid_elem);
@@ -355,6 +332,11 @@ template <> void QuokkaSimulation<DustGyroNoDrag>::setInitialConditionsOnGridFac
 template <> void QuokkaSimulation<DustGyroEpsteinWithB>::setInitialConditionsOnGridFaceVars(quokka::grid const &grid_elem)
 {
 	setDustGyroFaceVars<DustGyroEpsteinWithB>(grid_elem);
+}
+
+template <> void QuokkaSimulation<DustGyroForced>::setInitialConditionsOnGridFaceVars(quokka::grid const &grid_elem)
+{
+	setDustGyroFaceVars<DustGyroForced>(grid_elem);
 }
 
 template <> void QuokkaSimulation<DustGyroDynamicCharge>::setInitialConditionsOnGridFaceVars(quokka::grid const &grid_elem)
@@ -385,12 +367,12 @@ template <typename problem_t> void appendDustGyroHistory(QuokkaSimulation<proble
 		const double dust_vy = dust_momentum_y / dust_density;
 		const double dust_vz = dust_momentum_z / dust_density;
 
+		data.finite = data.finite && std::isfinite(gas_vx) && std::isfinite(gas_vy) && std::isfinite(gas_vz) && std::isfinite(dust_vx) &&
+			      std::isfinite(dust_vy) && std::isfinite(dust_vz);
 		data.wx_vec_.push_back(dust_vx - gas_vx);
 		data.wy_vec_.push_back(dust_vy - gas_vy);
-		data.wz_vec_.push_back(dust_vz - gas_vz);
-		data.center_momentum_x_vec_.push_back(gas_momentum_x + dust_momentum_x);
-		data.center_momentum_y_vec_.push_back(gas_momentum_y + dust_momentum_y);
-		data.center_momentum_z_vec_.push_back(gas_momentum_z + dust_momentum_z);
+		data.conservation_error = std::max({data.conservation_error, std::abs(dust_vz - gas_vz), std::abs(gas_momentum_x + dust_momentum_x),
+						    std::abs(gas_momentum_y + dust_momentum_y), std::abs(gas_momentum_z + dust_momentum_z)});
 	}
 }
 
@@ -400,27 +382,32 @@ template <> void QuokkaSimulation<DustGyroNoDrag>::computeAfterTimestep() { appe
 
 template <> void QuokkaSimulation<DustGyroEpsteinWithB>::computeAfterTimestep() { appendDustGyroHistory(*this); }
 
+template <> void QuokkaSimulation<DustGyroForced>::computeAfterTimestep() { appendDustGyroHistory(*this); }
+
 template <> void QuokkaSimulation<DustGyroDynamicCharge>::computeAfterTimestep() { appendDustGyroHistory(*this); }
 
-template <typename problem_t> auto makePeriodicFaceBCs() -> amrex::Vector<amrex::BCRec>
+template <> void QuokkaSimulation<DustGyroForced>::addStrangSplitSources(amrex::MultiFab &state, int lev, amrex::Real time, amrex::Real dt)
 {
-	const int nvars_fc = Physics_Indices<problem_t>::nvarTotal_fc;
-	amrex::Vector<amrex::BCRec> BCs_fc(nvars_fc);
-	for (int icomp = 0; icomp < nvars_fc; ++icomp) {
-		for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
-			BCs_fc[icomp].setLo(idim, amrex::BCType::int_dir);
-			BCs_fc[icomp].setHi(idim, amrex::BCType::int_dir);
-		}
-	}
-	return BCs_fc;
+	amrex::ignore_unused(lev, time);
+	using H = HydroSystem<DustGyroForced>;
+	const double kick = GyroCaseParams<DustGyroForced>::acceleration * dt;
+	auto const arrays = state.arrays();
+	amrex::ParallelFor(state, [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) {
+		auto const cell = arrays[b];
+		const double rho = cell(i, j, k, H::density_index);
+		cell(i, j, k, H::energy_index) += -kick * cell(i, j, k, H::x1Momentum_index) + 0.5 * rho * kick * kick;
+		cell(i, j, k, H::x1Momentum_index) -= rho * kick;
+		cell(i, j, k, H::x1DustMomentum_index) += cell(i, j, k, H::dustDensity_index) * kick;
+	});
 }
 
 template <typename problem_t>
-auto runDustGyroSimulation(ResolvedRkScheme scheme, double constant_dt, double stop_time, bool enable_coefficient_iteration, double coefficient_tolerance)
-    -> SimulationData<problem_t>
+auto runDustGyroSimulation(GirkScheme scheme, double constant_dt, double stop_time, bool enable_coefficient_iteration,
+			   double coefficient_tolerance) -> SimulationData<problem_t>
 {
 	auto BCs_cc = quokka::BC<problem_t>(quokka::BCType::int_dir, quokka::BCType::int_dir, quokka::BCType::int_dir);
-	auto BCs_fc = makePeriodicFaceBCs<problem_t>();
+	using quokka::BCType::mathematicalBndryTypes;
+	auto BCs_fc = quokka::BC_fc<problem_t>(mathematicalBndryTypes::periodic, mathematicalBndryTypes::periodic, mathematicalBndryTypes::periodic);
 	QuokkaSimulation<problem_t> sim(BCs_cc, BCs_fc);
 
 	sim.reconstructionOrder_ = 3;
@@ -433,8 +420,7 @@ auto runDustGyroSimulation(ResolvedRkScheme scheme, double constant_dt, double s
 	sim.dustCoefficientIteration_.enabled = GyroCaseParams<problem_t>::enable_epstein_drag && enable_coefficient_iteration;
 	sim.dustCoefficientIteration_.alphaRelativeTolerance = coefficient_tolerance;
 	sim.dustCoefficientIteration_.chargeRelativeTolerance = coefficient_tolerance;
-	sim.dustResolvedRkScheme_ = scheme;
-	sim.print_dust_counter_ = false;
+	sim.dustGirkScheme_ = scheme;
 
 	sim.setInitialConditions();
 	appendDustGyroHistory(sim);
@@ -445,13 +431,8 @@ auto runDustGyroSimulation(ResolvedRkScheme scheme, double constant_dt, double s
 
 auto analyticEpsteinDriftAmplitude(double t) -> double
 {
-	const double drift_factor = std::sqrt(1.0 + eta * initial_drift * initial_drift / (sound_speed * sound_speed));
-	const double alpha0 = computeInitialReciprocalStoppingTime();
-	const double tau = (1.0 + epsilon) * alpha0 * t;
-	const double numerator = std::sinh(tau) + drift_factor * std::cosh(tau);
-	const double denominator = std::cosh(tau) + drift_factor * std::sinh(tau);
-	const double ratio = numerator / denominator;
-	return sound_speed * std::sqrt(std::max(ratio * ratio - 1.0, 0.0)) / std::sqrt(eta);
+	const double x = (1.0 + epsilon) * computeInitialReciprocalStoppingTime() * t;
+	return initial_drift / (std::cosh(x) + std::sqrt(1.0 + eta * initial_drift * initial_drift) * std::sinh(x));
 }
 
 auto analyticEpsteinDrift(double t, double omega_L) -> DriftState
@@ -490,23 +471,17 @@ template <typename AnalyticFn> auto relativeDriftL2Error(const DustGyroHistory &
 		err_sq += dx * dx + dy * dy;
 		ref_sq += exact.wx * exact.wx + exact.wy * exact.wy;
 	}
-	return (ref_sq > 0.0) ? std::sqrt(err_sq / ref_sq) : 1.0;
-}
-
-template <typename AnalyticFn>
-auto meanRelativeDriftError(const std::vector<double> &time, const std::vector<double> &wx, const std::vector<double> &wy, AnalyticFn analytic) -> double
-{
-	double error_sum = 0.0;
-	for (size_t i = 1; i < time.size(); ++i) {
-		DriftState const exact = analytic(time[i]);
-		error_sum += std::hypot(wx[i] - exact.wx, wy[i] - exact.wy);
-	}
-	return error_sum / (static_cast<double>(time.size() - 1) * initial_drift);
+	return std::sqrt(err_sq / ref_sq);
 }
 
 template <typename AnalyticFn> auto meanRelativeDriftError(const DustGyroHistory &data, AnalyticFn analytic) -> double
 {
-	return meanRelativeDriftError(data.t_vec_, data.wx_vec_, data.wy_vec_, analytic);
+	double error_sum = 0.0;
+	for (size_t i = 1; i < data.t_vec_.size(); ++i) {
+		DriftState const exact = analytic(data.t_vec_[i]);
+		error_sum += std::hypot(data.wx_vec_[i] - exact.wx, data.wy_vec_[i] - exact.wy);
+	}
+	return error_sum / (static_cast<double>(data.t_vec_.size() - 1) * initial_drift);
 }
 
 auto observedOrder(double coarse_error, double fine_error) -> double { return std::log2(coarse_error / fine_error); }
@@ -521,204 +496,12 @@ auto maxRelativeAmplitudeError(const DustGyroHistory &data) -> double
 	return max_err;
 }
 
-auto maxAbsVectorComponent(const std::vector<double> &values) -> double
-{
-	double max_value = 0.0;
-	for (double const value : values) {
-		max_value = std::max(max_value, std::abs(value));
-	}
-	return max_value;
-}
-
-auto maxConservationError(const DustGyroHistory &data) -> double
-{
-	return std::max({maxAbsVectorComponent(data.center_momentum_x_vec_), maxAbsVectorComponent(data.center_momentum_y_vec_),
-			 maxAbsVectorComponent(data.center_momentum_z_vec_), maxAbsVectorComponent(data.wz_vec_)});
-}
-
-auto maxRelativeHistoryDifference(const DustGyroHistory &first, const DustGyroHistory &second) -> double
-{
-	double max_difference = 0.0;
-	for (size_t i = 0; i < first.t_vec_.size(); ++i) {
-		max_difference = std::max(max_difference, std::abs(first.wx_vec_[i] - second.wx_vec_[i]) / initial_drift);
-		max_difference = std::max(max_difference, std::abs(first.wy_vec_[i] - second.wy_vec_[i]) / initial_drift);
-	}
-	return max_difference;
-}
-
-template <typename problem_t, typename AnalyticFn>
-auto computeRunResult(ResolvedRkScheme scheme, SimulationData<problem_t> data, AnalyticFn analytic) -> SchemeRunResult
-{
-	SchemeRunResult result{
-	    .scheme = scheme,
-	    .data = std::move(data),
-	    .drift_l2_error = 0.0,
-	    .amplitude_error = 0.0,
-	    .conservation_error = 0.0,
-	};
-	result.drift_l2_error = relativeDriftL2Error(result.data, analytic);
-	result.amplitude_error = maxRelativeAmplitudeError(result.data);
-	result.conservation_error = maxConservationError(result.data);
-	return result;
-}
-
-template <typename AnalyticFn>
-void fillDenseDriftXData(const DustGyroHistory &data, AnalyticFn analytic, double x_scale, std::vector<double> &t_dense, std::vector<double> &x_dense,
-			 std::vector<double> &wx_dense)
-{
-	const size_t n_dense = 1000;
-	t_dense.resize(n_dense);
-	x_dense.resize(n_dense);
-	wx_dense.resize(n_dense);
-	const double t_max = data.t_vec_.back();
-	for (size_t i = 0; i < n_dense; ++i) {
-		const double t = t_max * static_cast<double>(i) / static_cast<double>(n_dense - 1);
-		DriftState const exact = analytic(t);
-		t_dense[i] = t;
-		x_dense[i] = x_scale * t;
-		wx_dense[i] = exact.wx / initial_drift;
-	}
-}
-
-template <typename AnalyticFn> void writeDenseExactCsv(const DustGyroHistory &data, AnalyticFn analytic, std::string_view filename, double x_scale)
-{
-	std::vector<double> t_dense;
-	std::vector<double> x_dense;
-	std::vector<double> wx_dense;
-	fillDenseDriftXData(data, analytic, x_scale, t_dense, x_dense, wx_dense);
-
-	std::ofstream file{std::string(filename)};
-	file << std::setprecision(17);
-	file << "t,x_plot,wx_exact_norm\n";
-	for (size_t i = 0; i < t_dense.size(); ++i) {
-		file << t_dense[i] << "," << x_dense[i] << "," << wx_dense[i] << "\n";
-	}
-}
-
-template <typename AnalyticFn> void writeHistoryCsv(const std::vector<SchemeRunResult> &runs, AnalyticFn analytic, std::string_view filename, double x_scale)
-{
-	size_t n_samples = runs.front().data.t_vec_.size();
-	for (auto const &run : runs) {
-		n_samples = std::min(n_samples, run.data.t_vec_.size());
-	}
-
-	std::ofstream file{std::string(filename)};
-	file << std::setprecision(17);
-	file << "t,x_plot";
-	for (auto const &run : runs) {
-		file << ",wx_" << resolvedRkSchemeSlug(run.scheme) << "_norm";
-	}
-	file << ",wx_exact_norm\n";
-
-	for (size_t i = 0; i < n_samples; ++i) {
-		double const t = runs.front().data.t_vec_[i];
-		file << t << "," << x_scale * t;
-		for (auto const &run : runs) {
-			file << "," << run.data.wx_vec_[i] / initial_drift;
-		}
-		file << "," << analytic(t).wx / initial_drift << "\n";
-	}
-}
-
-template <typename AnalyticFn> void writeCaseOutputs(const std::vector<SchemeRunResult> &runs, AnalyticFn analytic, std::string_view case_tag, double x_scale)
-{
-	std::string const history_filename = "dust_damped_gyromotion_" + std::string(case_tag) + "_history.csv";
-	std::string const exact_filename = "dust_damped_gyromotion_" + std::string(case_tag) + "_exact.csv";
-	writeHistoryCsv(runs, analytic, history_filename, x_scale);
-	writeDenseExactCsv(runs.front().data, analytic, exact_filename, x_scale);
-}
-
-void writeSummaryCsv(const std::string_view case_tag, const std::vector<SchemeRunResult> &runs, std::ofstream &file)
-{
-	for (auto const &run : runs) {
-		file << case_tag << "," << resolvedRkSchemeSlug(run.scheme) << "," << run.drift_l2_error << "," << run.amplitude_error << ","
-		     << run.conservation_error << "\n";
-	}
-}
-
-void writeDynamicChargeHistoryCsv(const DustGyroHistory &frozen_run, const DustGyroHistory &picard_run)
-{
-	size_t const n_samples = picard_run.t_vec_.size();
-	std::ofstream file("dust_dynamic_charge_iteration_history.csv");
-	file << std::setprecision(17);
-	file << "t,wx_frozen_norm,wy_frozen_norm,xi_frozen,wx_picard_norm,wy_picard_norm,xi_picard\n";
-	for (size_t i = 0; i < n_samples; ++i) {
-		double const frozen_drift = std::hypot(frozen_run.wx_vec_[i], frozen_run.wy_vec_[i]);
-		double const picard_drift = std::hypot(picard_run.wx_vec_[i], picard_run.wy_vec_[i]);
-		file << picard_run.t_vec_[i] << "," << frozen_run.wx_vec_[i] / initial_drift << "," << frozen_run.wy_vec_[i] / initial_drift << ","
-		     << dynamicChargeFromDrift(frozen_drift) << "," << picard_run.wx_vec_[i] / initial_drift << "," << picard_run.wy_vec_[i] / initial_drift
-		     << "," << dynamicChargeFromDrift(picard_drift) << "\n";
-	}
-}
-
-void writeDynamicChargeExactCsv(const DustGyroHistory &data)
-{
-	constexpr size_t n_samples = 1000;
-	double const t_max = data.t_vec_.back();
-	std::ofstream file("dust_dynamic_charge_iteration_exact.csv");
-	file << std::setprecision(17);
-	file << "t,wx_exact_norm,wy_exact_norm,xi_exact\n";
-	for (size_t i = 0; i < n_samples; ++i) {
-		double const t = t_max * static_cast<double>(i) / static_cast<double>(n_samples - 1);
-		DriftState const exact = analyticDynamicChargeDrift(t);
-		double const drift = std::hypot(exact.wx, exact.wy);
-		file << t << "," << exact.wx / initial_drift << "," << exact.wy / initial_drift << "," << dynamicChargeFromDrift(drift) << "\n";
-	}
-}
-
-void writeDynamicChargeConvergenceCsv(const std::vector<CoefficientTreatmentConvergencePoint> &points)
-{
-	std::ofstream file("dust_dynamic_charge_convergence.csv");
-	file << std::setprecision(17);
-	file << "steps,dt,frozen_error,frozen_order,picard_error,picard_order\n";
-	for (auto const &point : points) {
-		file << point.steps << "," << point.dt << "," << point.frozen_error << "," << point.frozen_order << "," << point.picard_error << ","
-		     << point.picard_order << "\n";
-	}
-}
-
-template <typename AnalyticFn>
-void writeDynamicEpsteinHistoryCsv(const std::vector<SchemeRunResult> &frozen_runs, const std::vector<SchemeRunResult> &picard_runs, AnalyticFn analytic)
-{
-	size_t const n_samples = picard_runs.front().data.t_vec_.size();
-
-	std::ofstream file("dust_dynamic_epstein_iteration_history.csv");
-	file << std::setprecision(17);
-	file << "t,wx_exact_norm,wy_exact_norm";
-	for (auto const &run : picard_runs) {
-		std::string_view const slug = resolvedRkSchemeSlug(run.scheme);
-		file << ",wx_" << slug << "_frozen_norm,wx_" << slug << "_picard_norm,wy_" << slug << "_frozen_norm,wy_" << slug << "_picard_norm";
-	}
-	file << "\n";
-
-	for (size_t i = 0; i < n_samples; ++i) {
-		double const t = picard_runs.front().data.t_vec_[i];
-		DriftState const exact = analytic(t);
-		file << t << "," << exact.wx / initial_drift << "," << exact.wy / initial_drift;
-		for (size_t j = 0; j < picard_runs.size(); ++j) {
-			file << "," << frozen_runs[j].data.wx_vec_[i] / initial_drift << "," << picard_runs[j].data.wx_vec_[i] / initial_drift << ","
-			     << frozen_runs[j].data.wy_vec_[i] / initial_drift << "," << picard_runs[j].data.wy_vec_[i] / initial_drift;
-		}
-		file << "\n";
-	}
-}
-
-void writeDynamicEpsteinConvergenceCsv(const std::vector<CoefficientTreatmentConvergencePoint> &points)
-{
-	std::ofstream file("dust_dynamic_epstein_iteration_convergence.csv");
-	file << std::setprecision(17);
-	file << "scheme,steps,dt,frozen_error,frozen_order,picard_error,picard_order\n";
-	for (auto const &point : points) {
-		file << resolvedRkSchemeSlug(point.scheme) << "," << point.steps << "," << point.dt << "," << point.frozen_error << "," << point.frozen_order
-		     << "," << point.picard_error << "," << point.picard_order << "\n";
-	}
-}
-
 auto stronglyUnresolvedGyromotionOperatorPasses() -> bool
 {
 	using DustSystem = DustSources<DustGyroNoDrag>;
 	constexpr double omega_dt = 1.0e8;
-	auto const ops = DustSystem::ComputeDustStageAffineOperators(0.0, omega_dt, 0.0, omega_dt, epsilon, 1.0, 1.0, 1.0, 1.0, -1.0);
+	auto const c = DustSystem::SelectGirkCoefficients(GirkScheme::T1A2);
+	auto const ops = DustSystem::ComputeDustStageAffineOperators(0.0, omega_dt, 0.0, omega_dt, epsilon, 1.0, c.gamma1, c.gamma2, c.beta1, c.beta2);
 	amrex::GpuArray<DustSystem::DustStageAffineOperators, 1> const group_ops{ops};
 	amrex::GpuArray<DustSystem::Vec3, 1> q_n{};
 	q_n[0][0] = 1.0;
@@ -740,218 +523,279 @@ auto stronglyUnresolvedGyromotionOperatorPasses() -> bool
 	return finite && (parallel_rate < 1.0e-14);
 }
 
+namespace
+{
+void writeDrift(std::ostream &out, double t, double scale, DriftState w, bool variable_charge)
+{
+	out << t << ',' << scale * t << ',' << w.wx / initial_drift << ',' << w.wy / initial_drift << ','
+	    << (variable_charge ? dynamicChargeFromDrift(std::hypot(w.wx, w.wy)) : 1.0) << '\n';
+}
+
+void writeHistory(std::ofstream &out, std::string_view name, GirkScheme scheme, std::string_view treatment, DustGyroHistory const &data, double scale)
+{
+	if (!out.is_open()) {
+		return;
+	}
+	for (size_t i = 0; i < data.t_vec_.size(); ++i) {
+		out << name << ',' << quokka::dust::girkSchemeName(scheme) << ',' << treatment << ',';
+		writeDrift(out, data.t_vec_[i], scale, {data.wx_vec_[i], data.wy_vec_[i]}, name == "dynamic_charge");
+	}
+}
+
+template <typename AnalyticFn> void writeReference(std::ofstream &out, std::string_view name, double scale, AnalyticFn analytic)
+{
+	if (!out.is_open()) {
+		return;
+	}
+	for (int i = 0; i <= 1000; ++i) {
+		const double t = gyro_stop_time * i / 1000;
+		out << name << ",analytic,";
+		writeDrift(out, t, scale, analytic(t), name == "dynamic_charge");
+	}
+}
+
+template <typename Problem>
+auto runCase(std::ofstream &history, GirkScheme scheme, std::string_view name, auto analytic, double scale, double tolerance) -> bool
+{
+	bool passed = true;
+	using Params = GyroCaseParams<Problem>;
+	const auto data = runDustGyroSimulation<Problem>(scheme, Params::constant_dt, gyro_stop_time, true, default_coefficient_tolerance);
+	if (amrex::ParallelDescriptor::IOProcessor()) {
+		const double error = relativeDriftL2Error(data, analytic);
+		const double conservation = data.conservation_error;
+		amrex::Print() << name << " " << quokka::dust::girkSchemeName(scheme) << " L2 drift error = " << error
+			       << ", conservation error = " << conservation << "\n";
+		passed = data.finite && std::isfinite(error) && conservation < 1.e-10 && (scheme != GirkScheme::GL4 || error < tolerance);
+		if constexpr (!Params::enable_epstein_drag) {
+			passed = passed && (scheme != GirkScheme::GL4 || maxRelativeAmplitudeError(data) < 0.1);
+		}
+		writeHistory(history, name, scheme, Params::enable_epstein_drag ? "Picard" : "constant", data, scale);
+	}
+	return passed;
+}
+
+auto stiffDrift(std::ofstream &history, std::ofstream &reference, std::ofstream &convergence, bool generate_plot_data) -> bool
+{
+	using Params = GyroCaseParams<DustGyroForced>;
+	using Complex = std::complex<double>;
+	constexpr double dt = Params::constant_dt;
+	constexpr double omega = Params::omega_L;
+	constexpr double acceleration = Params::acceleration;
+	static_assert(dt * omega > 1.0); // Fully stiff even at zero drag.
+	const double alpha0 = computeInitialReciprocalStoppingTime();
+	// Positive root of (alpha(w)^2 + Omega^2) |w|^2 = acceleration^2.
+	const double b = alpha0 * alpha0 + omega * omega;
+	const double w2 = 2 * acceleration * acceleration / (b + std::sqrt(b * b + 4 * eta * alpha0 * alpha0 * acceleration * acceleration));
+	const Complex equilibrium = acceleration / Complex(alpha0 * std::sqrt(1 + eta * w2), omega);
+	// Independent continuous ODE, including gas back-reaction and both external forces.
+	auto rhs = [=](Complex w) { return 2.0 * (acceleration - Complex(alpha0 * std::sqrt(1 + eta * std::norm(w)), omega) * w); };
+	constexpr int substeps = 5000;
+	constexpr double h = dt / substeps;
+	std::vector<Complex> exact{initial_drift};
+	Complex w = initial_drift;
+	if (reference.is_open()) {
+		reference << "stiff,ODE,";
+		writeDrift(reference, 0.0, alpha0, {initial_drift, 0.0}, false);
+	}
+	for (int i = 1; i <= static_cast<int>(gyro_stop_time / dt) * substeps; ++i) {
+		const auto k1 = rhs(w);
+		const auto k2 = rhs(w + 0.5 * h * k1);
+		const auto k3 = rhs(w + 0.5 * h * k2);
+		const auto k4 = rhs(w + h * k3);
+		w += h / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
+		if (i % substeps == 0) {
+			exact.push_back(w);
+		}
+		if (reference.is_open() && i % 20 == 0) {
+			reference << "stiff,ODE,";
+			writeDrift(reference, h * i, alpha0, {w.real(), w.imag()}, false);
+		}
+	}
+	bool passed = std::abs(exact.back() - equilibrium) < 1.e-10;
+	for (bool const iterate : {false, true}) {
+		const auto data = runDustGyroSimulation<DustGyroForced>(GirkScheme::T1A2, dt, gyro_stop_time, iterate, convergence_coefficient_tolerance);
+		if (!amrex::ParallelDescriptor::IOProcessor()) {
+			continue;
+		}
+		const auto *const treatment = iterate ? "Picard" : "Frozen";
+		writeHistory(history, "stiff", GirkScheme::T1A2, treatment, data, alpha0);
+		if (data.t_vec_.size() != exact.size()) {
+			passed = false;
+			continue;
+		}
+		double error = 0;
+		for (size_t i = 0; i < exact.size(); ++i) {
+			const double diff = std::abs(Complex(data.wx_vec_[i], data.wy_vec_[i]) - exact[i]) / initial_drift;
+			passed = passed && std::isfinite(diff) && std::abs(data.t_vec_[i] - static_cast<double>(i) * dt) < 1.e-12;
+			error = std::max(error, diff);
+		}
+		const double final_error = std::abs(Complex(data.wx_vec_.back(), data.wy_vec_.back()) - equilibrium) / std::abs(equilibrium);
+		amrex::Print() << "Stiff T1A2 " << treatment << " max drift error/w0 = " << error << ", relative terminal drift error = " << final_error
+			       << "\n";
+		passed = passed && error < 0.01 && data.finite && data.conservation_error < 1.e-10 && (!iterate || final_error < 0.01);
+	}
+	if (generate_plot_data) {
+		// Check the last two CHC increments for stationarity. The relative terminal drift error
+		// e_{w,terminal} = |w_final - w_*| / |w_*| compares the simulated final drift with the physical equilibrium.
+		constexpr int steps = 12;
+		constexpr double largest_step = 32 * dt;
+		for (double const step : {dt, 2 * dt, 4 * dt, 8 * dt, 16 * dt, largest_step}) {
+			const double tolerance = step == largest_step ? 1.e-4 : 0.01;
+			for (bool const iterate : {false, true}) {
+				const auto data =
+				    runDustGyroSimulation<DustGyroForced>(GirkScheme::T1A2, step, steps * step, iterate, convergence_coefficient_tolerance);
+				if (!amrex::ParallelDescriptor::IOProcessor()) {
+					continue;
+				}
+				if (data.t_vec_.size() != steps + 1 || data.t_vec_.back() != steps * step || !data.finite || data.conservation_error > 1.e-10) {
+					passed = false;
+					continue;
+				}
+				auto drift = [&](int n) { return Complex(data.wx_vec_[n], data.wy_vec_[n]); };
+				const double residual =
+				    std::max(std::abs(drift(steps) - drift(steps - 1)), std::abs(drift(steps - 1) - drift(steps - 2))) / std::abs(equilibrium);
+				const double error = std::abs(drift(steps) - equilibrium) / std::abs(equilibrium);
+				const auto *const treatment = iterate ? "Picard" : "Frozen";
+				amrex::Print() << "T1A2 " << treatment << " dt = " << step << ", map residual = " << residual
+					       << ", relative terminal drift error = " << error << "\n";
+				if (residual > 1.e-10) {
+					passed = false;
+					continue;
+				}
+				passed = passed && (!iterate || error < tolerance);
+				convergence << "stiff,T1A2," << treatment << ',' << steps << ',' << step << ',' << step * alpha0 << ',' << error << '\n';
+			}
+		}
+	}
+	return passed;
+}
+
+template <typename Problem, typename AnalyticFn> auto checkConvergence(std::ofstream &out, GirkScheme scheme, AnalyticFn analytic) -> bool
+{
+	constexpr bool dynamic = std::is_same_v<Problem, DustGyroDynamicCharge>;
+
+	const auto *const name = quokka::dust::girkSchemeName(scheme);
+	double minimum_order = 0.8;
+	if (scheme == GirkScheme::GL4) {
+		minimum_order = 3.8;
+	} else if (scheme == GirkScheme::T2A1) {
+		minimum_order = 1.8;
+	}
+	bool passed = true;
+	double frozen_error = 0;
+	for (bool const iterate : {false, true}) {
+		if (!iterate && scheme != GirkScheme::GL4) {
+			continue;
+		}
+		double previous = 0;
+		for (int const steps : {40, 80, 160, 320}) {
+			const double dt = gyro_stop_time / steps;
+			const auto data = runDustGyroSimulation<Problem>(scheme, dt, gyro_stop_time, iterate, convergence_coefficient_tolerance);
+			if (!amrex::ParallelDescriptor::IOProcessor()) {
+				continue;
+			}
+			const double error = meanRelativeDriftError(data, analytic);
+			const double order = previous > 0 ? observedOrder(previous, error) : 0;
+			const auto *const treatment = iterate ? "Picard" : "Frozen";
+			passed = passed && std::isfinite(error) && data.finite && data.conservation_error < 1.e-10 &&
+				 data.t_vec_.size() == static_cast<size_t>(steps) + 1;
+			if (steps == 320) {
+				amrex::Print() << (dynamic ? "variable" : "constant") << " " << name << " " << treatment << " error = " << error
+					       << ", order = " << order << "\n";
+				if (iterate) {
+					passed = passed && order > minimum_order && error < 0.01 && (scheme != GirkScheme::GL4 || error < frozen_error);
+				} else {
+					frozen_error = error;
+				}
+			}
+			if (scheme == GirkScheme::GL4 && out.is_open()) {
+				out << (dynamic ? "dynamic_charge" : "damped_gyromotion") << ",GL4," << treatment << ',' << steps << ',' << dt << ','
+				    << dt * computeInitialReciprocalStoppingTime() << ',' << error << '\n';
+			}
+			previous = error;
+		}
+	}
+	return passed;
+}
+} // namespace
+
 auto problem_main() -> int
 {
-	bool write_csv = true;
-	amrex::ParmParse const pp("problem");
-	pp.query("write_csv", write_csv);
-
+	bool generate_plot_data = false;
+	amrex::ParmParse("problem").query("generate_plot_data", generate_plot_data);
 	quokka::dust::readDustGrainParams(g_dust_grain_radius, g_dust_grain_density);
-
-	auto epstein_no_b_exact = [](double t) { return analyticEpsteinDrift(t, GyroCaseParams<DustGyroEpsteinNoB>::omega_L); };
-	auto gyro_no_drag_exact = [](double t) { return analyticGyroDrift(t, GyroCaseParams<DustGyroNoDrag>::omega_L); };
-	auto epstein_with_b_exact = [](double t) { return analyticEpsteinDrift(t, GyroCaseParams<DustGyroEpsteinWithB>::omega_L); };
-	auto dynamic_charge_exact = [](double t) { return analyticDynamicChargeDrift(t); };
-
-	std::vector<SchemeRunResult> epstein_no_b_runs;
-	std::vector<SchemeRunResult> gyro_no_drag_runs;
-	std::vector<SchemeRunResult> epstein_with_b_frozen_runs;
-	std::vector<SchemeRunResult> epstein_with_b_picard_runs;
-	epstein_no_b_runs.reserve(resolved_rk_schemes.size());
-	gyro_no_drag_runs.reserve(resolved_rk_schemes.size());
-	epstein_with_b_frozen_runs.reserve(resolved_rk_schemes.size());
-	epstein_with_b_picard_runs.reserve(resolved_rk_schemes.size());
-
-	for (ResolvedRkScheme const scheme : resolved_rk_schemes) {
-		epstein_no_b_runs.push_back(computeRunResult(scheme,
-							     runDustGyroSimulation<DustGyroEpsteinNoB>(scheme, GyroCaseParams<DustGyroEpsteinNoB>::constant_dt,
-												       GyroCaseParams<DustGyroEpsteinNoB>::stop_time, true,
-												       default_coefficient_tolerance),
-							     epstein_no_b_exact));
-		gyro_no_drag_runs.push_back(
-		    computeRunResult(scheme,
-				     runDustGyroSimulation<DustGyroNoDrag>(scheme, GyroCaseParams<DustGyroNoDrag>::constant_dt,
-									   GyroCaseParams<DustGyroNoDrag>::stop_time, true, default_coefficient_tolerance),
-				     gyro_no_drag_exact));
-		epstein_with_b_picard_runs.push_back(computeRunResult(
-		    scheme,
-		    runDustGyroSimulation<DustGyroEpsteinWithB>(scheme, GyroCaseParams<DustGyroEpsteinWithB>::constant_dt,
-								GyroCaseParams<DustGyroEpsteinWithB>::stop_time, true, default_coefficient_tolerance),
-		    epstein_with_b_exact));
-		epstein_with_b_frozen_runs.push_back(computeRunResult(
-		    scheme,
-		    runDustGyroSimulation<DustGyroEpsteinWithB>(scheme, GyroCaseParams<DustGyroEpsteinWithB>::constant_dt,
-								GyroCaseParams<DustGyroEpsteinWithB>::stop_time, false, default_coefficient_tolerance),
-		    epstein_with_b_exact));
+	std::ofstream history;
+	std::ofstream reference;
+	std::ofstream convergence;
+	if (generate_plot_data && amrex::ParallelDescriptor::IOProcessor()) {
+		history.open("dust_damped_gyromotion_history.csv");
+		reference.open("dust_damped_gyromotion_reference.csv");
+		convergence.open("dust_damped_gyromotion_convergence.csv");
+		history << std::setprecision(17) << "case,scheme,treatment,t,x_plot,wx_norm,wy_norm,xi\n";
+		reference << std::setprecision(17) << "case,reference_kind,t,x_plot,wx_norm,wy_norm,xi\n";
+		convergence << std::setprecision(17) << "case,scheme,treatment,steps,dt,dt_over_ts0,error\n";
 	}
-	auto dynamic_charge_picard_run =
-	    runDustGyroSimulation<DustGyroDynamicCharge>(ResolvedRkScheme::GL4, GyroCaseParams<DustGyroDynamicCharge>::constant_dt,
-							 GyroCaseParams<DustGyroDynamicCharge>::stop_time, true, default_coefficient_tolerance);
-	auto dynamic_charge_frozen_run =
-	    runDustGyroSimulation<DustGyroDynamicCharge>(ResolvedRkScheme::GL4, GyroCaseParams<DustGyroDynamicCharge>::constant_dt,
-							 GyroCaseParams<DustGyroDynamicCharge>::stop_time, false, default_coefficient_tolerance);
+	bool passed = stronglyUnresolvedGyromotionOperatorPasses();
+	const double alpha0 = computeInitialReciprocalStoppingTime();
+	constexpr double omega = GyroCaseParams<DustGyroNoDrag>::omega_L;
+	auto damping = [](double t) { return analyticEpsteinDrift(t, GyroCaseParams<DustGyroEpsteinNoB>::omega_L); };
+	auto gyro = [](double t) { return analyticGyroDrift(t, omega); };
+	auto damped = [](double t) { return analyticEpsteinDrift(t, GyroCaseParams<DustGyroEpsteinWithB>::omega_L); };
+	writeReference(reference, "pure_damping", alpha0, damping);
+	writeReference(reference, "undamped_gyromotion", omega, gyro);
+	writeReference(reference, "damped_gyromotion", alpha0, damped);
+	writeReference(reference, "dynamic_charge", alpha0, analyticDynamicChargeDrift);
 
-	constexpr std::array<int, 5> convergence_step_counts = {20, 40, 80, 160, 320};
-	constexpr double convergence_stop_time = 2.0;
-	std::vector<CoefficientTreatmentConvergencePoint> dynamic_charge_convergence;
-	dynamic_charge_convergence.reserve(convergence_step_counts.size());
-	for (int const steps : convergence_step_counts) {
-		double const dt = convergence_stop_time / static_cast<double>(steps);
-		auto const picard_run =
-		    runDustGyroSimulation<DustGyroDynamicCharge>(ResolvedRkScheme::GL4, dt, convergence_stop_time, true, convergence_coefficient_tolerance);
-		auto const frozen_run =
-		    runDustGyroSimulation<DustGyroDynamicCharge>(ResolvedRkScheme::GL4, dt, convergence_stop_time, false, convergence_coefficient_tolerance);
-		CoefficientTreatmentConvergencePoint point{.scheme = ResolvedRkScheme::GL4, .steps = steps, .dt = dt};
+	for (auto scheme : {GirkScheme::GL4, GirkScheme::TP25Resolved, GirkScheme::Midpoint}) {
+		if (!generate_plot_data && scheme != GirkScheme::GL4) {
+			continue;
+		}
+		passed = runCase<DustGyroEpsteinNoB>(history, scheme, "pure_damping", damping, alpha0, 0.05) && passed;
+		passed = runCase<DustGyroNoDrag>(history, scheme, "undamped_gyromotion", gyro, omega, 0.08) && passed;
+		passed = runCase<DustGyroEpsteinWithB>(history, scheme, "damped_gyromotion", damped, alpha0, 0.08) && passed;
+	}
+	constexpr double trajectory_dt = 0.07;
+	constexpr double trajectory_stop_time = 28 * trajectory_dt;
+	for (bool const iterate : {false, true}) {
+		const auto *const treatment = iterate ? "Picard" : "Frozen";
+		const auto constant =
+		    runDustGyroSimulation<DustGyroEpsteinWithB>(GirkScheme::GL4, trajectory_dt, trajectory_stop_time, iterate, default_coefficient_tolerance);
 		if (amrex::ParallelDescriptor::IOProcessor()) {
-			point.frozen_error = meanRelativeDriftError(frozen_run, dynamic_charge_exact);
-			point.picard_error = meanRelativeDriftError(picard_run, dynamic_charge_exact);
-			if (!dynamic_charge_convergence.empty()) {
-				auto const &previous = dynamic_charge_convergence.back();
-				point.frozen_order = observedOrder(previous.frozen_error, point.frozen_error);
-				point.picard_order = observedOrder(previous.picard_error, point.picard_error);
-			}
+			writeHistory(history, "constant_charge", GirkScheme::GL4, treatment, constant, alpha0);
+			const double error = relativeDriftL2Error(constant, damped);
+			amrex::Print() << "Constant charge " << treatment << " L2 drift error = " << error << "\n";
+			passed = passed && constant.finite && constant.conservation_error < 1.e-10 && std::isfinite(error) && (!iterate || error < 0.08);
 		}
-		dynamic_charge_convergence.push_back(point);
-	}
-
-	std::vector<CoefficientTreatmentConvergencePoint> dynamic_epstein_convergence;
-	dynamic_epstein_convergence.reserve(resolved_rk_schemes.size() * convergence_step_counts.size());
-	for (ResolvedRkScheme const scheme : resolved_rk_schemes) {
-		CoefficientTreatmentConvergencePoint previous{.scheme = scheme};
-		for (int const steps : convergence_step_counts) {
-			double const dt = convergence_stop_time / static_cast<double>(steps);
-			auto const picard_run =
-			    runDustGyroSimulation<DustGyroEpsteinWithB>(scheme, dt, convergence_stop_time, true, convergence_coefficient_tolerance);
-			auto const frozen_run =
-			    runDustGyroSimulation<DustGyroEpsteinWithB>(scheme, dt, convergence_stop_time, false, convergence_coefficient_tolerance);
-			CoefficientTreatmentConvergencePoint point{.scheme = scheme, .steps = steps, .dt = dt};
-			if (amrex::ParallelDescriptor::IOProcessor()) {
-				point.frozen_error = meanRelativeDriftError(frozen_run, epstein_with_b_exact);
-				point.picard_error = meanRelativeDriftError(picard_run, epstein_with_b_exact);
-				if (previous.steps > 0) {
-					point.frozen_order = observedOrder(previous.frozen_error, point.frozen_error);
-					point.picard_order = observedOrder(previous.picard_error, point.picard_error);
-				}
-			}
-			dynamic_epstein_convergence.push_back(point);
-			previous = point;
+		const auto data =
+		    runDustGyroSimulation<DustGyroDynamicCharge>(GirkScheme::GL4, trajectory_dt, trajectory_stop_time, iterate, default_coefficient_tolerance);
+		if (amrex::ParallelDescriptor::IOProcessor()) {
+			writeHistory(history, "dynamic_charge", GirkScheme::GL4, treatment, data, alpha0);
+			const double error = relativeDriftL2Error(data, analyticDynamicChargeDrift);
+			const double final_charge = dynamicChargeFromDrift(std::hypot(data.wx_vec_.back(), data.wy_vec_.back()));
+			amrex::Print() << "Dynamic charge " << treatment << " L2 drift error = " << error << ", final charge = " << final_charge << "\n";
+			passed = passed && std::isfinite(error) && data.finite && data.conservation_error < 1.e-10 &&
+				 (!iterate || (error < 1.e-3 && dynamicChargeFromDrift(initial_drift) * final_charge < 0));
 		}
 	}
-
-	int status = 0;
-	if (amrex::ParallelDescriptor::IOProcessor()) {
-		const double epstein_no_b_tol = 5.0e-2;
-		const double gyro_no_drag_tol = 8.0e-2;
-		const double gyro_no_drag_midpoint_tol = 2.5e-1;
-		const double gyro_amplitude_tol = 0.1;
-		const double epstein_with_b_tol = 8.0e-2;
-		const double conservation_tol = 1.0e-10;
-		const double dynamic_charge_drift_tol = 1.0e-3;
-		const double dynamic_charge_minimum_change = 1.0e-2;
-		const double dynamic_charge_minimum_order = 3.8;
-
-		bool passed = stronglyUnresolvedGyromotionOperatorPasses();
-		for (auto const &run : epstein_no_b_runs) {
-			amrex::Print() << "[Pure Damping][" << quokka::dust::resolvedRkSchemeName(run.scheme)
-				       << "] Relative L2 drift error = " << run.drift_l2_error << "\n";
-			amrex::Print() << "[Pure Damping][" << quokka::dust::resolvedRkSchemeName(run.scheme)
-				       << "] Conservation error     = " << run.conservation_error << "\n";
-			if ((run.drift_l2_error > epstein_no_b_tol) || (run.conservation_error > conservation_tol)) {
-				passed = false;
-			}
-		}
-
-		for (auto const &run : gyro_no_drag_runs) {
-			const double drift_tol = (run.scheme == ResolvedRkScheme::Midpoint) ? gyro_no_drag_midpoint_tol : gyro_no_drag_tol;
-			amrex::Print() << "[Undamped Gyromotion][" << quokka::dust::resolvedRkSchemeName(run.scheme)
-				       << "] Relative L2 drift error = " << run.drift_l2_error << "\n";
-			amrex::Print() << "[Undamped Gyromotion][" << quokka::dust::resolvedRkSchemeName(run.scheme)
-				       << "] Relative amplitude error = " << run.amplitude_error << "\n";
-			amrex::Print() << "[Undamped Gyromotion][" << quokka::dust::resolvedRkSchemeName(run.scheme)
-				       << "] Conservation error       = " << run.conservation_error << "\n";
-			if ((run.drift_l2_error > drift_tol) || (run.amplitude_error > gyro_amplitude_tol) || (run.conservation_error > conservation_tol)) {
-				passed = false;
-			}
-		}
-
-		for (auto const &run : epstein_with_b_picard_runs) {
-			amrex::Print() << "[Damped Gyromotion][" << quokka::dust::resolvedRkSchemeName(run.scheme)
-				       << "] Relative L2 drift error = " << run.drift_l2_error << "\n";
-			amrex::Print() << "[Damped Gyromotion][" << quokka::dust::resolvedRkSchemeName(run.scheme)
-				       << "] Conservation error     = " << run.conservation_error << "\n";
-			if ((run.drift_l2_error > epstein_with_b_tol) || (run.conservation_error > conservation_tol)) {
-				passed = false;
-			}
-		}
-		for (auto const &run : epstein_with_b_frozen_runs) {
-			if (run.conservation_error > conservation_tol) {
-				passed = false;
-			}
-		}
-		for (auto const &point : dynamic_epstein_convergence) {
-			amrex::Print() << "[Dynamic Epstein Convergence][" << quokka::dust::resolvedRkSchemeName(point.scheme) << "] steps = " << point.steps
-				       << ", frozen error/order = " << point.frozen_error << "/" << point.frozen_order
-				       << ", Picard error/order = " << point.picard_error << "/" << point.picard_order << "\n";
-			if (point.steps == convergence_step_counts.back()) {
-				double const minimum_picard_order = (point.scheme == ResolvedRkScheme::GL4) ? 3.8 : 1.8;
-				if ((point.picard_order < minimum_picard_order) || (point.picard_error >= point.frozen_error)) {
-					passed = false;
-				}
-			}
-		}
-
-		double const dynamic_charge_drift_error = relativeDriftL2Error(dynamic_charge_picard_run, dynamic_charge_exact);
-		double const dynamic_charge_frozen_drift_error = relativeDriftL2Error(dynamic_charge_frozen_run, dynamic_charge_exact);
-		double const dynamic_charge_difference = maxRelativeHistoryDifference(dynamic_charge_picard_run, dynamic_charge_frozen_run);
-		double const final_drift = std::hypot(dynamic_charge_picard_run.wx_vec_.back(), dynamic_charge_picard_run.wy_vec_.back());
-		double const initial_charge = dynamicChargeFromDrift(initial_drift);
-		double const final_charge = dynamicChargeFromDrift(final_drift);
-		double const dynamic_charge_change = std::abs(final_charge - initial_charge);
-		bool const dynamic_charge_sign_changed = initial_charge * final_charge < 0.0;
-		double const dynamic_charge_conservation_error = maxConservationError(dynamic_charge_picard_run);
-		double const dynamic_charge_frozen_conservation_error = maxConservationError(dynamic_charge_frozen_run);
-		amrex::Print() << "[Dynamic Charge] Picard analytic drift error          = " << dynamic_charge_drift_error << "\n";
-		amrex::Print() << "[Dynamic Charge] Frozen-coefficient drift error    = " << dynamic_charge_frozen_drift_error << "\n";
-		amrex::Print() << "[Dynamic Charge] Picard/frozen solution difference = " << dynamic_charge_difference << "\n";
-		amrex::Print() << "[Dynamic Charge] Initial/final charge-to-mass ratio = " << initial_charge << ", " << final_charge << "\n";
-		amrex::Print() << "[Dynamic Charge] Charge-to-mass ratio change      = " << dynamic_charge_change << "\n";
-		amrex::Print() << "[Dynamic Charge] Conservation error               = " << dynamic_charge_conservation_error << "\n";
-		amrex::Print() << "[Dynamic Charge] Frozen-coefficient conservation error = " << dynamic_charge_frozen_conservation_error << "\n";
-		for (auto const &point : dynamic_charge_convergence) {
-			amrex::Print() << "[Dynamic Charge Convergence] steps = " << point.steps << ", frozen error/order = " << point.frozen_error << "/"
-				       << point.frozen_order << ", Picard error/order = " << point.picard_error << "/" << point.picard_order << "\n";
-		}
-		if (!dynamic_charge_sign_changed || (dynamic_charge_drift_error > dynamic_charge_drift_tol) ||
-		    (dynamic_charge_change < dynamic_charge_minimum_change) || (dynamic_charge_conservation_error > conservation_tol) ||
-		    (dynamic_charge_convergence.back().picard_order < dynamic_charge_minimum_order) ||
-		    (dynamic_charge_convergence.back().picard_error >= dynamic_charge_convergence.back().frozen_error)) {
+	const double radius = g_dust_grain_radius[0];
+	g_dust_grain_radius[0] = radius / 20.0;
+	passed = stiffDrift(history, reference, convergence, generate_plot_data) && passed;
+	g_dust_grain_radius[0] = radius;
+	for (auto scheme : {GirkScheme::GL4, GirkScheme::T2A1, GirkScheme::T1A2}) {
+		passed = checkConvergence<DustGyroEpsteinWithB>(convergence, scheme, damped) && passed;
+	}
+	passed = checkConvergence<DustGyroDynamicCharge>(convergence, GirkScheme::GL4, analyticDynamicChargeDrift) && passed;
+	if (generate_plot_data && amrex::ParallelDescriptor::IOProcessor()) {
+		history.close();
+		reference.close();
+		convergence.close();
+		if (!history || !reference || !convergence) {
+			amrex::Print() << "Failed to write dust gyromotion plot data.\n";
 			passed = false;
 		}
-
-		if (!passed) {
-			status = 1;
-			amrex::Print() << "\nTest FAILED: dust-gas gyromotion errors exceeded tolerance.\n";
-		} else {
-			amrex::Print() << "\nTest PASSED: dust-gas gyromotion matches analytic solutions.\n";
-		}
-		if (write_csv) {
-			const double alpha0 = computeInitialReciprocalStoppingTime();
-			writeCaseOutputs(epstein_no_b_runs, epstein_no_b_exact, "pure_damping", alpha0);
-			writeCaseOutputs(gyro_no_drag_runs, gyro_no_drag_exact, "undamped_gyromotion", GyroCaseParams<DustGyroNoDrag>::omega_L);
-			writeCaseOutputs(epstein_with_b_picard_runs, epstein_with_b_exact, "damped_gyromotion", alpha0);
-			writeDynamicChargeHistoryCsv(dynamic_charge_frozen_run, dynamic_charge_picard_run);
-			writeDynamicChargeExactCsv(dynamic_charge_picard_run);
-			writeDynamicChargeConvergenceCsv(dynamic_charge_convergence);
-			writeDynamicEpsteinHistoryCsv(epstein_with_b_frozen_runs, epstein_with_b_picard_runs, epstein_with_b_exact);
-			writeDynamicEpsteinConvergenceCsv(dynamic_epstein_convergence);
-			std::ofstream summary_file("dust_damped_gyromotion_summary.csv");
-			summary_file << std::setprecision(17);
-			summary_file << "case,scheme,drift_l2_error,amplitude_error,conservation_error\n";
-			writeSummaryCsv("pure_damping", epstein_no_b_runs, summary_file);
-			writeSummaryCsv("undamped_gyromotion", gyro_no_drag_runs, summary_file);
-			writeSummaryCsv("damped_gyromotion", epstein_with_b_picard_runs, summary_file);
-		}
 	}
-
+	int status = passed ? 0 : 1;
+	amrex::ParallelDescriptor::ReduceIntMax(status);
+	amrex::Print() << (status == 0 ? "Dust gyromotion test passed.\n" : "Dust gyromotion test failed.\n");
 	return status;
 }
