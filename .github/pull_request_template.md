@@ -10,3 +10,4 @@ _Before this pull request can be reviewed, all of these tasks should be complete
 - [ ] I have added a link to any related issues (if applicable; see above).
 - [ ] I have read the [Contributing Guide](https://github.com/quokka-astro/quokka/blob/development/CONTRIBUTING.md).
 - [ ] I have added tests for any new physics that this PR adds to the code.
+- [ ] *(For quokka-astro org members)* If this PR changes base modules affecting multiple problems, I have triggered the full GPU test suite by commenting `/symphony-lite run` (on the first line of a PR comment). The quick suite for changed problems runs automatically on every push.
