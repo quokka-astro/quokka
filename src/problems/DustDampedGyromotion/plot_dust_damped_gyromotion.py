@@ -158,9 +158,9 @@ def make_dynamic_trajectory_figure(history, reference, output_dir):
     fig, axes = plt.subplots(3, 2, figsize=(SINGLE_COLUMN_WIDTH, 5.35), sharex="row")
     fig.subplots_adjust(left=0.10, right=0.99, bottom=0.08, top=0.985, hspace=0.17, wspace=0.34)
     cases = (
-        ("constant_charge", "GL4", r"$t_{\rm s}(W),\ \xi=1,\ \Delta a=0$"),
-        ("dynamic_charge", "GL4", r"$t_{\rm s}(W),\ \xi(W),\ \Delta a=0$"),
-        ("stiff", "T1A2", r"$t_{\rm s}(W),\ \xi=1,\ \Delta a=10$"),
+        ("constant_charge", "GL4", r"$t_{\rm s}(W),\ \xi=1,\ |\Delta\boldsymbol{a}|=0$"),
+        ("dynamic_charge", "GL4", r"$t_{\rm s}(W),\ \xi(W),\ |\Delta\boldsymbol{a}|=0$"),
+        ("stiff", "T1A2", r"$t_{\rm s}(W),\ \xi=1,\ |\Delta\boldsymbol{a}|=10$"),
     )
     for row, (case, scheme, label) in enumerate(cases):
         reference_case = "damped_gyromotion" if case == "constant_charge" else case
@@ -213,8 +213,8 @@ def make_dynamic_error_figure(convergence, output_dir):
                       markerfacecolor=color if variable else "none", linestyle="--" if variable else "-", zorder=zorder)
 
     for ax, case, ylabel, label in (
-        (axes[0], "damped_gyromotion", r"$e_w$", r"GL4, $\Delta a=0$"),
-        (axes[1], "stiff", r"$e_{w,\mathrm{terminal}}$", r"T1A2, $\Delta a=10$"),
+        (axes[0], "damped_gyromotion", r"$e_w$", r"GL4, $|\Delta\boldsymbol{a}|=0$"),
+        (axes[1], "stiff", r"$e_{w,\mathrm{terminal}}$", r"T1A2, $|\Delta\boldsymbol{a}|=10$"),
     ):
         ax.set_xlabel(r"$\Delta t/t_{\rm s,0}$")
         ax.set_ylabel(ylabel)
