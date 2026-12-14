@@ -12,6 +12,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 
 DOUBLE_COLUMN_WIDTH = 6.9
@@ -148,12 +149,97 @@ def make_figure(history, analytic, output_dir, forced):
     return output
 
 
+def drift_solution(dt, ts, scheme, steps=None):
+    """CHC transverse drift from rest at full steps, or its fixed point."""
+    a, b = 1 / ts
+    rates, modes = np.linalg.eig([[2 * a, b], [a, 2 * b]])
+    z = -0.5 * dt * (1 + 1j) * rates
+    if scheme == "T2A1":
+        r = (1 - z / 2) / (1 - 1.5 * z + z**2)
+    else:
+        r = (1 - z) / (1 - 2 * z + 2 * z**2)
+    # In each mode W[n+1] = r^2 W[n] + dt r f, with f = (-1, -1) in species space.
+    fp = dt * r / (1 - r**2) * np.linalg.solve(modes, -np.ones(2))
+    if steps is None:
+        return modes @ fp
+    return (1 - r**(2 * np.arange(steps + 1)[:, None])) * fp @ modes.T
+
+
+def make_convergence_figure(history, output_dir):
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(3.4, 5.15))
+    fig.subplots_adjust(left=0.19, right=0.98, bottom=0.09, top=0.99, hspace=0.29)
+    damping = history[history["case"] == "damping_resolved"]
+    drift = history[history["case"] == "drift_stiff"]
+    ts = np.array([drift["ts1"][0], drift["ts2"][0]])
+    steady = -ts / (3 + 3j)
+    small = np.unique(damping["dt"])
+    large = np.unique(drift["dt"])
+    theory_dt = np.geomspace(large[0], large[-1], 250)
+
+    for scheme, color, marker in SCHEMES:
+        errors = []
+        for dt in small:
+            data = damping[(damping["scheme"] == scheme) & (damping["dt"] == dt)][1:]
+            # Velocities are positive and parallel to B. Exclude the initial state.
+            errors.append(sum(np.mean(np.abs((data[f"v{i}_0"] - data[f"exact_v{i}_0"]) / data[f"exact_v{i}_0"]))
+                              for i in range(3)))
+        orders = np.diff(np.log(errors)) / np.diff(np.log(small))
+        print(f"{scheme}: e_v = {np.array(errors)}, orders = {orders}")
+        top.loglog(small, errors, color=color, marker=marker, label=scheme)
+        if scheme not in ("T2A1", "T1A2"):
+            continue
+        measured = []
+        for dt in large:
+            data = drift[(drift["scheme"] == scheme) & (drift["dt"] == dt)]
+            v = np.array([data[f"v{i}_1"] + 1j * data[f"v{i}_2"] for i in range(3)])
+            w = (v[1:] - v[0]).T
+            discrete = drift_solution(dt, ts, scheme, len(data) - 1)
+            np.testing.assert_allclose(w, discrete, atol=1.e-12, rtol=0)
+            fp = drift_solution(dt, ts, scheme)
+            error = np.max(np.abs((w[-1] - steady) / steady))
+            gap = np.max(np.abs((w[-1] - fp) / steady))
+            print(f"{scheme}: dt = {dt:g}, terminal error = {error:.8e}, distance to fixed point = {gap:.3e}")
+            if not gap < 0.01 * error:
+                raise ValueError(f"{scheme} at dt={dt:g}: final drift is too far from the predicted fixed point")
+            measured.append(error)
+        predicted = [np.max(np.abs((drift_solution(dt, ts, scheme) - steady) / steady)) for dt in theory_dt]
+        bottom.loglog(theory_dt, predicted, color="black", linestyle="--")
+        bottom.loglog(large, measured, color=color, marker=marker, markerfacecolor="none", linestyle="none", label=scheme)
+
+    top.set_xticks([2e-4, 5e-4, 1e-3, 2e-3, 5e-3],
+                   labels=[r"$2\times10^{-4}$", r"$5\times10^{-4}$", r"$10^{-3}$", r"$2\times10^{-3}$", r"$5\times10^{-3}$"])
+    top.legend(loc="lower right", fontsize=8)
+    markers, _ = bottom.get_legend_handles_labels()
+    analytic = Line2D([], [], color="black", linestyle="--", label="analytic")
+    bottom.legend(handles=[analytic, *markers], loc="lower left", fontsize=8, handlelength=1.4)
+    for ax, ylabel, label in (
+        (top, r"$e_v$", r"$t_{s,1}=0.2,\ t_{s,2}=0.02,\ |\Delta\boldsymbol{a}|=0$"),
+        (bottom, r"$e_{w,\mathrm{terminal}}$", r"$t_{s,1}=0.2,\ t_{s,2}=2\times10^{-6},\ |\Delta\boldsymbol{a}|=1$"),
+    ):
+        ax.set_xlabel(r"$\Delta t$")
+        ax.set_ylabel(ylabel)
+        ax.tick_params(axis="x", labelsize=8)
+        ax.set_ylim(top=ax.get_ylim()[1] * (30 if ax is top else 10))
+        ax.text(0.04, 0.95, label, transform=ax.transAxes, va="top", fontsize=8,
+                bbox={"boxstyle": "round,pad=0.2", "facecolor": "0.92", "edgecolor": "none"})
+    path = output_dir / "dust_damping_and_drift_mhd_convergence.pdf"
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-dir', type=Path, default=Path.cwd())
     parser.add_argument('--output-dir', type=Path, default=Path.cwd())
+    parser.add_argument('--convergence', action='store_true', help='Plot the independent timestep sweeps.')
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    if args.convergence:
+        history = np.genfromtxt(args.data_dir / "dust_damping_and_drift_mhd_convergence.csv",
+                                delimiter=",", names=True, dtype=None, encoding="utf-8")
+        print(make_convergence_figure(history, args.output_dir))
+        return
     history = np.genfromtxt(args.data_dir / "dust_damping_and_drift_mhd_history.csv",
                             delimiter=",", names=True, dtype=None, encoding="utf-8")
     analytic = np.genfromtxt(args.data_dir / "dust_damping_and_drift_mhd_reference.csv",

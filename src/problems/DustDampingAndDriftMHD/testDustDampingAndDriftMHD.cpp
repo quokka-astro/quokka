@@ -9,6 +9,7 @@
 #include <complex>
 #include <fstream>
 #include <iomanip>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -97,8 +98,7 @@ auto exactState(double time) -> Sample
 }
 } // namespace uniform_dust
 
-struct DustDampingAndDriftMHD {
-};
+struct DustDampingAndDriftMHD {};
 
 template <> struct SimulationData<DustDampingAndDriftMHD> {
 	std::vector<uniform_dust::Sample> history;
@@ -126,8 +126,8 @@ using UniformHydro = HydroSystem<DustDampingAndDriftMHD>;
 constexpr int dust_stride = Physics_Indices<DustDampingAndDriftMHD>::numDustVarsPerGroup;
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustDampingAndDriftMHD>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingAndDriftMHD>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return {1.0 / uniform_dust::stopping_times[0], 1.0 / uniform_dust::stopping_times[1]};
 }
@@ -216,8 +216,8 @@ auto checkSourceTimescales() -> bool
 	const amrex::GpuArray<amrex::Real, 2> rates = {5.0, 5.0e5};
 	const amrex::GpuArray<amrex::Real, 2> zero = {0.0, 0.0};
 	auto const scales = Source::ComputeSourceTimescales(1.0, density, rates, rates, rates, rates);
-	bool passed = std::abs(scales.fast * std::sqrt(2.0) * (1.0e6 + 5.0) - 1.0) < 1.0e-14;
-	passed = passed && std::abs(scales.slow * std::sqrt(2.0) * 5.0 - 1.0) < 1.0e-14;
+	bool passed = std::abs(scales.fast * std::numbers::sqrt2 * (1.0e6 + 5.0) - 1.0) < 1.0e-14;
+	passed = passed && std::abs(scales.slow * std::numbers::sqrt2 * 5.0 - 1.0) < 1.0e-14;
 	passed = passed && Source::SelectGirkScheme(scales.fast * 0.5, scales) == Scheme::GL4;
 	passed = passed && Source::SelectGirkScheme(scales.fast, scales) == Scheme::T2A1;
 	passed = passed && Source::SelectGirkScheme(scales.slow, scales) == Scheme::T1A2;
@@ -235,7 +235,7 @@ auto checkSourceTimescales() -> bool
 }
 
 auto runDampingAndDrift(std::string const &case_name, double timestep, quokka::dust::GirkScheme expected_branch, quokka::dust::GirkScheme scheme,
-			std::ofstream &csv, std::ofstream &reference) -> int
+			std::ofstream &csv, std::ofstream &reference, double stop_time = 4.0) -> int
 {
 	using uniform_dust::exactState;
 	using uniform_dust::gas_acceleration_y;
@@ -250,7 +250,7 @@ auto runDampingAndDrift(std::string const &case_name, double timestep, quokka::d
 	sim.cflNumber_ = 1.0e6;
 	sim.dustGirkScheme_ = scheme;
 	sim.constantDt_ = timestep;
-	sim.stopTime_ = 4.0;
+	sim.stopTime_ = stop_time;
 	sim.plotfileInterval_ = -1;
 	sim.setInitialConditions();
 	recordUniformHistory(sim);
@@ -264,7 +264,7 @@ auto runDampingAndDrift(std::string const &case_name, double timestep, quokka::d
 		if (reference.is_open() && scheme == quokka::dust::GirkScheme::Automatic) {
 			std::vector<double> times;
 			for (int n = 0; n <= 1000; ++n) {
-				times.push_back(4.0 * n / 1000.0);
+				times.push_back(stop_time * n / 1000.0);
 			}
 			// Resolve the initial fast transient in the analytic curve only.
 			for (int n = 0; n < 200; ++n) {
@@ -330,11 +330,11 @@ auto runDampingAndDrift(std::string const &case_name, double timestep, quokka::d
 				const double wy = last.velocity[g + 1][1] - last.velocity[0][1];
 				const double wz = last.velocity[g + 1][2] - last.velocity[0][2];
 				final_drift_error =
-				    std::max(final_drift_error, std::hypot(wy + 0.5 * scale, wz - 0.5 * scale) / (std::abs(scale) / std::sqrt(2.0)));
+				    std::max(final_drift_error, std::hypot(wy + 0.5 * scale, wz - 0.5 * scale) / (std::abs(scale) / std::numbers::sqrt2));
 			}
 		}
 		// Check the actual step spacing, including the final step, rather than only the requested dt.
-		passed = passed && std::abs(sim.userData_.history.back().time - 4.0) < 1.0e-12;
+		passed = passed && std::abs(sim.userData_.history.back().time - stop_time) < 1.0e-12;
 		for (std::size_t n = 1; n < sim.userData_.history.size(); ++n) {
 			passed = passed && std::abs(sim.userData_.history[n].time - sim.userData_.history[n - 1].time - timestep) < 1.0e-12;
 		}
@@ -364,13 +364,20 @@ auto problem_main() -> int
 	using uniform_dust::stopping_times;
 	using Scheme = quokka::dust::GirkScheme;
 	bool generate_plot_data = false;
-	amrex::ParmParse("problem").query("generate_plot_data", generate_plot_data);
+	bool convergence = false;
+	amrex::ParmParse const pp("problem");
+	pp.query("generate_plot_data", generate_plot_data);
+	pp.query("generate_convergence_data", convergence);
 	std::ofstream csv;
 	std::ofstream reference;
-	if (generate_plot_data && amrex::ParallelDescriptor::IOProcessor()) {
-		csv.open("dust_damping_and_drift_mhd_history.csv");
-		reference.open("dust_damping_and_drift_mhd_reference.csv");
-		reference << std::setprecision(17) << "case,t,vg,vd1,vd2,w1_y,w1_z,w2_y,w2_z,gas_energy\n";
+	if ((generate_plot_data || convergence) && amrex::ParallelDescriptor::IOProcessor()) {
+		if (convergence) {
+			csv.open("dust_damping_and_drift_mhd_convergence.csv");
+		} else {
+			csv.open("dust_damping_and_drift_mhd_history.csv");
+			reference.open("dust_damping_and_drift_mhd_reference.csv");
+			reference << std::setprecision(17) << "case,t,vg,vd1,vd2,w1_y,w1_z,w2_y,w2_z,gas_energy\n";
+		}
 		csv << std::setprecision(17) << "case,scheme,t";
 		for (int fluid = 0; fluid < 3; ++fluid) {
 			for (int d = 0; d < 3; ++d) {
@@ -381,17 +388,48 @@ auto problem_main() -> int
 	}
 	int status = checkSourceTimescales() ? 0 : 1;
 	amrex::ParallelDescriptor::ReduceIntMax(status);
+	constexpr std::array schemes = {Scheme::GL4, Scheme::TP25Resolved, Scheme::T2A1, Scheme::T1A2};
+	constexpr amrex::GpuArray<double, 2> resolved = {0.2, 0.02};
+	constexpr amrex::GpuArray<double, 2> separated = {0.2, 2.0e-6};
+	if (convergence) {
+		stopping_times = resolved;
+		gas_acceleration_y = 0.0;
+		for (int const steps : {40, 86, 186, 400, 862}) {
+			for (auto const scheme : schemes) {
+				status = std::max(status, runDampingAndDrift("damping_resolved", 0.2 / steps, Scheme::GL4, scheme, csv, reference, 0.2));
+			}
+		}
+		stopping_times = separated;
+		gas_acceleration_y = 1.0;
+		// Compare the settled transverse drift at each dt, not transients at a common end time.
+		for (int n = -2; n <= 5; ++n) {
+			const double dt = std::pow(10.0, n / 3.0);
+			const int steps = dt < 10.0 ? 16 : 2;
+			for (auto const scheme : {Scheme::T2A1, Scheme::T1A2}) {
+				status = std::max(status, runDampingAndDrift("drift_stiff", dt, Scheme::T1A2, scheme, csv, reference, steps * dt));
+			}
+		}
+		if (amrex::ParallelDescriptor::IOProcessor()) {
+			csv.close();
+			if (!csv) {
+				amrex::Print() << "Failed to write convergence history.\n";
+				status = 1;
+			}
+		}
+		amrex::ParallelDescriptor::ReduceIntMax(status);
+		return status;
+	}
 	const std::array<char const *, 3> regimes = {"resolved", "mixed", "stiff"};
 	const std::array<double, 3> timesteps = {0.005, 0.1, 0.5};
 	const std::array<Scheme, 3> branches = {Scheme::GL4, Scheme::T2A1, Scheme::T1A2};
 	for (int regime = 0; regime < 3; ++regime) {
-		stopping_times = regime == 0 ? amrex::GpuArray<double, 2>{0.2, 0.02} : amrex::GpuArray<double, 2>{0.2, 2.0e-6};
+		stopping_times = regime == 0 ? resolved : separated;
 		for (bool const forced : {false, true}) {
 			gas_acceleration_y = forced ? 1.0 : 0.0;
 			const std::string case_name = std::string(forced ? "drift_" : "damping_") + regimes[regime];
 			status = std::max(status, runDampingAndDrift(case_name, timesteps[regime], branches[regime], Scheme::Automatic, csv, reference));
 			if (generate_plot_data) {
-				for (auto scheme : {Scheme::GL4, Scheme::TP25Resolved, Scheme::T2A1, Scheme::T1A2}) {
+				for (auto const scheme : schemes) {
 					status = std::max(status, runDampingAndDrift(case_name, timesteps[regime], branches[regime], scheme, csv, reference));
 				}
 			}

@@ -27,3 +27,6 @@ max_timesteps = 1000
 
 # Run all schemes and write CSV data for plotting.
 # problem.generate_plot_data = true
+
+# Run only the paper timestep sweeps and write the convergence history.
+# problem.generate_convergence_data = true
