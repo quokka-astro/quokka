@@ -9,8 +9,8 @@
 ///
 /// Once per hydro step and level, before the radiation substeps, BuildHotMask labels each cell hot if its photochemistry-EOS temperature is at or
 /// above hot_gas_threshold_temperature, and ComputeHotGasCooling sets each hot cell fully ionized and integrates its internal energy over the hydro
-/// step with the rate of the resampled (rho, e_int) cooling table (as cooling.enabled does), photoelectric heating and cosmic-ray heating. computePhotoChemistry then skips the burn in hot cells and
-/// attenuates their chemical bands by dust only.
+/// step with the rate of the resampled (rho, e_int) cooling table (as cooling.enabled does), photoelectric heating and cosmic-ray heating.
+/// computePhotoChemistry then skips the burn in hot cells and attenuates their chemical bands by dust only.
 
 #include <array>
 #include <cmath>
@@ -116,8 +116,7 @@ template <typename problem_t> auto HeatingOnlyParams() -> typename ISMNetwork<pr
 /// fraction X has n_H = rho X / m_p, so this is n_H m_p / X. The model gas of the network is pure hydrogen (rho = n_H m_H), so the table reads
 /// it as the gas of the same n_H with helium added: its specific energy E_int / table_rho and its temperature count the helium particles, as in a
 /// run with cooling.enabled and the same table.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto HotGasTableDensity(amrex::Real nH, quokka::ResampledCooling::resampledGpuConstTables const &tables)
-    -> amrex::Real
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto HotGasTableDensity(amrex::Real nH, quokka::ResampledCooling::resampledGpuConstTables const &tables) -> amrex::Real
 {
 	return nH * C::m_p / tables.cloudy_H_mass_fraction;
 }
@@ -132,13 +131,13 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto HotGasTableDensity(amrex::Real nH,
 /// network adds. At or below T_cool_min, or at the bottom of the table's e_int range, the table term can only heat (net cooling is set to zero), so
 /// that cooling cannot drive T below T_cool_min: without a heating source a cell with t_cool << dt would otherwise reach E_int = 0.
 template <typename problem_t> struct HotGasCoolingRHS {
-	amrex::Real rho;						 ///< gas density [g cm^-3]
-	amrex::Real table_rho;						 ///< density at which the table is read (HotGasTableDensity) [g cm^-3]
-	NumberDensities<problem_t> xn;					 ///< species number densities, fully ionized [cm^-3]
-	amrex::Real G0;							 ///< FUV field [Habing units]
-	amrex::Real T_cool_min;						 ///< no net cooling at or below this temperature [K]: max(temperature_floor, T_CMB)
-	typename ISMNetwork<problem_t>::Params heating_params;		 ///< the network's parameters, with its cooling off (HeatingOnlyParams)
-	quokka::ResampledCooling::resampledGpuConstTables tables;	 ///< the resampled cooling table, without photoelectric heating
+	amrex::Real rho;					  ///< gas density [g cm^-3]
+	amrex::Real table_rho;					  ///< density at which the table is read (HotGasTableDensity) [g cm^-3]
+	NumberDensities<problem_t> xn;				  ///< species number densities, fully ionized [cm^-3]
+	amrex::Real G0;						  ///< FUV field [Habing units]
+	amrex::Real T_cool_min;					  ///< no net cooling at or below this temperature [K]: max(temperature_floor, T_CMB)
+	typename ISMNetwork<problem_t>::Params heating_params;	  ///< the network's parameters, with its cooling off (HeatingOnlyParams)
+	quokka::ResampledCooling::resampledGpuConstTables tables; ///< the resampled cooling table, without photoelectric heating
 
 	/// The internal energy density [erg cm^-3] at temperature T of the photochemistry EOS, the temperature that temperature_floor bounds elsewhere.
 	[[nodiscard]] AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto InternalEnergy(amrex::Real T) const -> amrex::Real
