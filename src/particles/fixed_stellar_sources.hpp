@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-#ifndef QUOKKA_FIXED_DISK_SOURCES_HPP_
-#define QUOKKA_FIXED_DISK_SOURCES_HPP_
+#ifndef FIXED_STELLAR_SOURCES_HPP_
+#define FIXED_STELLAR_SOURCES_HPP_
 
 #include "AMReX_ParallelDescriptor.H"
 #include "AMReX_ParmParse.H"

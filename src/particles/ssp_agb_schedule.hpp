@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-#ifndef QUOKKA_FIXED_AGB_SCHEDULE_HPP_
-#define QUOKKA_FIXED_AGB_SCHEDULE_HPP_
+#ifndef SSP_AGB_SCHEDULE_HPP_
+#define SSP_AGB_SCHEDULE_HPP_
 
-/// \file fixed_agb_schedule.hpp
+/// \file ssp_agb_schedule.hpp
 /// \brief Retry unresolved fixed-source AGB returns within a caller-supplied time limit.
 ///
 /// Reintegrate from the last successful commit at every step. Only an unresolved density increment
@@ -11,7 +11,7 @@
 /// Errors leave the clocks and transfer unchanged. The caller must mark the last step as final and
 /// check the result before writing a completed simulation.
 
-#include "particles/fixed_agb_transfer.hpp"
+#include "particles/ssp_agb_feedback.hpp"
 
 #include <array>
 #include <cmath>

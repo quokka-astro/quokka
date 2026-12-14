@@ -4,7 +4,7 @@
 
 #include "QuokkaSimulation.hpp"
 #include "hydro/hydro_system.hpp"
-#include "particles/fixed_disk_sources.hpp"
+#include "particles/fixed_stellar_sources.hpp"
 
 #include <algorithm>
 #include <cmath>

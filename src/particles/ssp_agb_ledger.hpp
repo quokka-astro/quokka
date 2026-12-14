@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-#ifndef QUOKKA_FIXED_AGB_RETURN_HPP_
-#define QUOKKA_FIXED_AGB_RETURN_HPP_
+#ifndef SSP_AGB_LEDGER_HPP_
+#define SSP_AGB_LEDGER_HPP_
 
-/// \file fixed_agb_return.hpp
+/// \file ssp_agb_ledger.hpp
 /// \brief Source-side AGB yields from one or more coeval populations, before spatial deposition.
 ///
 /// A single SSP has a common clock, metallicity and surviving fraction. Its return per gram of
@@ -10,8 +10,8 @@
 /// immutable initial catalogue separate from this model ledger. Realized mesh debits, wind
 /// coupling and other channels require a separate transaction at the point of deposition.
 
-#include "particles/fixed_agb_increment.hpp"
-#include "particles/fixed_disk_sources.hpp"
+#include "particles/fixed_stellar_sources.hpp"
+#include "particles/ssp_agb_increment.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -66,15 +66,15 @@ class AGBLedger
 		if (!detail::allValid(valid)) {
 			return "invalid AGB source, model, isotope layout or starting time";
 		}
-		std::vector<Release> replay(disk.groupCount());
+		std::vector<ssp_response::Release> replay(disk.groupCount());
 		bool covered = true;
 		for (std::size_t k = 0; k < replay.size(); ++k) {
 			auto const &c = disk.groupConfig(k);
-			Release capacity;
+			ssp_response::Release capacity;
 			const double age = c.age + elapsed;
 			covered = covered && (elapsed == 0. || age > c.age) &&
-				  agbIncrement(view, c.age, model.ages.back(), c.metallicity, 1., c.survivingFraction, capacity).empty() &&
-				  agbIncrement(view, c.age, age, c.metallicity, 1., c.survivingFraction, replay[k]).empty();
+				  ssp_response::agbIncrement(view, c.age, model.ages.back(), c.metallicity, 1., c.survivingFraction, capacity).empty() &&
+				  ssp_response::agbIncrement(view, c.age, age, c.metallicity, 1., c.survivingFraction, replay[k]).empty();
 		}
 		if (!detail::allValid(covered)) {
 			return "AGB age outside table or insufficient surviving mass";
@@ -112,16 +112,16 @@ class AGBLedger
 			return "discontinuous, unresolved or inconsistent AGB clock";
 		}
 		const auto view = table_.get().hostView();
-		std::vector<Release> interval(cumulative_.size());
-		std::vector<Release> total(cumulative_.size());
+		std::vector<ssp_response::Release> interval(cumulative_.size());
+		std::vector<ssp_response::Release> total(cumulative_.size());
 		bool valid = true;
 		for (std::size_t k = 0; k < cumulative_.size(); ++k) {
 			auto const &c = disk_.get().groupConfig(k);
 			const double age0 = c.age + begin;
 			const double age1 = c.age + end;
 			const double available = c.survivingFraction - cumulative_[k].mass;
-			valid = valid && age1 > age0 && agbIncrement(view, age0, age1, c.metallicity, 1., available, interval[k]).empty() &&
-				agbIncrement(view, c.age, age1, c.metallicity, 1., c.survivingFraction, total[k]).empty() &&
+			valid = valid && age1 > age0 && ssp_response::agbIncrement(view, age0, age1, c.metallicity, 1., available, interval[k]).empty() &&
+				ssp_response::agbIncrement(view, c.age, age1, c.metallicity, 1., c.survivingFraction, total[k]).empty() &&
 				total[k].mass >= cumulative_[k].mass;
 		}
 		if (!detail::allValid(valid)) {
@@ -150,15 +150,15 @@ class AGBLedger
 		const double f = cumulative_[k].mass;
 		return f < 0.5 * s ? row[3] - row[4] * f : row[4] * (s - f);
 	}
-	[[nodiscard]] auto cumulative(std::size_t group) const -> Release const & { return cumulative_.at(group); }
+	[[nodiscard]] auto cumulative(std::size_t group) const -> ssp_response::Release const & { return cumulative_.at(group); }
 	[[nodiscard]] auto hasInterval() const -> bool { return !last_.empty(); }
-	[[nodiscard]] auto lastRelease(std::size_t id) const -> Release
+	[[nodiscard]] auto lastRelease(std::size_t id) const -> ssp_response::Release
 	{
 		if (!hasInterval()) {
 			ssp_response::fail("no AGB interval has been processed since initialization or restart");
 		}
 		const double birth = disk_.get().rows().at(id)[4];
-		Release result = last_[disk_.get().groupIndex(id)];
+		ssp_response::Release result = last_[disk_.get().groupIndex(id)];
 		result.mass *= birth;
 		for (auto &m : result.isotopes) {
 			m *= birth;
@@ -167,7 +167,7 @@ class AGBLedger
 	}
 
       private:
-	static auto encode(YAML::Node const &identity, double elapsed, std::vector<Release> const &total) -> YAML::Node
+	static auto encode(YAML::Node const &identity, double elapsed, std::vector<ssp_response::Release> const &total) -> YAML::Node
 	{
 		YAML::Node node;
 		node["identity"] = YAML::Clone(identity);
@@ -187,8 +187,8 @@ class AGBLedger
 	std::reference_wrapper<ssp_response::DeviceTable const> table_;
 	YAML::Node identity_;
 	double elapsed_ = 0.;
-	std::vector<Release> cumulative_;
-	std::vector<Release> last_;
+	std::vector<ssp_response::Release> cumulative_;
+	std::vector<ssp_response::Release> last_;
 	bool ready_ = false;
 };
 } // namespace quokka::fixed_disk

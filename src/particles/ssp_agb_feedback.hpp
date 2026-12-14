@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-#ifndef QUOKKA_FIXED_AGB_TRANSFER_HPP_
-#define QUOKKA_FIXED_AGB_TRANSFER_HPP_
+#ifndef SSP_AGB_FEEDBACK_HPP_
+#define SSP_AGB_FEEDBACK_HPP_
 
-/// \file fixed_agb_transfer.hpp
+/// \file ssp_agb_feedback.hpp
 /// \brief A fixed-source AGB transaction with periodic xy and periodic or open z. The input catalogue is immutable.
 /// The particles hold the actual remaining mass. The SSP ledger tracks the unrounded model.
 
 #include "AMReX_ParReduce.H"
-#include "particles/fixed_agb_deposition.hpp"
-#include "particles/fixed_agb_return.hpp"
+#include "particles/ssp_agb_deposition.hpp"
+#include "particles/ssp_agb_ledger.hpp"
 
 #include <array>
 #include <bit>

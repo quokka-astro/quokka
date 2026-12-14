@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-/// \file testFixedAGBReturn.cpp
+/// \file testSSPAGBReturn.cpp
 /// \brief Source-only test. No mesh deposition, gas evolution or physical yield selection.
 #include "AMReX_Print.H"
-#include "particles/fixed_agb_return.hpp"
+#include "particles/ssp_agb_increment.hpp"
+#include "particles/ssp_agb_ledger.hpp"
 #include "util/time_units.hpp"
 
 #include <cmath>
@@ -31,18 +32,18 @@ auto fixture() -> ssp::Table
 
 void checkSingleSource(ssp::View const &view)
 {
-	disk::Release out;
-	AMREX_ALWAYS_ASSERT(disk::agbIncrement(view, start, start, 0.014, 32., 0., out).empty());
+	ssp::Release out;
+	AMREX_ALWAYS_ASSERT(ssp::agbIncrement(view, start, start, 0.014, 32., 0., out).empty());
 	AMREX_ALWAYS_ASSERT(out.mass == 0. && out.isotopes == std::vector<double>(2, 0.));
-	AMREX_ALWAYS_ASSERT(disk::agbIncrement(view, start, start + 2 * dt, 0.014, 32., 3., out).empty());
+	AMREX_ALWAYS_ASSERT(ssp::agbIncrement(view, start, start + 2 * dt, 0.014, 32., 3., out).empty());
 	AMREX_ALWAYS_ASSERT(out.mass == 3. && out.isotopes[0] == 0.5 && out.isotopes[1] == 0.1875);
-	AMREX_ALWAYS_ASSERT(!disk::agbIncrement(view, start, start + 2 * dt, 0.014, 32., 2.99, out).empty());
-	AMREX_ALWAYS_ASSERT(!disk::agbIncrement(view, start, start + dt, std::nextafter(0.014, 1.), 32., 30., out).empty());
-	AMREX_ALWAYS_ASSERT(!disk::agbIncrement(view, start + dt, start, 0.014, 32., 30., out).empty());
-	AMREX_ALWAYS_ASSERT(!disk::agbIncrement(view, start, start + dt, 0.014, std::numeric_limits<double>::quiet_NaN(), 30., out).empty());
+	AMREX_ALWAYS_ASSERT(!ssp::agbIncrement(view, start, start + 2 * dt, 0.014, 32., 2.99, out).empty());
+	AMREX_ALWAYS_ASSERT(!ssp::agbIncrement(view, start, start + dt, std::nextafter(0.014, 1.), 32., 30., out).empty());
+	AMREX_ALWAYS_ASSERT(!ssp::agbIncrement(view, start + dt, start, 0.014, 32., 30., out).empty());
+	AMREX_ALWAYS_ASSERT(!ssp::agbIncrement(view, start, start + dt, 0.014, std::numeric_limits<double>::quiet_NaN(), 30., out).empty());
 	AMREX_ALWAYS_ASSERT(out.mass == 3. && out.isotopes[0] == 0.5 && out.isotopes[1] == 0.1875);
 	const double tiny = std::nextafter(start, start + dt);
-	AMREX_ALWAYS_ASSERT(disk::agbIncrement(view, start, tiny, 0.014, 32., 30., out).empty());
+	AMREX_ALWAYS_ASSERT(ssp::agbIncrement(view, start, tiny, 0.014, 32., 30., out).empty());
 	AMREX_ALWAYS_ASSERT(std::abs(out.mass / (2. * (tiny - start) / dt) - 1.) < 1.e-14);
 }
 

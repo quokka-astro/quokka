@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
-/// \file testFixedAGBDeposit.cpp
+/// \file testSSPAGBDeposition.cpp
 /// \brief Deposition with periodic xy and periodic or open z. No hydro advance, cooling, gravity or other feedback.
-/// The response is an artificial fixture unless old_agb.table names an external K16 file (particles/fixed_agb_k16.hpp).
+/// The response is an artificial fixture unless old_agb.table names an external K16 file (particles/ssp_agb_k16.hpp).
 /// The population, the gas and the wind are artificial test values in both cases.
 #include "AMReX_VisMF.H"
 #include "QuokkaSimulation.hpp"
-#include "particles/fixed_agb_k16.hpp"
-#include "particles/fixed_agb_schedule.hpp"
-#include "particles/fixed_agb_transfer.hpp"
+#include "particles/ssp_agb_feedback.hpp"
+#include "particles/ssp_agb_k16.hpp"
+#include "particles/ssp_agb_schedule.hpp"
 #include "util/time_units.hpp"
 
 #include <cmath>
@@ -25,6 +25,7 @@ namespace
 {
 using DiskHydro = HydroSystem<DepositProblem>;
 namespace disk = quokka::fixed_disk;
+namespace ssp = quokka::ssp_response;
 using Transfer = disk::AGBTransfer<DepositProblem>;
 constexpr double dt = quokka::Myr_in_s;
 constexpr double start = 5. * quokka::Gyr_in_s;
@@ -119,7 +120,7 @@ void checkRejection(Transfer &transfer, disk::Particles &pc, amrex::MultiFab &st
 void require(bool ok, std::string const &what)
 {
 	if (!ok) {
-		quokka::ssp_response::fail("FixedAGBDeposit: " + what);
+		ssp::fail("SSPAGBDeposition: " + what);
 	}
 }
 
@@ -217,23 +218,23 @@ void checkSchedule(Transfer &transfer, disk::Particles &pc, amrex::MultiFab &sta
 
 // Read the external table named by old_agb.table. The contents are pinned and the isotopes are chosen by name:
 // any other text and any duplicate or unknown name must be rejected and must leave the caller's table alone.
-auto loadK16(std::string const &path, std::vector<std::string> const &layout) -> quokka::ssp_response::Table
+auto loadK16(std::string const &path, std::vector<std::string> const &layout) -> ssp::Table
 {
-	using quokka::ssp_response::hash;
+	using ssp::hash;
 	require(layout.size() == 2, "this driver needs exactly two isotope slots");
-	quokka::ssp_response::Table table;
-	const auto error = disk::readK16(path, layout, table);
+	ssp::Table table;
+	const auto error = ssp::readK16(path, layout, table);
 	require(error.empty(), error);
 	require(table.ages.front() == 300. * quokka::Myr_in_s && table.ages.back() == 12185. * quokka::Myr_in_s && table.F_mass.front() == 0. &&
-		    table.isotopes == layout && table.metallicities == std::vector<double>{disk::k16_metallicity},
+		    table.isotopes == layout && table.metallicities == std::vector<double>{ssp::k16_metallicity},
 		"unexpected domain or layout of the table");
 	std::ifstream stream(path, std::ios::binary);
 	const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
 	const auto rejects = [&](std::string const &changed, std::vector<std::string> const &names) {
 		auto probe = table;
-		return !disk::k16Table(changed, names, probe).empty() && hash(probe) == hash(table);
+		return !ssp::k16Table(changed, names, probe).empty() && hash(probe) == hash(table);
 	};
-	require(text.size() == disk::k16_bytes, "could not reread the complete K16 table");
+	require(text.size() == ssp::k16_bytes, "could not reread the complete K16 table");
 	auto digit = text; // one digit of the last number
 	digit[digit.size() - 2] = digit[digit.size() - 2] == '1' ? '2' : '1';
 	require(rejects(digit, layout) && rejects(text.substr(0, text.size() - 1), layout) && rejects(text + "\n", layout) && rejects("", layout),
@@ -241,12 +242,12 @@ auto loadK16(std::string const &path, std::vector<std::string> const &layout) ->
 	require(rejects(text, {layout[0], layout[0]}) && rejects(text, {"C12", "c12"}) && rejects(text, {"C12", "Fe999"}) && rejects(text, {"C12", ""}) &&
 		    rejects(text, {"C12", "returned_Msun"}) && rejects(text, {"C12", "lifetime_yr"}),
 		"a duplicate or unknown isotope was accepted");
-	quokka::ssp_response::Table probe;
+	ssp::Table probe;
 
 	// The order of the layout is the order of the table, and it is part of the identity.
 	const std::vector<std::string> reversed(layout.rbegin(), layout.rend());
 	const auto nA = static_cast<std::ptrdiff_t>(table.ages.size());
-	require(disk::k16Table(text, reversed, probe).empty() && hash(probe) != hash(table) && probe.F_mass == table.F_mass &&
+	require(ssp::k16Table(text, reversed, probe).empty() && hash(probe) != hash(table) && probe.F_mass == table.F_mass &&
 		    std::equal(probe.F_iso.begin(), probe.F_iso.begin() + nA, table.F_iso.begin() + nA) &&
 		    std::equal(probe.F_iso.begin() + nA, probe.F_iso.end(), table.F_iso.begin()),
 		"the reversed layout does not reverse the isotope columns");
@@ -263,7 +264,7 @@ auto outside(YAML::Node const &snapshot, bool openZ) -> std::array<double, 3>
 	}
 	const auto m = snapshot["outside_g"].as<std::array<double, 6>>();
 	for (const int b : {0, 3}) {
-		require(m[b] >= 0. && m[b + 1] >= 0. && m[b + 2] >= 0. && m[b + 1] + m[b + 2] <= m[b] * (1. + quokka::ssp_response::isotope_budget_rtol),
+		require(m[b] >= 0. && m[b + 1] >= 0. && m[b + 2] >= 0. && m[b + 1] + m[b + 2] <= m[b] * (1. + ssp::isotope_budget_rtol),
 			"invalid exterior budget");
 	}
 	return {m[0] + m[3], m[1] + m[4], m[2] + m[5]};
@@ -311,7 +312,7 @@ void checkGroups(Transfer &transfer, disk::Particles &pc, amrex::MultiFab &state
 
 // Real table, after the three intervals (0, dt/2], (dt/2, dt], (dt, 2 dt]: the debit of every source, the model
 // ledger and the masses on the mesh must be the increments of the table from the initial age.
-void checkK16(disk::Population const &pop, quokka::ssp_response::DeviceTable const &table, YAML::Node const &final, amrex::MultiFab const &state, double volume,
+void checkK16(disk::Population const &pop, ssp::DeviceTable const &table, YAML::Node const &final, amrex::MultiFab const &state, double volume,
 	      std::array<double, 3> const &lost)
 {
 	const auto view = table.hostView();
@@ -328,7 +329,7 @@ void checkK16(disk::Population const &pop, quokka::ssp_response::DeviceTable con
 		birthMax = std::max(birthMax, row[4]);
 		birthSum += row[4];
 	}
-	// A source deposits within 62.5 quanta of its release in every interval (fixed_agb_deposition.hpp); allow twice
+	// A source deposits within 62.5 quanta of its release in every interval (ssp_agb_deposition.hpp); allow twice
 	// that, and the rounding of the balance.
 	double quanta = 0.;
 	for (const auto &[begin, end] : {std::pair{0., dt / 2}, std::pair{dt / 2, dt}, std::pair{dt, 2 * dt}}) {
@@ -364,8 +365,8 @@ void checkK16(disk::Population const &pop, quokka::ssp_response::DeviceTable con
 		require(state.min(comp) == 1.e-28 && state.max(comp) == 1.e-28, "a scalar of another channel changed");
 	}
 	amrex::Print() << std::format("K16 table {} hash {} layout {} {}: age {:.17g} s, returned fraction {:.17g}, isotope fractions {:.17g} {:.17g}\n",
-				      table.table().model_id, quokka::ssp_response::hash(table.table()), table.table().isotopes[0], table.table().isotopes[1],
-				      c.age, fm, fi[0], fi[1])
+				      table.table().model_id, ssp::hash(table.table()), table.table().isotopes[0], table.table().isotopes[1], c.age, fm, fi[0],
+				      fi[1])
 		       << std::format("K16 inventory loss {:.17g} g of birth mass {:.17g} g: relative to the table {:.3e}, largest of a source {:.3e}; "
 				      "combined tracer relative to the table {:.3e}, combined tracer minus inventory loss {:.3e} g (bound {:.3e} g)\n",
 				      total, birthSum, total / (birthSum * fm) - 1., worst, tracer / (birthSum * fm) - 1., tracer - total,
@@ -399,15 +400,15 @@ auto problem_main() -> int
 	pop.initialize(geom, meta, restart);
 	auto pc = pop.distribute(geom, dm, grids);
 	AMREX_ALWAYS_ASSERT(pc != nullptr);
-	const quokka::ssp_response::Table fixture{.model_id = "test-only",
-						  .covers = "AGB",
-						  .ages = {start, start + dt / 2, start + dt, start + 2 * dt},
-						  .metallicities = {0.014},
-						  .isotopes = {"C12", "N14"},
-						  .F_mass = {.125, .125, .15625, .21875},
-						  .F_iso = {0., 0., 1. / 256, 4. / 256, 0., 0., 1. / 512, 3. / 512},
-						  .provenance = "artificial deposition test"};
-	const quokka::ssp_response::DeviceTable table(real ? loadK16(path, layout) : fixture);
+	const ssp::Table fixture{.model_id = "test-only",
+				 .covers = "AGB",
+				 .ages = {start, start + dt / 2, start + dt, start + 2 * dt},
+				 .metallicities = {0.014},
+				 .isotopes = {"C12", "N14"},
+				 .F_mass = {.125, .125, .15625, .21875},
+				 .F_iso = {0., 0., 1. / 256, 4. / 256, 0., 0., 1. / 512, 3. / 512},
+				 .provenance = "artificial deposition test"};
+	const ssp::DeviceTable table(real ? loadK16(path, layout) : fixture);
 	if (real) {
 		// Check the full two-step window before writing any checkpoint.
 		const auto &config = pop.config();
@@ -415,7 +416,7 @@ auto problem_main() -> int
 			    table.hostView().inDomain(config.age + 2. * dt, config.metallicity),
 			"K16 requires an initial age of 300-12180 Myr, Z=0.014 and table coverage for both steps");
 		// Readable identity of the response next to the ledger, which stores the same hash.
-		const auto identity = quokka::ssp_response::hash(table.table());
+		const auto identity = ssp::hash(table.table());
 		if (restart) {
 			require(std::as_const(meta)["agb_response"]["table_hash"].as<std::uint64_t>(0) == identity,
 				"the checkpoint was written with another table");

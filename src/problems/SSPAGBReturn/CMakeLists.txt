@@ -1,0 +1,16 @@
+if(AMReX_SPACEDIM EQUAL 3)
+    quokka_add_problem(JOB_NAME SSPAGBReturn ADD_TEST OFF)
+    set(group_input ${QuokkaCode_SOURCE_DIR}/inputs/SSPAGBDeposition.toml)
+    set(single_input ${QuokkaCode_SOURCE_DIR}/inputs/SSPAGBReturn.toml)
+    add_test(NAME SSPAGBReturn_groups COMMAND SSPAGBReturn ${group_input} ${QuokkaTestParams})
+    add_test(NAME SSPAGBReturn COMMAND SSPAGBReturn ${single_input} ${QuokkaTestParams})
+    set_tests_properties(SSPAGBReturn PROPERTIES FIXTURES_SETUP agb_checkpoint)
+    add_test(NAME SSPAGBReturn_restart COMMAND SSPAGBReturn ${single_input} test.restart=1 ${QuokkaTestParams})
+    set_tests_properties(SSPAGBReturn_restart PROPERTIES FIXTURES_REQUIRED agb_checkpoint)
+    if(AMReX_MPI AND MPIEXEC_EXECUTABLE)
+        add_test(NAME SSPAGBReturn_restart_mpi
+            COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+                $<TARGET_FILE:SSPAGBReturn> ${MPIEXEC_POSTFLAGS} ${single_input} test.restart=1 ${QuokkaTestParams})
+        set_tests_properties(SSPAGBReturn_restart_mpi PROPERTIES FIXTURES_REQUIRED agb_checkpoint PROCESSORS 2)
+    endif()
+endif()

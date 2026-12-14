@@ -62,16 +62,18 @@ A rejection test passes only if the run ends through the intended `amrex::Abort`
 
 ## Fixed stellar disk and AGB return (beta)
 
-The 3D test problems use a separate, non-gravitating catalogue. Sources stay at their initial
-positions. Existing simulation drivers do not read these settings.
+The K16 table reader and the single-SSP increment in `quokka::ssp_response` are independent of source positions.
+The source catalogue, AGB ledger, mesh transfer and release schedule in `quokka::fixed_disk` use fixed positions.
+
+The 3D test problems use a separate, non-gravitating catalogue. Existing simulation drivers do not read these settings.
 
 - Set `old_stars.enabled = 1` and provide a nonnegative `seed`, `surface_density_Msun_pc2`
   (present-day mass of the full vertical column per unit area) and `particle_mass_Msun`
   (target present-day source mass) under `old_stars`. The optional `midplane_z` is in cm and defaults to zero.
 - For a single population, specify `age` in seconds or as a time expression, `metallicity` as a mass
   fraction, `scale_height_pc` and `surviving_fraction` (current mass divided by birth mass).
-  See `inputs/FixedAGBReturn.toml`.
-- For multiple populations, replace those four fields with the arrays in `inputs/FixedAGBGroups.toml`.
+  See `inputs/SSPAGBReturn.toml`.
+- For multiple populations, replace those four fields with the arrays in `inputs/SSPAGBDeposition.toml`.
   Set `old_stars.cohorts.n` to 1 through 64 and supply strictly increasing, nonnegative IDs.
   The positive `current_mass_weight` values sum to one. Given formed masses and survival fractions,
   multiply each formed mass by its surviving fraction before normalizing the weights.
@@ -83,13 +85,13 @@ The tests specify the tracked isotope order in `old_agb.isotopes` and use synthe
 On restart the catalogue, response, isotope order, prior losses and elapsed time must agree.
 
 ```bash
-./scripts/bash/quokka build -d 3d FixedStellarDisk FixedAGBReturn
-./scripts/bash/quokka run -d 3d --filter '^Fixed(StellarDisk|AGBReturn)' -j 2
+./scripts/bash/quokka build -d 3d FixedStellarDisk SSPAGBReturn
+./scripts/bash/quokka run -d 3d --filter '^(FixedStellarDisk|SSPAGBReturn)' -j 2
 ```
 
 ## AGB deposition on a test mesh (beta)
 
-`FixedAGBDeposit` checks a single level of cell-centred, double-precision gas in CGS units.
+`SSPAGBDeposition` checks a single level of cell-centred, double-precision gas in CGS units.
 The integer domain starts at zero. Use cubic cells, at least five per axis, periodic x and y,
 and periodic or open z. The test does not advance hydrodynamics or enable MHD.
 The existing chemical feedback Wendland C2 kernel has a two-cell radius. The transfer allocates
@@ -108,15 +110,18 @@ absolute density addition errors against the in-box mass increment with a relati
 wait in seconds from the first rejection and must check for a successful final settlement. Zero
 disables deferral. Restart requires both the transfer and schedule records when using this option.
 
+Running `SSPAGBDeposition` with its default input checks two age groups. The single-group tests use
+`inputs/SSPAGBReturn.toml` for both the source ledger and the mesh transfer.
+
 The default tests use synthetic data. To run the additional K16 tests, point the CMake variable
 `QUOKKA_FIXED_AGB_K16_TABLE` at the absolute path of the external `K16_Z014_v2` extract.
-The tests pass it as `old_agb.table`. The file format and digest are in `src/particles/fixed_agb_k16.hpp`.
+The tests pass it as `old_agb.table`. The file format and digest are in `src/particles/ssp_agb_k16.hpp`.
 No yield data are bundled or downloaded. The optional reader uses total ejecta at Z = 0.014 from
 Karakas & Lugaro (2016), a Kroupa IMF normalized to the full birth mass from 0.1 to 100 solar masses,
 and returns material at the tabulated lifetime. Its age domain is 0.300 to 12.185 Gyr. Select two
 isotopes for this test layout. An unrecognized table or isotope fails validation.
 
 ```bash
-./scripts/bash/quokka build -d 3d FixedAGBDeposit
-./scripts/bash/quokka run -d 3d --filter '^FixedAGBDeposit' -j 2
+./scripts/bash/quokka build -d 3d SSPAGBDeposition
+./scripts/bash/quokka run -d 3d --filter '^SSPAGBDeposition' -j 2
 ```

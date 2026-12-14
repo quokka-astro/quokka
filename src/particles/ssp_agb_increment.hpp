@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: © The Quokka Authors
 // SPDX-License-Identifier: MIT
 
-#ifndef FIXED_AGB_INCREMENT_HPP_
-#define FIXED_AGB_INCREMENT_HPP_
+#ifndef SSP_AGB_INCREMENT_HPP_
+#define SSP_AGB_INCREMENT_HPP_
 
-/// \file fixed_agb_increment.hpp
+/// \file ssp_agb_increment.hpp
 /// \brief Continuous (AGB) return of one simple stellar population over one step, from a cumulative response table.
 ///
 /// The mass released over the age interval (age0, age1] is birthMass [F(age1, Z) - F(age0, Z)], evaluated by the table
@@ -21,7 +21,7 @@
 
 #include "particles/ssp_response_table.hpp"
 
-namespace quokka::fixed_disk
+namespace quokka::ssp_response
 {
 
 // Release of one source over one step.
@@ -34,8 +34,7 @@ struct Release {
 /// `availableMass` [g] is the mass the source can still give, in [0, birthMass]. Returns an empty string and fills `out`
 /// on success; otherwise returns the reason and leaves `out` unchanged. age0 == age1 is a valid step that releases nothing.
 /// Precondition: `view` is the host view of a validated table that outlives the call.
-inline auto agbIncrement(ssp_response::View const &view, double age0, double age1, double metallicity, double birthMass, double availableMass, Release &out)
-    -> std::string
+inline auto agbIncrement(View const &view, double age0, double age1, double metallicity, double birthMass, double availableMass, Release &out) -> std::string
 {
 	if (!std::isfinite(age0) || !std::isfinite(age1) || !std::isfinite(metallicity) || !std::isfinite(birthMass) || !std::isfinite(availableMass)) {
 		return "AGB increment: ages, metallicity, birth mass and available mass must be finite.";
@@ -59,7 +58,7 @@ inline auto agbIncrement(ssp_response::View const &view, double age0, double age
 	}
 	// Isotope budget of the table (sum_i dF_i <= dF_mass within its tolerance), carried over to the release. A value above
 	// the budget is reported before it is summed.
-	const double budget = r.mass * (1.0 + ssp_response::isotope_budget_rtol);
+	const double budget = r.mass * (1.0 + isotope_budget_rtol);
 	r.isotopes.resize(static_cast<std::size_t>(view.nIso));
 	double iso_sum = 0.0;
 	for (int i = 0; i < view.nIso; ++i) {
@@ -81,6 +80,6 @@ inline auto agbIncrement(ssp_response::View const &view, double age0, double age
 	return {};
 }
 
-} // namespace quokka::fixed_disk
+} // namespace quokka::ssp_response
 
-#endif // FIXED_AGB_INCREMENT_HPP_
+#endif // SSP_AGB_INCREMENT_HPP_

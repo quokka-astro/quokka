@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: © The Quokka Authors
 // SPDX-License-Identifier: MIT
 
-#ifndef FIXED_AGB_DEPOSITION_HPP_
-#define FIXED_AGB_DEPOSITION_HPP_
+#ifndef SSP_AGB_DEPOSITION_HPP_
+#define SSP_AGB_DEPOSITION_HPP_
 
-/// \file fixed_agb_deposition.hpp
+/// \file ssp_agb_deposition.hpp
 /// \brief Deposition of the continuous (AGB) return of one fixed source onto the mesh, and the matching source debit.
 ///
 /// The release of a source is spread with the stellar-wind kernel of the chemical feedback (Wendland C2, radius 2
@@ -29,7 +29,7 @@
 #include "AMReX_GpuAtomic.H"
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_REAL.H"
-#include "particles/fixed_disk_sources.hpp"
+#include "particles/fixed_stellar_sources.hpp"
 #include "particles/particle_deposition.hpp"
 
 namespace quokka::fixed_disk
@@ -182,4 +182,4 @@ inline auto agbQuantum(double maxMass, std::size_t count) -> double
 
 } // namespace quokka::fixed_disk
 
-#endif // FIXED_AGB_DEPOSITION_HPP_
+#endif // SSP_AGB_DEPOSITION_HPP_

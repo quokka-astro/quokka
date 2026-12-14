@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: © The Quokka Authors
 // SPDX-License-Identifier: MIT
 
-#ifndef FIXED_AGB_K16_HPP_
-#define FIXED_AGB_K16_HPP_
+#ifndef SSP_AGB_K16_HPP_
+#define SSP_AGB_K16_HPP_
 
-/// \file fixed_agb_k16.hpp
+/// \file ssp_agb_k16.hpp
 /// \brief Response table of the continuous (AGB) return of one simple stellar population, built from one pinned
 /// external extract of the Karakas & Lugaro (2016) Z = 0.014 models.
 ///
@@ -51,7 +51,7 @@
 #include "particles/ssp_response_table.hpp"
 #include "util/time_units.hpp"
 
-namespace quokka::fixed_disk
+namespace quokka::ssp_response
 {
 
 inline constexpr std::string_view k16_model_id = "K16_Z014_v2";
@@ -100,7 +100,7 @@ inline auto k16PowerIntegral(double a, double w, double p) -> double { return st
 /// `layout` lists the tracked isotopes in the order of the state layout; each name must match one species column in
 /// ASCII lowercase ("C12" -> c12), and no column may be requested twice. Returns an empty string and fills `table`
 /// on success; otherwise returns a description of the first problem and leaves `table` unchanged.
-inline auto k16Table(std::string_view text, std::vector<std::string> const &layout, ssp_response::Table &table) -> std::string
+inline auto k16Table(std::string_view text, std::vector<std::string> const &layout, Table &table) -> std::string
 {
 	// The contents are pinned: anything else is rejected before it is parsed.
 	if (text.size() != k16_bytes || detail::k16Hash(text) != k16_fnv1a64) {
@@ -238,7 +238,7 @@ inline auto k16Table(std::string_view text, std::vector<std::string> const &layo
 		}
 	}
 
-	ssp_response::Table t;
+	Table t;
 	t.model_id = k16_model_id;
 	t.covers = "AGB total ejecta of stars dying at ages 0.300-12.185 Gyr, cumulative from 0.300 Gyr";
 	t.ages = std::move(ages);
@@ -249,7 +249,7 @@ inline auto k16Table(std::string_view text, std::vector<std::string> const &layo
 	t.provenance = std::format("file {} bytes fnv1a64 {:016x}; Kroupa 0.1-0.5-100 Msun, slopes -1.3/-2.3, unit formed mass; death-time "
 				   "approximation; lifetime and ejecta linear in initial mass; age nodes every 0.25 Myr plus lifetimes; yr = {} s",
 				   k16_bytes, k16_fnv1a64, quokka::yr_in_s);
-	if (const std::string error = ssp_response::validate(t); !error.empty()) {
+	if (const std::string error = validate(t); !error.empty()) {
 		return "K16 table: " + error;
 	}
 	table = std::move(t);
@@ -258,7 +258,7 @@ inline auto k16Table(std::string_view text, std::vector<std::string> const &layo
 
 /// Read the K16 file at `path` and build its response table with k16Table. A file that cannot be opened or read is
 /// an error like any other: there is no fallback.
-inline auto readK16(std::string const &path, std::vector<std::string> const &layout, ssp_response::Table &table) -> std::string
+inline auto readK16(std::string const &path, std::vector<std::string> const &layout, Table &table) -> std::string
 {
 	std::ifstream stream(path, std::ios::binary);
 	if (!stream.is_open()) {
@@ -271,6 +271,6 @@ inline auto readK16(std::string const &path, std::vector<std::string> const &lay
 	return k16Table(text, layout, table);
 }
 
-} // namespace quokka::fixed_disk
+} // namespace quokka::ssp_response
 
-#endif // FIXED_AGB_K16_HPP_
+#endif // SSP_AGB_K16_HPP_
