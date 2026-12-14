@@ -72,7 +72,6 @@
 #include <utility>
 #include <vector>
 
-
 struct ISMCoolingOneZone {};
 
 template <> struct Microphysics_Traits<ISMCoolingOneZone> : DefaultMicrophysicsTraits {
