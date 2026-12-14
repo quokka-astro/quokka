@@ -86,7 +86,7 @@ def speed(data, fluid):
 
 def make_figure(history, analytic, output_dir, forced):
     fig, axes = plt.subplots(3, 4, figsize=(DOUBLE_COLUMN_WIDTH, 4.3), sharex=True)
-    fig.subplots_adjust(left=0.10, right=0.99, bottom=0.10, top=0.93, hspace=0.08, wspace=0.30)
+    fig.subplots_adjust(left=0.055, right=0.99, bottom=0.10, top=0.93, hspace=0.08, wspace=0.30)
     titles = ([r"$v_g$", r"$w_{1,y}/t_{s,1}$", r"$w_{2,z}/t_{s,2}$", r"$E_g$"] if forced else
               [r"$v_g$", r"$v_{d,1}$", r"$v_{d,2}$", r"$E_g$"])
     for col, title in enumerate(titles):
@@ -98,7 +98,15 @@ def make_figure(history, analytic, output_dir, forced):
                   for name, color, marker in SCHEMES]
         ts = (curves[0][3]['ts1'][0], curves[0][3]['ts2'][0])
         dt = curves[0][3]['dt'][0]
-        axes[row, 0].set_ylabel(regime.capitalize() + "\n" + rf"$\Delta t={dt:g}$", fontsize=9)
+        ts2 = f"{ts[1]:g}" if regime == "resolved" else rf"{ts[1] * 1e6:g}\times10^{{-6}}"
+        label = (rf"{regime}, $\Delta t={dt:g}$" "\n"
+                 rf"$t_{{s,1}}={ts[0]:g},\ t_{{s,2}}={ts2}$")
+        first = axes[row, 0]
+        if forced:
+            first.margins(y=0.18)
+        first.text(0.05 if forced else 0.95, 0.95 if forced else 0.05, label, transform=first.transAxes,
+                   fontsize=7, ha="left" if forced else "right", va="top" if forced else "bottom",
+                   bbox={"boxstyle": "round,pad=0.2", "facecolor": "0.92", "edgecolor": "none"})
         for col, ax in enumerate(axes[row]):
             drift = forced and col in (1, 2)
             if drift:
