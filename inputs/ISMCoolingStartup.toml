@@ -1,8 +1,7 @@
 # *****************************************************************
 # Startup of the ISM photochemistry cooling path on a uniform cell (ISMCoolingOneZone, mode "startup"): the simulation reads
-# G0_external and the Grackle (nH, T) table, checks the metallicity of the table against network.ism_metallicity, and takes one step.
-# ISMCoolingNoG0.toml and ISMCoolingZMismatch.toml are this file with G0_external removed and with a wrong metallicity,
-# and the tests of the two must abort naming that parameter.
+# G0_external and the hot-gas table, and takes one step. ISMCoolingNoG0.toml and ISMCoolingNoTable.toml are this file with
+# G0_external and with ism_cooling.hot_gas_table removed, and their tests must abort naming that parameter.
 # *****************************************************************
 ism_test.mode = "startup"
 ism_test.n_H = 1.0
@@ -36,7 +35,6 @@ network.energy_switch = 1
 
 # G0 in Habing units, as a parser expression of x, y, z, time, dt
 G0_external = "1.0"
-ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_nT_Z1.h5"
 ism_cooling.hot_gas_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_resampled_noPE.h5"
 
 integrator.X_reject_buffer = 1e100

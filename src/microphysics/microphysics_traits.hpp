@@ -15,8 +15,8 @@ namespace quokka::networks
 /// The network of a problem without chemistry.
 struct None {};
 
-/// A network that runs Quokka's ISM cooling (Network::ism_cooling = true): the hot-cell step with the resampled (rho, e_int) table, the FUV
-/// field G0 in the burn state and the Grackle (nH, T) table of xe_CIE (src/radiation/photochemistry_hot_gas.hpp, src/cooling/GrackleNTTable.hpp).
+/// A network that runs Quokka's ISM cooling (Network::ism_cooling = true): the hot-cell step with the resampled (rho, e_int) table
+/// (src/radiation/photochemistry_hot_gas.hpp) and the FUV field G0 in the burn state.
 template <typename Network> concept ISMCoolingNetwork = requires { Network::ism_cooling; }
 &&Network::ism_cooling;
 } // namespace quokka::networks

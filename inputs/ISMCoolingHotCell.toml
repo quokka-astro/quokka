@@ -46,7 +46,6 @@ network.dust_kappa = 100.0  # cm^2 g^-1: c kappa rho dt = 0.5 in the hot cells
 
 # G0 in Habing units, as a parser expression of x, y, z, time, dt
 G0_external = "1.0"
-ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_nT_Z1.h5"
 ism_cooling.hot_gas_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_resampled_noPE.h5"
 
 integrator.X_reject_buffer = 1e100

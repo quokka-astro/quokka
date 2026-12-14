@@ -12,7 +12,7 @@
 /// extern/cooling/ism_network_reference.py, on a grid of states, parameters and single-term switches. It is host-only.
 ///
 /// Mode "startup" constructs a QuokkaSimulation with a uniform gas cell and runs one step. It exercises the startup checks of the photochemistry
-/// cooling path (G0_external, ism_cooling.grackle_nT_table and the metallicity of the table), which abort with a message naming the parameter.
+/// cooling path (G0_external and ism_cooling.hot_gas_table), which abort with a message naming the parameter.
 ///
 /// Mode "equilibrium" evolves a row of cells at fixed n_H, log-spaced (1e-2 to 1e2 cm^-3 for the atomic network, to 1e5 for the molecular one), for
 /// 1 Gyr (G0 = 1, Z' = 1, no photons, hydro off) and compares their temperatures with the Python integration of the same ODE (ism_equilibrium_reference.csv
@@ -46,7 +46,6 @@
 #include "AMReX_REAL.H"
 
 #include "QuokkaSimulation.hpp"
-#include "cooling/GrackleNTTable.hpp"
 #include "hydro/EOS.hpp"
 #include "microphysics/burn_state.hpp"
 #include "microphysics/burner.hpp"
@@ -73,7 +72,6 @@
 #include <utility>
 #include <vector>
 
-namespace ISM = quokka::ISMCooling;
 
 struct ISMCoolingOneZone {};
 
@@ -451,10 +449,6 @@ namespace
 auto RunStartupMode() -> int
 {
 	QuokkaSimulation<ISMCoolingOneZone> sim;
-	if (ISM::GetGrackleNTTable() == nullptr) {
-		std::cout << "ISMCoolingOneZone: the simulation did not register the Grackle table\n";
-		return 1;
-	}
 	sim.setInitialConditions();
 	sim.plotfileInterval_ = -1;
 	sim.evolve();
@@ -462,21 +456,7 @@ auto RunStartupMode() -> int
 	return 0;
 }
 
-/// Register the Grackle table of ism_cooling.grackle_nT_table, for the host-only modes, which have no simulation to register it. The caller keeps the
-/// returned table alive while it uses it, and frees it before amrex::Finalize.
-auto RegisterTable()
-{
-	amrex::ParmParse const pp_cooling("ism_cooling");
-	std::string table_path;
-	pp_cooling.get("grackle_nT_table", table_path);
-	auto data = ISM::ReadGrackleNTTable(table_path);
-	const auto attrs = ISM::ReadGrackleNTAttributes(table_path);
-	ISM::RegisterGrackleNTTable({.table = data->const_tables_host(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction},
-				    {.table = data->const_tables(), .zmet = attrs.zmet, .H_mass_fraction = attrs.H_mass_fraction});
-	return data;
-}
-
-/// Mode "jacobian": builds burn states directly, so there is no simulation to register the Grackle table and the mode registers it itself.
+/// Mode "jacobian": builds burn states directly, with no simulation.
 auto RunJacobianMode() -> int
 {
 
@@ -488,8 +468,6 @@ auto RunJacobianMode() -> int
 		std::cout << "ISMCoolingOneZone: G0 = " << MakeState(gas_states[0]).G0 << " but G0_external = " << G0_input << '\n';
 		return 1;
 	}
-
-	const auto table = RegisterTable();
 
 	int failures = 0;
 	for (const GasState &g : (molecular_network ? std::span<const GasState>(molecular_gas_states) : std::span<const GasState>(gas_states))) {
@@ -506,7 +484,6 @@ auto RunJacobianMode() -> int
 auto RunRatesMode() -> int
 {
 	constexpr Real rtol = 1.0e-10;
-	const auto table = RegisterTable();
 	amrex::ParmParse const pp("ism_test");
 	std::string reference_path;
 	pp.get("reference_file", reference_path);
@@ -612,10 +589,6 @@ auto RunEquilibriumMode() -> int
 {
 	constexpr Real temperature_rtol = 1.0e-3;
 	QuokkaSimulation<ISMCoolingOneZone> sim;
-	if (ISM::GetGrackleNTTable() == nullptr) {
-		std::cout << "ISMCoolingOneZone: the simulation did not register the Grackle table\n";
-		return 1;
-	}
 	amrex::ParmParse const pp("ism_test");
 	std::string reference_path;
 	pp.get("reference_file", reference_path);

@@ -1,4 +1,4 @@
-# Startup of the ISM photochemistry cooling path without ism_cooling.grackle_nT_table: it must abort naming that parameter. See ISMCoolingStartup.toml.
+# Startup of the ISM photochemistry cooling path without ism_cooling.hot_gas_table: it must abort naming that parameter. See ISMCoolingStartup.toml.
 ism_test.mode = "startup"
 ism_test.n_H = 1.0
 ism_test.temperature = 8000.0
@@ -31,7 +31,7 @@ network.energy_switch = 1
 
 # G0 in Habing units, as a parser expression of x, y, z, time, dt
 G0_external = "1.0"
-# ism_cooling.grackle_nT_table is not set: the startup must abort
+# ism_cooling.hot_gas_table is not set: the startup must abort
 
 integrator.X_reject_buffer = 1e100
 integrator.ode_max_steps = 50000

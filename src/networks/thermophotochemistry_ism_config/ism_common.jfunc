@@ -64,13 +64,12 @@
 # ISM cooling and heating, erg cm^-3 s^-1, all >= 0. nHI and nHp are the H and H+ densities clamped at 0, ne is n_e^max.
 
 # Electron density of the cooling and heating rates (ism_cooling.md Sect. 6.9): the largest of the H+ density, the
-# CIE value from the Grackle table, the C+ electrons, and the CR floor sqrt(zeta n_H / alpha_B); at least ne_floor.
+# C+ electrons, and the CR floor sqrt(zeta n_H / alpha_B); at least ne_floor.
 @function electronDensityMax(nHI, nHp, tgas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent)
     nH = nHI + nHp
-    cie = xe_cie_interp2d(nH, tgas) * nH
     cplus = x_C_tot * ism_metallicity * nH
     cr = sqrt(cr_ionization_rate_HI * nH / alphaB(tgas, recombination_temperature_dependent))
-    @return Max(nHp, cie, cplus, cr, ne_floor)
+    @return Max(nHp, cplus, cr, ne_floor)
 
 # Ly-alpha cooling by collisional excitation of HI (NCR Eq. 42)
 @function lyaCooling(nHI, ne, tgas)

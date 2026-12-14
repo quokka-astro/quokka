@@ -115,18 +115,18 @@ def xe_molecular(nH, nHp, F, T, p: Params):
     return F * (np.sqrt(B * B * nH * nH + 4.0 * A * p.zeta * (1.0 + phi_s) * nH) - B * nH) / (2.0 * k1619)
 
 
-def ne_max_atomic(tab, nH0, nHp, T, p: Params):
+def ne_max_atomic(nH0, nHp, T, p: Params):
     nH = nH0 + nHp
     ab = ref.alpha_rec(T)[0]
-    cands = [nHp, ref.grackle_xe(tab, nH, T) * nH, ref.X_C_TOT * p.Zp * nH, np.sqrt(p.zeta * nH / ab), 1.0e-30]
+    cands = [nHp, ref.X_C_TOT * p.Zp * nH, np.sqrt(p.zeta * nH / ab), 1.0e-30]
     return max(cands)
 
 
-def ne_max_molecular(tab, nH0, nHp, T, m: Molecules, p: Params):
+def ne_max_molecular(nH0, nHp, T, m: Molecules, p: Params):
     nH = nH0 + nHp
     ab = ref.alpha_rec(T)[0]
     cr = np.sqrt(p.zeta * max(1.0 - m.F, 0.0) * nH / ab) + xe_molecular(nH, nHp, m.F, T, p)
-    return max(nHp, ref.grackle_xe(tab, nH, T) * nH, m.nCp, cr, 1.0e-30)
+    return max(nHp, m.nCp, cr, 1.0e-30)
 
 
 # ---------------------------------------------------------------- molecular cooling
@@ -309,17 +309,17 @@ def molecular_cooling(nH0, nHp, ne, T, m: Molecules, p: Params):
     )
 
 
-def heating_cooling_rate(tab, molecular, nH0, nHp, ne_net, T, rho, p: Params):
+def heating_cooling_rate(molecular, nH0, nHp, ne_net, T, rho, p: Params):
     """Network::heating_cooling_rate [erg cm^-3 s^-1] and the sum of the sizes of its terms (the scale of the comparison)."""
     nH0, nHp = max(nH0, 0.0), max(nHp, 0.0)
     T_cmb = max(p.cmb, 1.0)
     if molecular:
         m = molecules(nH0, nHp, T, rho, p)
-        ne = ne_max_molecular(tab, nH0, nHp, T, m, p)
+        ne = ne_max_molecular(nH0, nHp, T, m, p)
         cooling = molecular_cooling(nH0, nHp, ne, T, m, p)
         cmb = molecular_cooling(nH0, nHp, ne, T_cmb, m, p) if p.cmb > 0.0 else 0.0
     else:
-        ne = ne_max_atomic(tab, nH0, nHp, T, p)
+        ne = ne_max_atomic(nH0, nHp, T, p)
         cooling = atomic_cooling(nH0, nHp, ne, T, p)
         cmb = atomic_cooling(nH0, nHp, ne, T_cmb, p) if p.cmb > 0.0 else 0.0
     heating = p.pe * _r("PE", T, ne, nH0, nHp, p) + p.cr * _r("CR", T, ne, nH0, nHp, p)
@@ -331,12 +331,12 @@ def heating_cooling_rate(tab, molecular, nH0, nHp, ne_net, T, rho, p: Params):
 RATES_COLUMNS = ["molecular", "nH", "T", "xHp", "rho", "G0", "Zp", "zeta", "cmb", "L_max", "T_mol", *SWITCHES, "value", "scale"]
 
 
-def rates_rows(tab):
+def rates_rows():
     out = []
 
     def add(molecular, nH, T, x, p: Params):
         rho = nH * M_H
-        val, scale = heating_cooling_rate(tab, molecular, (1.0 - x) * nH, x * nH, x * nH, T, rho, p)
+        val, scale = heating_cooling_rate(molecular, (1.0 - x) * nH, x * nH, x * nH, T, rho, p)
         out.append([molecular, nH, T, x, rho, p.G0, p.Zp, p.zeta, p.cmb, p.L_max, p.T_mol, *(getattr(p, s) for s in SWITCHES), val, scale])
 
     base = Params()
@@ -372,7 +372,7 @@ CMB_NH = [1.0, 1e1, 1e2, 1e3, 1e4]
 EQ_COLUMNS = ["nH", "T_end", "x_Hp_end", "ne_max", "branch", "T_steady", "x_Hp_steady", "n_roots"]
 
 
-def integrate(tab, molecular, nH, p: Params, T0, x0, t_end):
+def integrate(molecular, nH, p: Params, T0, x0, t_end):
     from scipy.integrate import solve_ivp
 
     rho = nH * M_H
@@ -382,7 +382,7 @@ def integrate(tab, molecular, nH, p: Params, T0, x0, t_end):
         T = tau / (1.0 + x)
         dx = nH * x * ((1.0 - x) * ref.k_coll_ion(T) - ref.alpha_rec(T)[0] * x)
         nHp, nH0 = x * nH, (1.0 - x) * nH
-        net = heating_cooling_rate(tab, molecular, nH0, nHp, nHp, T, rho, p)[0] - ref.RYDBERG * nHp * nH0 * ref.k_coll_ion(T)
+        net = heating_cooling_rate(molecular, nH0, nHp, nHp, T, rho, p)[0] - ref.RYDBERG * nHp * nH0 * ref.k_coll_ion(T)
         return [dx, net / (1.5 * K_B * nH)]
 
     sol = solve_ivp(rhs, (0.0, t_end), [x0, T0 * (1.0 + x0)], method="Radau", rtol=1e-10, atol=[1e-30, 1e-8])
@@ -393,11 +393,11 @@ def integrate(tab, molecular, nH, p: Params, T0, x0, t_end):
     return T, x, T_min
 
 
-def equilibrium_rows(tab, molecular, nHs, p: Params, T0):
+def equilibrium_rows(molecular, nHs, p: Params, T0):
     """Rows in the layout of ism_equilibrium_reference.csv; n_e^max, the branch and the steady state are not computed (0)."""
     rows_out = []
     for nH in nHs:
-        T, x, T_min = integrate(tab, molecular, nH, p, T0, ref.EQ_X0, ref.EQ_T_END)
+        T, x, T_min = integrate(molecular, nH, p, T0, ref.EQ_X0, ref.EQ_T_END)
         rows_out.append([nH, T, x, 0.0, 0, 0.0, 0.0, 0])
         if p.cmb > 0.0:
             assert T_min >= p.cmb * (1.0 - 1e-6), f"n_H = {nH}: T reached {T_min} K < T_CMB = {p.cmb} K"
@@ -413,28 +413,12 @@ def write(path, columns, rows_out):
     print(f"wrote {len(rows_out)} rows to {path}")
 
 
-class InMemoryTable:
-    """The tab1 group of the Grackle table, read once: grackle_bilinear reads tab["data"] at every call."""
-
-    def __init__(self, group):
-        self.attrs = {k: group.attrs[k] for k in ("xlo", "xhi", "Nx")}
-        self._data = group["data"][:]
-
-    def __getitem__(self, key):
-        assert key == "data"
-        return self._data
-
-
 def main():
-    import h5py
-
     here = Path(__file__).parent
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else here
-    with h5py.File(ref.GRACKLE_TABLE, "r") as fh:
-        tab = InMemoryTable(fh["tab1"])
     if True:  # noqa: SIM108 (keeps the block below at its indentation)
         # the atomic network without the CMB floor is the network of ism_equilibrium_reference.csv
-        atomic_rows = equilibrium_rows(tab, 0, ref.EQ_NH, Params(cmb=0.0), ref.EQ_T0)
+        atomic_rows = equilibrium_rows(0, ref.EQ_NH, Params(cmb=0.0), ref.EQ_T0)
         with open(here / "ism_equilibrium_reference.csv") as fh_ref:
             stored = [[float(v) for v in r[:3]] for r in list(csv.reader(fh_ref))[1:]]
         for got, want in zip(atomic_rows, stored, strict=True):
@@ -443,15 +427,15 @@ def main():
         # where no molecules form, the molecular network is the atomic one
         for nH in (1e-2, 1e-1, 1.0, 10.0):
             for T in (30.0, 100.0, 1e3, 8e3):
-                a = heating_cooling_rate(tab, 0, 0.999 * nH, 1e-3 * nH, 1e-3 * nH, T, nH * M_H, Params())
-                b = heating_cooling_rate(tab, 1, 0.999 * nH, 1e-3 * nH, 1e-3 * nH, T, nH * M_H, Params())
+                a = heating_cooling_rate(0, 0.999 * nH, 1e-3 * nH, 1e-3 * nH, T, nH * M_H, Params())
+                b = heating_cooling_rate(1, 0.999 * nH, 1e-3 * nH, 1e-3 * nH, T, nH * M_H, Params())
                 assert abs(a[0] - b[0]) <= 1e-3 * a[1], f"n_H = {nH}, T = {T}: atomic {a[0]}, molecular {b[0]}"
         print("the two networks agree to 1e-3 of the terms for n_H <= 10 cm^-3")
-        write(out / "ism_network_rates_reference.csv", RATES_COLUMNS, rates_rows(tab))
-        write(out / "ism_molecular_equilibrium_reference.csv", EQ_COLUMNS, equilibrium_rows(tab, 1, EQ_NH_MOL, Params(), ref.EQ_T0))
+        write(out / "ism_network_rates_reference.csv", RATES_COLUMNS, rates_rows())
+        write(out / "ism_molecular_equilibrium_reference.csv", EQ_COLUMNS, equilibrium_rows(1, EQ_NH_MOL, Params(), ref.EQ_T0))
         no_heating = Params(cmb=CMB_T, pe=0.0, cr=0.0)
         for molecular, name in ((0, "atomic"), (1, "molecular")):
-            write(out / f"ism_cmb_equilibrium_reference_{name}.csv", EQ_COLUMNS, equilibrium_rows(tab, molecular, CMB_NH, no_heating, CMB_T0))
+            write(out / f"ism_cmb_equilibrium_reference_{name}.csv", EQ_COLUMNS, equilibrium_rows(molecular, CMB_NH, no_heating, CMB_T0))
 
 
 if __name__ == "__main__":

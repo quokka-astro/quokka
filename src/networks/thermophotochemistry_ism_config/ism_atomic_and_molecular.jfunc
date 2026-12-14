@@ -60,10 +60,9 @@
 # n_e^max with molecules: the C+ branch is n_C+, and the CR branch is sqrt(zeta (1 - F) n_H / alpha_B) + n_H x_e,mol
 @function electronDensityMaxMolecular(nH0, nHp, nCp, F, tgas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent)
     nH = nH0 + nHp
-    cie = xe_cie_interp2d(nH, tgas) * nH
     cr = sqrt(cr_ionization_rate_HI * Max(1 - F, 0.0) * nH / alphaB(tgas, recombination_temperature_dependent)) \
         + molecularElectronDensity(nH, nHp, F, tgas, ism_metallicity, cr_ionization_rate_HI)
-    @return Max(nHp, cie, nCp, cr, ne_floor)
+    @return Max(nHp, nCp, cr, ne_floor)
 
 # CO rotational cooling (Omukai et al. 2010, as Athena++ Thermo::CoolingCOR of M. Gong, BSD-3): co_cooling_interp
 # (tables.hpp) gives the cooling per CO molecule from the LVG column N_CO,eff = n_CO / |dv/dr| and the colliders

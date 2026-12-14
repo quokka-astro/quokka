@@ -29,7 +29,7 @@
 // tables.hpp next to this file, in namespace quokka::networks. jaff does not write or overwrite tables.hpp. The
 // condition below is a constant once generated, so clang-tidy's check for constant conditions is off on it.
 // $$JAFF SUB ninterp
-#if 1 > 0 // NOLINT(readability-avoid-unconditional-preprocessor-if)
+#if 0 > 0 // NOLINT(readability-avoid-unconditional-preprocessor-if)
 #include "tables.hpp"
 #endif
 // $$JAFF END
@@ -261,10 +261,9 @@ struct ThermophotochemistryISMGenerated {
 		const amrex::Real cse11 = ((state.xn[1] > 0) ? (state.xn[1]) : (0.0));
 		const amrex::Real cse12 = cse10 + cse11;
 		const amrex::Real cse13 = cse12 * ism_metallicity;
-		const amrex::Real cse14 = std::max(
-		    1.0000000000000001e-30,
-		    std::max(cse11, std::max(0.00016000000000000001 * cse13, std::max(cse12 * xe_cie_interp2d(cse12, state.T),
-										      1949943.9399175795 * std::sqrt(cr_ionization_rate_HI * cse12 * cse4)))));
+		const amrex::Real cse14 =
+		    std::max(1.0000000000000001e-30,
+			     std::max(cse11, std::max(0.00016000000000000001 * cse13, 1949943.9399175795 * std::sqrt(cr_ionization_rate_HI * cse12 * cse4))));
 		const amrex::Real cse15 = 2.1797419707376752e-19 * cse10 * cse14 * lya_cooling_switch;
 		const amrex::Real cse16 = std::log(cse3);
 		const amrex::Real cse17 = (1.0 / 100.0) * cse14;
@@ -423,11 +422,9 @@ struct ThermophotochemistryISMGenerated {
 		const amrex::Real cse7 = 0.0001 * state.T;
 		const amrex::Real cse8 = std::max(
 		    1.0000000000000001e-30,
-		    std::max(cse4,
-			     std::max(0.00016000000000000001 * cse6,
-				      std::max(cse5 * xe_cie_interp2d(cse5, state.T),
-					       1949943.9399175795 * std::sqrt(cr_ionization_rate_HI * cse5 *
-									      std::pow(cse7, 0.69999999999999996 * recombination_temperature_dependent))))));
+		    std::max(cse4, std::max(0.00016000000000000001 * cse6,
+					    1949943.9399175795 * std::sqrt(cr_ionization_rate_HI * cse5 *
+									   std::pow(cse7, 0.69999999999999996 * recombination_temperature_dependent)))));
 		const amrex::Real cse9 = 2.1797419707376752e-19 * cse2 * cse8 * lya_cooling_switch;
 		const amrex::Real cse10 = std::log(cse7);
 		const amrex::Real cse11 = (1.0 / 100.0) * cse8;

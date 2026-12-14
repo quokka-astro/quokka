@@ -67,7 +67,6 @@ namespace filesystem = experimental::filesystem;
 #include "SimulationData.hpp"
 #include "conduction/AnisoConduction.hpp"
 #include "conduction/IsoConduction.hpp"
-#include "cooling/GrackleNTTable.hpp"
 #include "cooling/ResampledCooling.hpp"
 #include "dust/DustGsdSources.hpp"
 #include "dust/DustSources.hpp"
@@ -193,9 +192,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	Real min_density_allowed = std::numeric_limits<amrex::Real>::min();
 
 	quokka::ResampledCooling::resampled_tables resampledTables_;
-	// The Grackle (nH, T) table of an ISM cooling network (null otherwise). The handles registered for kernels point into it, so it lives as long as
-	// the simulation, and it unregisters them when it is freed.
-	quokka::ISMCooling::GrackleNTTableOwner grackleNTTable_;
 	quokka::ResampledCooling::resampled_tables hotGasTables_; ///< the (rho, e_int) cooling table of the ISM hot-gas step (ism_cooling.hot_gas_table)
 	std::string coolingTableType_;
 	std::string coolingTableFilename_;
@@ -451,9 +447,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	[[nodiscard]] auto makeExternalHeatingRate(int lev, Real current_time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
 	/// The FUV field G0 [Habing units] of the `G0_external` parser, to be evaluated per cell. Evaluates to zero if G0_external is not set.
 	[[nodiscard]] auto makeG0Rate(int lev, Real time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
-	/// For an ISM cooling network: read `ism_cooling.grackle_nT_table` and register it, read `ism_cooling.hot_gas_table`, and check G0_external
-	/// and the metallicity of the (nH, T) table. Aborts, naming the parameter, if G0_external or a table path is not set, if the hot-gas table
-	/// includes photoelectric heating or has another hydrogen mass fraction, or if network.ism_metallicity is not the metallicity of the table.
+	/// For an ISM cooling network: read `ism_cooling.hot_gas_table` and check G0_external. Aborts, naming the parameter, if G0_external or the
+	/// table path is not set, or if the table includes photoelectric heating.
 	void readISMCoolingParameters();
 
 	auto isCflViolated(int lev, amrex::Real time, amrex::Real dt_actual) -> bool;
@@ -1319,26 +1314,12 @@ auto QuokkaSimulation<problem_t>::makeG0Rate(int lev, amrex::Real time, amrex::R
 
 template <typename problem_t> void QuokkaSimulation<problem_t>::readISMCoolingParameters()
 {
-	constexpr amrex::Real metallicity_rtol = 1.0e-12;
-
 	if (!this->useG0ExternalParser_) {
 		amrex::Abort("G0_external is not set. The ISM photochemistry cooling needs the FUV field G0 in Habing units, as an expression of "
 			     "x, y, z, time and dt, e.g. G0_external = \"1.0\".");
 	}
 
-	std::string tablePath;
 	amrex::ParmParse const pp("ism_cooling");
-	pp.query("grackle_nT_table", tablePath);
-	if (tablePath.empty()) {
-		amrex::Abort("ism_cooling.grackle_nT_table is not set. The ISM photochemistry cooling needs the path of the Grackle (nH, T) table.");
-	}
-
-	amrex::Print() << "Reading the Grackle (nH, T) table " << tablePath << "...\n";
-	grackleNTTable_.reset(quokka::ISMCooling::ReadGrackleNTTable(tablePath).release());
-	const auto attrs = quokka::ISMCooling::ReadGrackleNTAttributes(tablePath);
-	quokka::ISMCooling::RegisterGrackleNTTable({grackleNTTable_->const_tables_host(), attrs.zmet, attrs.H_mass_fraction},
-						   {grackleNTTable_->const_tables(), attrs.zmet, attrs.H_mass_fraction});
-
 	std::string hotTablePath;
 	pp.query("hot_gas_table", hotTablePath);
 	if (hotTablePath.empty()) {
@@ -1350,16 +1331,6 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readISMCoolingPa
 		amrex::Abort(std::format("ism_cooling.hot_gas_table = {} includes photoelectric heating (include_pe = 1); the network adds its own, so the "
 					 "hot-gas step needs a table without it (a *_noPE.h5 table).",
 					 hotTablePath));
-	}
-	if (!(std::abs(hotGasTables_.cloudy_H_mass_fraction - attrs.H_mass_fraction) <= metallicity_rtol * attrs.H_mass_fraction)) {
-		amrex::Abort(std::format("The hydrogen mass fraction of ism_cooling.hot_gas_table ({}) differs from that of ism_cooling.grackle_nT_table ({}).",
-					 hotGasTables_.cloudy_H_mass_fraction, attrs.H_mass_fraction));
-	}
-
-	const amrex::Real ism_metallicity = Microphysics_Traits<problem_t>::Network::Parameters().ism_metallicity;
-	if (!(std::abs(ism_metallicity - attrs.zmet) <= metallicity_rtol * std::abs(attrs.zmet))) {
-		amrex::Abort(std::format("network.ism_metallicity = {} but the table {} is for a metallicity zmet = {} (in units of Z'). They must agree.",
-					 ism_metallicity, tablePath, attrs.zmet));
 	}
 }
 

@@ -3,13 +3,11 @@
 
 The formulas are written once with sympy; ism_network_reference.py builds the reference of the generated networks on them. Run
 
-    python3 ism_cooling_reference.py [grackle_output.csv [equilibrium_output.csv [hot_cell_output.csv]]]
+    python3 ism_cooling_reference.py [equilibrium_output.csv [hot_cell_output.csv]]
 
 to write ism_equilibrium_reference.csv, T(n_H) after 1 Gyr of the ISMCoolingOneZone network, integrated from T = 1e3 K (see equilibrium_rows),
 ism_hot_cell_reference.csv, the internal energy of a hot cell after one hydro step of the hot-cell cooling with the resampled (rho, e_int)
-table CloudyData_UVB=HM2012_shielded_resampled_noPE.h5 (see hot_cell_reference),
-and grackle_nT_reference.csv: Lambda_net and xe_CIE of CloudyData_UVB=HM2012_shielded_nT_Z1.h5 at off-grid points,
-by bilinear interpolation in (log nH, log T), with the analytic derivatives of that interpolant (the C++ lookup is checked against them).
+table CloudyData_UVB=HM2012_shielded_resampled_noPE.h5 (see hot_cell_reference).
 
 Requires numpy, sympy and h5py (e.g. ~/softwares/python-envs/base/bin/python).
 
@@ -152,81 +150,27 @@ def rate(name, Tv, nev, nHIv, nHpv, Zpv=1.0, G0v=0.0, zetav=0.0, yHev=0.0):
 
 
 # ---------------------------------------------------------------- electron density (SPEC 5.4)
-def xe_cie(Tv):
-    """Smooth stand-in for the table value, with its exact T derivative."""
-    s = np.tanh(np.log(Tv / 1e4))
-    return 0.5 * (1 + s), 0.5 * (1 - s * s) / Tv
-
-
 def alpha_b(Tv):
     a = 2.6e-13 * (Tv / 1e4) ** -0.76
     return a, -0.76 * a / Tv
 
 
-def electron_density_max(nHIv, nHpv, Tv, xecie, dxecie_dT, dxecie_dnH, Zpv, zetav, alphab, dalphab_dT):
-    """Return [ne, dT, dnHI, dnHp, branch]. Ties go to the lower branch number."""
+def electron_density_max(nHIv, nHpv, Tv, Zpv, zetav, alphab, dalphab_dT):
+    """Return [ne, dT, dnHI, dnHp, branch]: branch 0 is n_H+, 1 the C+ electrons, 2 the CR floor. Ties go to the lower branch number."""
     nHv = nHIv + nHpv
     cr = np.sqrt(zetav * nHv / alphab)
-    cands = [nHpv, xecie * nHv, X_C_TOT * Zpv * nHv, cr]
+    cands = [nHpv, X_C_TOT * Zpv * nHv, cr]
     b = 0
-    for i in range(1, 4):
+    for i in range(1, 3):
         if cands[i] > cands[b]:
             b = i
     if b == 0:
         d = (0.0, 0.0, 1.0)
     elif b == 1:
-        d = (dxecie_dT * nHv, xecie + nHv * dxecie_dnH, xecie + nHv * dxecie_dnH)
-    elif b == 2:
         d = (0.0, X_C_TOT * Zpv, X_C_TOT * Zpv)
     else:
         d = (-cr / (2 * alphab) * dalphab_dT, cr / (2 * nHv), cr / (2 * nHv))
     return [cands[b], d[0], d[1], d[2], b]
-
-
-# ---------------------------------------------------------------- Grackle (nH, T) table lookup
-GRACKLE_TABLE = Path(__file__).with_name("CloudyData_UVB=HM2012_shielded_nT_Z1.h5")
-GRACKLE_COLUMNS = ["nH", "T", "Lambda_net", "xe_CIE", "dLambda_dT", "dxe_dT", "dxe_dnH"]
-# (i, j, fx, fy): the point lies at fractional grid index (i + fx, j + fy) in (log nH, log T). The fractions stay
-# away from 0 and 1, so the centred difference of the C++ lookup (step 1e-3 in ln T or ln nH) stays inside one cell and is exact.
-GRACKLE_POINTS = [(0, 0, 0.3, 0.4), (2, 20, 0.5, 0.5), (5, 45, 0.25, 0.75), (9, 70, 0.6, 0.3), (13, 92, 0.4, 0.6),
-                  (16, 110, 0.7, 0.2), (19, 125, 0.35, 0.55), (22, 140, 0.5, 0.45), (25, 150, 0.65, 0.7), (27, 159, 0.8, 0.8)]
-
-
-def grackle_bilinear(tab, nHv, Tv):
-    """Bilinear interpolation in (log nH, log T) of both outputs; returns value and d/dT, d/dnH (physical) for each."""
-    attrs = tab.attrs
-    xlo, xhi, nx = np.log(attrs["xlo"]), np.log(attrs["xhi"]), attrs["Nx"]
-    data = tab["data"][:]
-    u = (np.log(nHv) - xlo[0]) / (xhi[0] - xlo[0]) * (nx[0] - 1)
-    v = (np.log(Tv) - xlo[1]) / (xhi[1] - xlo[1]) * (nx[1] - 1)
-    i, j = int(np.floor(u)), int(np.floor(v))
-    fx, fy = u - i, v - j
-    out = []
-    for k in range(2):
-        z = data[k]
-        f = (1 - fx) * (1 - fy) * z[i, j] + fx * (1 - fy) * z[i + 1, j] + (1 - fx) * fy * z[i, j + 1] + fx * fy * z[i + 1, j + 1]
-        dfx = (1 - fy) * (z[i + 1, j] - z[i, j]) + fy * (z[i + 1, j + 1] - z[i, j + 1])
-        dfy = (1 - fx) * (z[i, j + 1] - z[i, j]) + fx * (z[i + 1, j + 1] - z[i + 1, j])
-        dlnnH = dfx * (nx[0] - 1) / (xhi[0] - xlo[0])
-        dlnT = dfy * (nx[1] - 1) / (xhi[1] - xlo[1])
-        out.append((f, dlnT / Tv, dlnnH / nHv))
-    return out
-
-
-def grackle_rows():
-    import h5py
-
-    out = []
-    with h5py.File(GRACKLE_TABLE, "r") as fh:
-        tab = fh["tab1"]
-        xlo, xhi, nx = np.log(tab.attrs["xlo"]), np.log(tab.attrs["xhi"]), tab.attrs["Nx"]
-        for i, j, fx, fy in GRACKLE_POINTS:
-            nHv = float(np.exp(xlo[0] + (i + fx) / (nx[0] - 1) * (xhi[0] - xlo[0])))
-            Tv = float(np.exp(xlo[1] + (j + fy) / (nx[1] - 1) * (xhi[1] - xlo[1])))
-            (lam, dlam_dT, _), (xe, dxe_dT, dxe_dnH) = grackle_bilinear(tab, nHv, Tv)
-            assert xe > 0.0, f"reference point ({nHv}, {Tv}) has non-positive xe_CIE"
-            out.append([nHv, Tv, lam, xe, dlam_dT, dxe_dT, dxe_dnH])
-    return out
 
 
 # ---------------------------------------------------------------- one-zone thermal equilibrium (ISMCoolingOneZone, mode "equilibrium")
@@ -270,21 +214,7 @@ def x_hp_equilibrium(Tv):
     return k / (k + alpha_rec(Tv)[0])
 
 
-def grackle_clamped(tab, nHv, Tv):
-    """(Lambda_net, xe_CIE) of the table at (nH, T), bilinear in (ln nH, ln T), clamped to the table range, and xe to >= 0, as the C++ lookup is."""
-    xlo, xhi = np.log(tab.attrs["xlo"]), np.log(tab.attrs["xhi"])
-    nHc = float(np.exp(min(max(np.log(nHv), xlo[0]), xhi[0] - 1e-9)))
-    Tc = float(np.exp(min(max(np.log(Tv), xlo[1]), xhi[1] - 1e-9)))
-    (lam, _, _), (xe, _, _) = grackle_bilinear(tab, nHc, Tc)
-    return lam, max(xe, 0.0)
-
-
-def grackle_xe(tab, nHv, Tv):
-    """xe_CIE of the table at (nH, T), clamped as the C++ lookup is."""
-    return grackle_clamped(tab, nHv, Tv)[1]
-
-
-def net_heating(tab, nHv, Tv, xhp):
+def net_heating(nHv, Tv, xhp):
     """Net energy rate [erg cm^-3 s^-1] of the network at (n_H, T, x_H+) with no photons, with n_e^max and its branch."""
     nHpv, nHIv = xhp * nHv, (1.0 - xhp) * nHv
     ne = nHpv  # the network electrons
@@ -292,14 +222,14 @@ def net_heating(tab, nHv, Tv, xhp):
     net = -recombination_cooling_coeff(Tv) * ne * nHpv - 1.3 * 1.427e-27 * np.sqrt(Tv) * ne * nHpv - RYDBERG * ne * nHIv * k_coll_ion(Tv)
     # ISM terms, on n_e^max; the 1e-30 floor is that of get_ism_energy_terms
     ab, dab = alpha_rec(Tv)
-    emax = electron_density_max(nHIv, nHpv, Tv, grackle_xe(tab, nHv, Tv), 0.0, 0.0, EQ_ZP, EQ_ZETA, ab, dab)
+    emax = electron_density_max(nHIv, nHpv, Tv, EQ_ZP, EQ_ZETA, ab, dab)
     nem, branch = max(emax[0], 1e-30), emax[4]
     for name, sign in (("Lya", -1), ("Nebular", -1), ("CII", -1), ("OI", -1), ("GrainRecombination", -1), ("PE", 1), ("CR", 1)):
         net += sign * rate(name, Tv, nem, nHIv, nHpv, EQ_ZP, EQ_G0, EQ_ZETA, 0.0)[0]
     return net, nem, branch
 
 
-def equilibrium_temperature(tab, nHv):
+def equilibrium_temperature(nHv):
     """The equilibrium reached from T0 = 1e3 K, with H+ in equilibrium at each T.
 
     Returns (T_eq, x_H+, n_e^max, branch, number of roots). The net rate f(T) is scanned on a log grid. The gas heats where f > 0 and cools where
@@ -308,7 +238,7 @@ def equilibrium_temperature(tab, nHv):
     from scipy.optimize import brentq
 
     def f_of(Tv):
-        return net_heating(tab, nHv, Tv, x_hp_equilibrium(Tv))[0]
+        return net_heating(nHv, Tv, x_hp_equilibrium(Tv))[0]
 
     f = np.array([f_of(Tv) for Tv in EQ_T_SCAN])
     roots = [i for i in range(len(f) - 1) if f[i] * f[i + 1] < 0.0]
@@ -320,11 +250,11 @@ def equilibrium_temperature(tab, nHv):
         i = max(i for i in stable if i < i0)
     Teq = brentq(f_of, EQ_T_SCAN[i], EQ_T_SCAN[i + 1], xtol=1e-12, rtol=1e-14)
     xhp = x_hp_equilibrium(Teq)
-    _, nem, branch = net_heating(tab, nHv, Teq, xhp)
+    _, nem, branch = net_heating(nHv, Teq, xhp)
     return Teq, xhp, nem, branch, len(roots)
 
 
-def integrate_cell(tab, nHv):
+def integrate_cell(nHv):
     """Integrate the network ODE of one cell from (T0, x0) to EQ_T_END. Returns (T, x_H+, n_e^max, branch) at the end.
 
     Unknowns are x = n_H+ / n_H and tau = T (1 + x) = 2 e_vol / (3 k n_H), so that
@@ -337,36 +267,32 @@ def integrate_cell(tab, nHv):
         x, tau = max(y[0], 0.0), y[1]
         Tv = tau / (1.0 + x)
         dx = nHv * x * ((1.0 - x) * k_coll_ion(Tv) - alpha_rec(Tv)[0] * x)
-        return [dx, net_heating(tab, nHv, Tv, x)[0] / (1.5 * K_B * nHv)]
+        return [dx, net_heating(nHv, Tv, x)[0] / (1.5 * K_B * nHv)]
 
     sol = solve_ivp(rhs, (0.0, EQ_T_END), [EQ_X0, EQ_T0 * (1.0 + EQ_X0)], method="Radau", rtol=1e-10, atol=[1e-30, 1e-8])
     assert sol.success, sol.message
     x, tau = max(sol.y[0, -1], 0.0), sol.y[1, -1]
     Tv = tau / (1.0 + x)
-    _, nem, branch = net_heating(tab, nHv, Tv, x)
+    _, nem, branch = net_heating(nHv, Tv, x)
     return Tv, x, nem, branch
 
 
 def equilibrium_rows():
     """One row per cell: n_H, the ODE solution at EQ_T_END (T, x_H+, n_e^max, branch), and the steady state (T, x_H+, number of roots)."""
-    import h5py
-
-    with h5py.File(GRACKLE_TABLE, "r") as fh:
-        tab = fh["tab1"]
-        rows_out = []
-        for nHv in EQ_NH:
-            Tv, x, nem, branch = integrate_cell(tab, nHv)
-            Teq, xeq, _, _, n_roots = equilibrium_temperature(tab, nHv)
-            rows_out.append([nHv, Tv, x, nem, branch, Teq, xeq, n_roots])
-        return rows_out
+    rows_out = []
+    for nHv in EQ_NH:
+        Tv, x, nem, branch = integrate_cell(nHv)
+        Teq, xeq, _, _, n_roots = equilibrium_temperature(nHv)
+        rows_out.append([nHv, Tv, x, nem, branch, Teq, xeq, n_roots])
+    return rows_out
 
 
 # ---------------------------------------------------------------- hot cell (ISMCoolingOneZone, mode "hot_cell")
 # The hot-cell step of src/radiation/photochemistry_hot_gas.hpp: the cell is set fully ionized at fixed internal energy, then
 #     dE/dt = Edot_table(rho_tab, E / rho_tab) + G_PE(T_tab) + G_CR(T_tab)
 # is integrated over one hydro step at fixed density. Edot_table and T_tab are read from the resampled (rho, e_int) table at rho_tab = n_H m_p / X, the
-# density of the table's gas (hydrogen mass fraction X, with helium) that has the cell's n_H. G_PE uses n_e^max with n_HI = 0, n_H+ = n_H and xe_CIE of
-# the (nH, T) table at T_tab; G_CR is zero because n_HI = 0. T_end is the temperature of the pure-H EOS of the network (e_vol = 3/2 k T (n_e + n_HI + n_H+),
+# density of the table's gas (hydrogen mass fraction X, with helium) that has the cell's n_H. G_PE uses n_e^max with n_HI = 0 and n_H+ = n_H, at T_tab;
+# G_CR is zero because n_HI = 0. T_end is the temperature of the pure-H EOS of the network (e_vol = 3/2 k T (n_e + n_HI + n_H+),
 # n_e = n_H+ = n_H): T = E / (3 k n_H). The initial state and the step must match inputs/ISMCoolingHotCell.toml.
 RESAMPLED_TABLE = Path(__file__).with_name("CloudyData_UVB=HM2012_shielded_resampled_noPE.h5")
 M_P = 1.67262192595e-24  # g, C::m_p of src/util/fundamental_constants.hpp
@@ -422,26 +348,25 @@ class ResampledTable:
         return self._interp(self.rate, rho, e) * rho * rho, fast_pow2(self._interp(self.lgT, rho, e))
 
 
-def hot_cell_rate(tab, rs, nHv, E, G0v, Zpv, zetav):
-    """dE/dt [erg cm^-3 s^-1] of a fully ionized hot cell at internal energy density E (tab: the (nH, T) table, rs: the resampled table)."""
+def hot_cell_rate(rs, nHv, E, G0v, Zpv, zetav):
+    """dE/dt [erg cm^-3 s^-1] of a fully ionized hot cell at internal energy density E (rs: the resampled table)."""
     rho_tab = nHv * M_P / rs.X
     edot, Tv = rs.edot_and_temperature(rho_tab, E)
-    _, xe = grackle_clamped(tab, nHv, Tv)
     ab, dab = alpha_rec(Tv)
-    nem = max(electron_density_max(0.0, nHv, Tv, xe, 0.0, 0.0, Zpv, zetav, ab, dab)[0], 1e-30)
+    nem = max(electron_density_max(0.0, nHv, Tv, Zpv, zetav, ab, dab)[0], 1e-30)
     pe = rate("PE", Tv, nem, 0.0, nHv, Zpv, G0v, zetav, 0.0)[0]
     cr = rate("CR", Tv, nem, 0.0, nHv, Zpv, G0v, zetav, 0.0)[0]
     return edot + pe + cr
 
 
-def hot_cell_reference(tab, rs, nHv=HOT_NH, T0=HOT_T0, x0=HOT_X0, dt=HOT_DT, G0v=HOT_G0, Zpv=HOT_ZP, zetav=HOT_ZETA):
+def hot_cell_reference(rs, nHv=HOT_NH, T0=HOT_T0, x0=HOT_X0, dt=HOT_DT, G0v=HOT_G0, Zpv=HOT_ZP, zetav=HOT_ZETA):
     """Integrate the hot-cell step with solve_ivp (Radau, rtol 1e-10). Returns [nH, T0, x0, G0, dt, E0, E_end, T_end]."""
     from scipy.integrate import solve_ivp
 
     E0 = 1.5 * K_B * T0 * nHv * (1.0 + x0)  # the internal energy, kept when the cell is ionized
 
     def rhs(t, y):
-        return [hot_cell_rate(tab, rs, nHv, y[0], G0v, Zpv, zetav)]
+        return [hot_cell_rate(rs, nHv, y[0], G0v, Zpv, zetav)]
 
     sol = solve_ivp(rhs, (0.0, dt), [E0], method="Radau", rtol=1e-10, atol=1e-10 * E0)
     assert sol.success, sol.message
@@ -452,20 +377,12 @@ def hot_cell_reference(tab, rs, nHv=HOT_NH, T0=HOT_T0, x0=HOT_X0, dt=HOT_DT, G0v
 def hot_cell_rows():
     import h5py
 
-    with h5py.File(GRACKLE_TABLE, "r") as fh, h5py.File(RESAMPLED_TABLE, "r") as fr:
-        return [hot_cell_reference(fh["tab1"], ResampledTable(fr["tab1"]))]
+    with h5py.File(RESAMPLED_TABLE, "r") as fr:
+        return [hot_cell_reference(ResampledTable(fr["tab1"]))]
 
 
 def main():
-    grackle_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("grackle_nT_reference.csv")
-    with open(grackle_path, "w", newline="") as fh:
-        w = csv.writer(fh, lineterminator="\n")
-        w.writerow(GRACKLE_COLUMNS)
-        grackle = grackle_rows()
-        for r in grackle:
-            w.writerow([repr(float(v)) for v in r])
-    print(f"wrote {len(grackle)} rows to {grackle_path}")
-    equilibrium_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).with_name("ism_equilibrium_reference.csv")
+    equilibrium_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_name("ism_equilibrium_reference.csv")
     with open(equilibrium_path, "w", newline="") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(EQUILIBRIUM_COLUMNS)
@@ -473,7 +390,7 @@ def main():
         for r in equilibrium:
             w.writerow([repr(float(v)) for v in r[:4]] + [int(r[4])] + [repr(float(v)) for v in r[5:7]] + [int(r[7])])
     print(f"wrote {len(equilibrium)} rows to {equilibrium_path}")
-    hot_path = Path(sys.argv[3]) if len(sys.argv) > 3 else Path(__file__).with_name("ism_hot_cell_reference.csv")
+    hot_path = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).with_name("ism_hot_cell_reference.csv")
     with open(hot_path, "w", newline="") as fh:
         w = csv.writer(fh, lineterminator="\n")
         w.writerow(HOT_CELL_COLUMNS)

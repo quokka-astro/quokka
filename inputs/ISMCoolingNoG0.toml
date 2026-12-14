@@ -30,7 +30,6 @@ density_floor = 1e-32  # g cm^-3
 network.energy_switch = 1
 
 # G0_external is not set: the startup must abort
-ism_cooling.grackle_nT_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_nT_Z1.h5"
 ism_cooling.hot_gas_table = "../extern/cooling/CloudyData_UVB=HM2012_shielded_resampled_noPE.h5"
 
 integrator.X_reject_buffer = 1e100
