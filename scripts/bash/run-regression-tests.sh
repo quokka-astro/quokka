@@ -186,6 +186,18 @@ setup_environment() {
 	echo ""
 }
 
+# Fetch the pinned AMReX test harness only for regression runs.
+run_regtest() (
+	local revision=819f9566a9906a6a66778b625312218074a9e048
+	local harness
+	harness=$(mktemp -d) || exit 1
+	trap 'rm -rf "$harness"' EXIT
+	git init -q "$harness" || exit 1
+	git -C "$harness" fetch --depth=1 https://github.com/AMReX-Codes/regression_testing.git "$revision" || exit 1
+	git -C "$harness" checkout -q --detach "$revision" || exit 1
+	"$harness/regtest.py" "$@"
+)
+
 #######################################
 # Run regression tests and capture output
 # Returns: exit code from regtest.py
@@ -205,7 +217,7 @@ run_regression_tests() {
 	# Create web directory if it doesn't exist
 	mkdir -p "$WEB_DIR"
 
-	echo "Command: ./extern/regression_testing/regtest.py --clean_testdir $INI_FILE"
+	echo "Command: run_regtest --clean_testdir $INI_FILE"
 	echo "Log file: $log_file"
 	echo "Output will be written to log file (this may take a while)..."
 	echo ""
@@ -216,7 +228,7 @@ run_regression_tests() {
 	# (not set -e), so calling set -e would globally enable it and cause the
 	# non-zero return below to abort the script before publish_results runs.
 	set +e
-	./extern/regression_testing/regtest.py --clean_testdir "$INI_FILE" \
+	run_regtest --clean_testdir "$INI_FILE" \
 		> "$log_file" 2>&1
 	exit_code=$?
 
