@@ -791,8 +791,6 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		const bool conduction_enabled = (enableConduction_ != 0);
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!conduction_enabled || conduction_model != ConductionModel::none,
 						 "conduction.enabled = 1, but this problem's Physics_Traits::conduction_model is `none`.");
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!is_anisotropic || conductionUseSTS_ == 0,
-						 "conduction.use_sts = 1 is not yet supported with ConductionGeometry::anisotropic.");
 
 		// Everything below is only read and checked when conduction is on: with conduction.enabled = 0, leftover
 		// conduction.* keys in an input file are ignored rather than aborting a run that does not use conduction.
@@ -1426,26 +1424,26 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 				}
 				AMRSimulation<problem_t>::applyMHDDiodeBC(state, state_fc, lev);
 			}
-			if constexpr (Physics_Traits<problem_t>::conduction_geometry == ConductionGeometry::anisotropic) {
-				quokka::conduction::AnisoConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, makeAnisoConductionParams(),
-												heat_flux);
-			} else {
-				const quokka::conduction::IsoConductionParams conduction_params = makeIsoConductionParams();
-				if ((conductionUseSTS_ == 1) && (dt > 0.0) && quokka::conduction::IsoConduction<problem_t>::IsActive(conduction_params)) {
+			// refill the cell-centred ghost cells as above (the face-centred field is not changed by conduction)
+			auto const fillGhost = [&](amrex::MultiFab &stage_state) {
+				fillBoundaryConditions(stage_state, stage_state, lev, time, quokka::centering::cc, quokka::direction::na, PreInterpState,
+						       PostInterpState);
+				if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+					AMRSimulation<problem_t>::applyMHDDiodeBC(stage_state, state_fc, lev);
+				}
+			};
+			// Solver is IsoConduction<problem_t> or AnisoConduction<problem_t>; both provide IsActive, ComputeExplicit,
+			// ComputeHeatFlux and ComputeHeatFluxAndTimestep with the same signatures
+			auto const advanceConduction = [&]<typename Solver>(auto const &conduction_params) {
+				if ((conductionUseSTS_ == 1) && (dt > 0.0) && Solver::IsActive(conduction_params)) {
 					auto const computeFlux = [&](amrex::MultiFab const &stage_state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &q) {
-						quokka::conduction::IsoConduction<problem_t>::ComputeHeatFlux(stage_state, state_fc, geom[lev],
-													      conduction_params, q);
+						Solver::ComputeHeatFlux(stage_state, state_fc, geom[lev], conduction_params, q);
 					};
 					// dt_expl from the current state, with the same flux-limited conductivity as the flux
 					auto const computeFluxAndTimestep = [&](amrex::MultiFab const &stage_state,
 										std::array<amrex::MultiFab, AMREX_SPACEDIM> &q) -> amrex::Real {
-						return quokka::conduction::IsoConduction<problem_t>::ComputeHeatFluxAndTimestep(
-							   stage_state, state_fc, geom[lev], conduction_params, conductionSafety_, q)
+						return Solver::ComputeHeatFluxAndTimestep(stage_state, state_fc, geom[lev], conduction_params, conductionSafety_, q)
 						    .value;
-					};
-					auto const fillGhost = [&](amrex::MultiFab &stage_state) {
-						fillBoundaryConditions(stage_state, stage_state, lev, time, quokka::centering::cc, quokka::direction::na,
-								       PreInterpState, PostInterpState);
 					};
 					const quokka::conduction::RKL2Result rkl2 = quokka::conduction::AdvanceRKL2<problem_t>(
 					    state, state_fc, geom[lev], dt, conductionSTSParams_, computeFlux, computeFluxAndTimestep, fillGhost, heat_flux);
@@ -1454,9 +1452,13 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 									      lev, rkl2.stages, rkl2.substeps, rkl2.dt_over_dt_expl);
 					}
 				} else {
-					quokka::conduction::IsoConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, conduction_params,
-												      heat_flux);
+					Solver::ComputeExplicit(state, state_fc, geom[lev], dt, conduction_params, heat_flux);
 				}
+			};
+			if constexpr (Physics_Traits<problem_t>::conduction_geometry == ConductionGeometry::anisotropic) {
+				advanceConduction.template operator()<quokka::conduction::AnisoConduction<problem_t>>(makeAnisoConductionParams());
+			} else {
+				advanceConduction.template operator()<quokka::conduction::IsoConduction<problem_t>>(makeIsoConductionParams());
 			}
 			if ((do_reflux != 0) && (recal_fluxes != nullptr)) {
 				// heat_flux has a single component, so accumulate it into the energy components of the

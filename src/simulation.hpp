@@ -233,7 +233,7 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// explicit timestep and, with RKL2, to set the stage count and (times conductionSTSParams_.rmax) the timestep cap
 	amrex::Real conductionSafety_ = 0.8;
 	int enableConduction_ = 0;	 // default
-	int conductionUseSTS_ = 0;	 // 1 == RKL2 super time stepping (isotropic conduction only)
+	int conductionUseSTS_ = 0;	 // 1 == RKL2 super time stepping (isotropic or anisotropic conduction)
 	quokka::conduction::STSParams conductionSTSParams_{};
 
 	amrex::Real densityFloor_ = 0.0;     // default
