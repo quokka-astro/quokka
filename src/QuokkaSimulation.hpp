@@ -196,6 +196,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	// The Grackle (nH, T) table of an ISM cooling network (null otherwise). The handles registered for kernels point into it, so it lives as long as
 	// the simulation, and it unregisters them when it is freed.
 	quokka::ISMCooling::GrackleNTTableOwner grackleNTTable_;
+	quokka::ResampledCooling::resampled_tables hotGasTables_; ///< the (rho, e_int) cooling table of the ISM hot-gas step (ism_cooling.hot_gas_table)
 	std::string coolingTableType_;
 	std::string coolingTableFilename_;
 
@@ -1336,6 +1337,23 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readISMCoolingPa
 	const auto attrs = quokka::ISMCooling::ReadGrackleNTAttributes(tablePath);
 	quokka::ISMCooling::RegisterGrackleNTTable({grackleNTTable_->const_tables_host(), attrs.zmet, attrs.H_mass_fraction},
 						   {grackleNTTable_->const_tables(), attrs.zmet, attrs.H_mass_fraction});
+
+	std::string hotTablePath;
+	pp.query("hot_gas_table", hotTablePath);
+	if (hotTablePath.empty()) {
+		amrex::Abort("ism_cooling.hot_gas_table is not set. The ISM hot-gas cooling needs the path of a resampled (rho, e_int) cooling table "
+			     "without photoelectric heating, e.g. extern/cooling/CloudyData_UVB=HM2012_shielded_resampled_noPE.h5.");
+	}
+	amrex::Print() << "Reading the hot-gas cooling table " << hotTablePath << "...\n";
+	if (quokka::ResampledCooling::readResampledData(hotTablePath, hotGasTables_)) {
+		amrex::Abort(std::format("ism_cooling.hot_gas_table = {} includes photoelectric heating (include_pe = 1); the network adds its own, so the "
+					 "hot-gas step needs a table without it (a *_noPE.h5 table).",
+					 hotTablePath));
+	}
+	if (!(std::abs(hotGasTables_.cloudy_H_mass_fraction - attrs.H_mass_fraction) <= metallicity_rtol * attrs.H_mass_fraction)) {
+		amrex::Abort(std::format("The hydrogen mass fraction of ism_cooling.hot_gas_table ({}) differs from that of ism_cooling.grackle_nT_table ({}).",
+					 hotGasTables_.cloudy_H_mass_fraction, attrs.H_mass_fraction));
+	}
 
 	const amrex::Real ism_metallicity = Microphysics_Traits<problem_t>::Network::Parameters().ism_metallicity;
 	if (!(std::abs(ism_metallicity - attrs.zmet) <= metallicity_rtol * std::abs(attrs.zmet))) {
@@ -3529,7 +3547,7 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 		hotMask.define(grids[lev], dmap[lev], 1, 0);
 		quokka::photochemistry::BuildHotMask<problem_t>(state_new_cc_[lev], hot_fc_ptrs, hotMask, min_density_allowed);
 		quokka::photochemistry::ComputeHotGasCooling<problem_t>(state_new_cc_[lev], hot_fc_ptrs, hotMask, dt_lev_hydro,
-									makeG0Rate(lev, time, dt_lev_hydro), tempFloor_);
+									makeG0Rate(lev, time, dt_lev_hydro), tempFloor_, hotGasTables_.const_tables());
 	}
 
 	// perform subcycle

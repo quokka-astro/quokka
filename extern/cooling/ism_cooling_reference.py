@@ -6,7 +6,8 @@ The formulas are written once with sympy; ism_network_reference.py builds the re
     python3 ism_cooling_reference.py [grackle_output.csv [equilibrium_output.csv [hot_cell_output.csv]]]
 
 to write ism_equilibrium_reference.csv, T(n_H) after 1 Gyr of the ISMCoolingOneZone network, integrated from T = 1e3 K (see equilibrium_rows),
-ism_hot_cell_reference.csv, the internal energy of a hot cell after one hydro step of the hot-cell cooling (see hot_cell_reference),
+ism_hot_cell_reference.csv, the internal energy of a hot cell after one hydro step of the hot-cell cooling with the resampled (rho, e_int)
+table CloudyData_UVB=HM2012_shielded_resampled_noPE.h5 (see hot_cell_reference),
 and grackle_nT_reference.csv: Lambda_net and xe_CIE of CloudyData_UVB=HM2012_shielded_nT_Z1.h5 at off-grid points,
 by bilinear interpolation in (log nH, log T), with the analytic derivatives of that interpolant (the C++ lookup is checked against them).
 
@@ -362,10 +363,13 @@ def equilibrium_rows():
 
 # ---------------------------------------------------------------- hot cell (ISMCoolingOneZone, mode "hot_cell")
 # The hot-cell step of src/radiation/photochemistry_hot_gas.hpp: the cell is set fully ionized at fixed internal energy, then
-#     dE/dt = -n_H^2 Lambda_net(n_H, T) + G_PE + G_CR
-# is integrated over one hydro step at fixed density. With the pure-H EOS (e_vol = 3/2 k T (n_e + n_HI + n_H+)) and n_e = n_H+ = n_H, T = E / (3 k n_H)
-# (mu = 0.5). G_PE uses n_e^max with n_HI = 0, n_H+ = n_H; G_CR is zero because n_HI = 0. The initial state and the step must match
-# inputs/ISMCoolingHotCell.toml.
+#     dE/dt = Edot_table(rho_tab, E / rho_tab) + G_PE(T_tab) + G_CR(T_tab)
+# is integrated over one hydro step at fixed density. Edot_table and T_tab are read from the resampled (rho, e_int) table at rho_tab = n_H m_p / X, the
+# density of the table's gas (hydrogen mass fraction X, with helium) that has the cell's n_H. G_PE uses n_e^max with n_HI = 0, n_H+ = n_H and xe_CIE of
+# the (nH, T) table at T_tab; G_CR is zero because n_HI = 0. T_end is the temperature of the pure-H EOS of the network (e_vol = 3/2 k T (n_e + n_HI + n_H+),
+# n_e = n_H+ = n_H): T = E / (3 k n_H). The initial state and the step must match inputs/ISMCoolingHotCell.toml.
+RESAMPLED_TABLE = Path(__file__).with_name("CloudyData_UVB=HM2012_shielded_resampled_noPE.h5")
+M_P = 1.67262192595e-24  # g, C::m_p of src/util/fundamental_constants.hpp
 HOT_NH, HOT_T0, HOT_X0 = 1.0e-2, 1.0e6, 0.5  # initial state of the C++ run (T0 at x_H+ = HOT_X0, before the cell is ionized)
 HOT_DT = 1.0e13  # s, constant_dt of inputs/ISMCoolingHotCell.toml
 # HOT_G0, HOT_ZP and HOT_ZETA must match the network `_parameters` defaults (G0_external is set in the toml; ism_metallicity and cr_ionization_rate_HI
@@ -374,24 +378,70 @@ HOT_G0, HOT_ZP, HOT_ZETA = 1.0, 1.0, 1.78e-18
 HOT_CELL_COLUMNS = ["nH", "T0", "x_Hp0", "G0", "dt", "Eint0", "Eint_end", "T_end"]
 
 
-def hot_cell_rate(tab, nHv, Tv, G0v, Zpv, zetav):
-    """dE/dt [erg cm^-3 s^-1] of a fully ionized hot cell."""
-    lam, xe = grackle_clamped(tab, nHv, Tv)
+def fast_lg(x):
+    """FastMath::fastlg of src/math/FastMath.hpp: 2 (m - 1) + n with x = m 2^n, 0.5 <= m < 1."""
+    m, n = np.frexp(x)
+    return 2.0 * (m - 1.0) + n
+
+
+def fast_pow2(x):
+    """FastMath::fastpow2, the inverse of fast_lg."""
+    flr = np.floor(x)
+    return np.ldexp(0.5 * (x - flr + 1.0), int(flr) + 1)
+
+
+class ResampledTable:
+    """The DataTable<2, 5> lookup of ResampledCooling: bilinear in (fast_lg rho, fast_lg e_int), clamped to the table, with the cooling rate
+    interpolated linearly and the temperature in fast_lg."""
+
+    def __init__(self, tab):
+        self.lo = fast_lg(np.asarray(tab.attrs["xlo"], dtype=float))
+        hi = fast_lg(np.asarray(tab.attrs["xhi"], dtype=float))
+        self.n = np.asarray(tab.attrs["Nx"], dtype=int)
+        self.d = (hi - self.lo) / (self.n - 1)
+        self.hi = hi
+        data = tab["data"][:]
+        self.rate = data[0]
+        self.lgT = fast_lg(data[1])
+        self.X = float(np.ravel(tab.attrs["cloudy_H_mass_fraction"])[0])
+
+    def _interp(self, z, rho, e):
+        idx, frac = [], []
+        for dim, x in enumerate((rho, e)):
+            c = min(max(fast_lg(x), self.lo[dim]), self.hi[dim])
+            i = max(0, min(int(np.floor((c - self.lo[dim]) / self.d[dim])), self.n[dim] - 1))
+            i = min(i, self.n[dim] - 2)
+            idx.append(i)
+            frac.append((c - (self.lo[dim] + i * self.d[dim])) / self.d[dim])
+        (i, j), (fx, fy) = idx, frac
+        return (1 - fx) * (1 - fy) * z[i, j] + fx * (1 - fy) * z[i + 1, j] + (1 - fx) * fy * z[i, j + 1] + fx * fy * z[i + 1, j + 1]
+
+    def edot_and_temperature(self, rho, E):
+        """Net heating rate [erg cm^-3 s^-1] and temperature [K] at density rho and internal energy density E."""
+        e = E / rho
+        return self._interp(self.rate, rho, e) * rho * rho, fast_pow2(self._interp(self.lgT, rho, e))
+
+
+def hot_cell_rate(tab, rs, nHv, E, G0v, Zpv, zetav):
+    """dE/dt [erg cm^-3 s^-1] of a fully ionized hot cell at internal energy density E (tab: the (nH, T) table, rs: the resampled table)."""
+    rho_tab = nHv * M_P / rs.X
+    edot, Tv = rs.edot_and_temperature(rho_tab, E)
+    _, xe = grackle_clamped(tab, nHv, Tv)
     ab, dab = alpha_rec(Tv)
     nem = max(electron_density_max(0.0, nHv, Tv, xe, 0.0, 0.0, Zpv, zetav, ab, dab)[0], 1e-30)
     pe = rate("PE", Tv, nem, 0.0, nHv, Zpv, G0v, zetav, 0.0)[0]
     cr = rate("CR", Tv, nem, 0.0, nHv, Zpv, G0v, zetav, 0.0)[0]
-    return -nHv * nHv * lam + pe + cr
+    return edot + pe + cr
 
 
-def hot_cell_reference(tab, nHv=HOT_NH, T0=HOT_T0, x0=HOT_X0, dt=HOT_DT, G0v=HOT_G0, Zpv=HOT_ZP, zetav=HOT_ZETA):
+def hot_cell_reference(tab, rs, nHv=HOT_NH, T0=HOT_T0, x0=HOT_X0, dt=HOT_DT, G0v=HOT_G0, Zpv=HOT_ZP, zetav=HOT_ZETA):
     """Integrate the hot-cell step with solve_ivp (Radau, rtol 1e-10). Returns [nH, T0, x0, G0, dt, E0, E_end, T_end]."""
     from scipy.integrate import solve_ivp
 
     E0 = 1.5 * K_B * T0 * nHv * (1.0 + x0)  # the internal energy, kept when the cell is ionized
 
     def rhs(t, y):
-        return [hot_cell_rate(tab, nHv, y[0] / (3.0 * K_B * nHv), G0v, Zpv, zetav)]
+        return [hot_cell_rate(tab, rs, nHv, y[0], G0v, Zpv, zetav)]
 
     sol = solve_ivp(rhs, (0.0, dt), [E0], method="Radau", rtol=1e-10, atol=1e-10 * E0)
     assert sol.success, sol.message
@@ -402,8 +452,8 @@ def hot_cell_reference(tab, nHv=HOT_NH, T0=HOT_T0, x0=HOT_X0, dt=HOT_DT, G0v=HOT
 def hot_cell_rows():
     import h5py
 
-    with h5py.File(GRACKLE_TABLE, "r") as fh:
-        return [hot_cell_reference(fh["tab1"])]
+    with h5py.File(GRACKLE_TABLE, "r") as fh, h5py.File(RESAMPLED_TABLE, "r") as fr:
+        return [hot_cell_reference(fh["tab1"], ResampledTable(fr["tab1"]))]
 
 
 def main():
