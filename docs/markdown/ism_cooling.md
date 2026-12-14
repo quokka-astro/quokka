@@ -263,7 +263,7 @@ The table's temperature \\(T\_{\rm tab}\\) then counts the helium particles and 
 \frac{dE_{\rm int}}{dt}=\dot E_{\rm tab}(\rho_{\rm tab}, e_{\rm tab})+\Gamma_{\rm PE}(T_{\rm tab}),
 </script>
 
-with \\(\dot E\_{\rm tab}=-n\_{\rm H}^2\Lambda\_{\rm net}(n\_{\rm H},T\_{\rm tab})\\) the table's net rate, \\(\Gamma\_{\rm PE}\\) of Sect. 6.8 (cosmic-ray heating is zero without neutral hydrogen), and no net cooling at or below \\(T\_{\rm tab}=\max(T\_{\rm floor}, T\_{\rm CMB})\\). The internal energy is then kept at or above the value at the temperature floor of the equation of state. The hot/cold label (Sect. 2) still uses the temperature of the equation of state, so the cooling rate jumps at \\(T\_{\rm th}\\): by between \\(-25\\)% and \\(+24\\)% from the change of \\(\mu\\) for \\(10^{-3}\le n\_{\rm H}\le10^2\ \mathrm{cm}^{-3}\\), on top of the jump from the change of physics (full ionization, equilibrium rates).
+with \\(\dot E\_{\rm tab}\\) the table's net heating rate (negative where the gas cools), \\(\Gamma\_{\rm PE}\\) of Sect. 6.8 (cosmic-ray heating is zero without neutral hydrogen), and no net cooling at or below \\(T\_{\rm tab}=\max(T\_{\rm floor}, T\_{\rm CMB})\\). The internal energy is then kept at or above the value at the temperature floor of the equation of state. The hot/cold label (Sect. 2) still uses the temperature of the equation of state, so the cooling rate jumps at \\(T\_{\rm th}\\): by between \\(-25\\)% and \\(+24\\)% from the change of \\(\mu\\) for \\(10^{-3}\le n\_{\rm H}\le10^2\ \mathrm{cm}^{-3}\\), on top of the jump from the change of physics (full ionization, equilibrium rates).
 
 **Radiation in hot cells.** In every substep, hot cells skip the burn; their LyC photons and flux are attenuated by dust only, by \\(e^{-\hat c\kappa\_d\rho\Delta t}\\), and the gas receives the photon momentum.
 
@@ -314,7 +314,7 @@ At \\(G\_0=1\\) and \\(Z'=1\\), the atomic network gives a temperature after 1 G
 - H\\(\_2\\) and CO take their equilibrium values at once; there is no formation time.
 - In the molecular network with \\(G\_0=0\\), all cold gas is molecular at any density.
 - The metallicity is uniform. The bundled hot-gas table is for \\(Z'=1\\), and the code does not check `network.ism_metallicity` against it (the resampled tables do not record their metallicity).
-- The electrons of cold cells come only from the network, C\\(^+\\) and cosmic rays (Sect. 6.9): there is no ionization by the metagalactic UV background. With the default \\(\zeta\_{\rm HI}=1.78\times10^{-18}\ \mathrm{s^{-1}}\\), diffuse gas has \\(x\_e\sim10^{-3}\\)–\\(10^{-2}\\), and the warm phase at \\(G\_0=1\\) ends near \\(n\_{\rm H}=0.02\ \mathrm{cm}^{-3}\\) (Sect. 10); a larger \\(\zeta\_{\rm HI}\\) moves it to higher density.
+- The electrons of cold cells come only from the network, C\\(^+\\) and cosmic rays (Sect. 6.9): there is no ionization by the metagalactic UV background. With the default \\(\zeta\_{\rm HI}=1.78\times10^{-18}\ \mathrm{s^{-1}}\\), diffuse gas (\\(0.01\le n\_{\rm H}\le0.2\ \mathrm{cm}^{-3}\\)) has \\(x\_e\approx2\times10^{-3}\\)–\\(3\times10^{-2}\\), and the warm phase at \\(G\_0=1\\) ends near \\(n\_{\rm H}=0.02\ \mathrm{cm}^{-3}\\) (Sect. 10); a larger \\(\zeta\_{\rm HI}\\) moves it to higher density.
 - Hot, fully ionized cells get no cosmic-ray heating.
 - With the dust–gas coupling model on, the coupling also acts in hot cells.
 - No H\\(\_2\\) chemistry, no LW radiation, no neutral carbon.

@@ -1,5 +1,5 @@
-# The net ISM rate and heatingCoolingRate of thermophotochemistry_ism: atomic gas, all carbon as C+, as in Quokka
-# PR #2507, plus the CMB floor. jaffgen reads ism_common.jfunc before this file. Density symbols follow jaff's charge
+# The net ISM rate and heatingCoolingRate of thermophotochemistry_ism: atomic gas, all carbon as C+, as in the hand-written
+# network of Quokka PR #2460, plus the CMB floor. jaffgen reads ism_common.jfunc before this file. Density symbols follow jaff's charge
 # encoding: n_H is H, n_Hj is H+, n_e the electrons.
 
 # The net ISM rate, heating minus cooling plus the CMB floor. n_H and n_Hj are clamped at 0.

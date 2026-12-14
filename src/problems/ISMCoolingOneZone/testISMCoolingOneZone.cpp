@@ -34,7 +34,7 @@
 ///
 /// Mode "jacobian" is a host-only unit test:
 ///
-/// For six atomic gas states, one on each branch of n_e^max, with G0 = 1, it checks, with n_gamma = 1e-3 and again with no photons (so that
+/// For six atomic gas states, covering each branch of n_e^max (n_H+, C+ and cosmic rays), with G0 = 1, it checks, with n_gamma = 1e-3 and again with no photons (so that
 /// photoheating does not set the scale of the energy row), that every entry of Network::jac matches a centred finite difference of Network::rhs in
 /// the variables of the generated Jacobian (the species at fixed E = rho e, then e and the radiation). The molecular network uses molecular states
 /// (H2, CO, dense warm gas, the warm-gas taper of f_H2, and gas near T_CMB) and two atomic ones. The rates themselves are checked by mode "rates".
@@ -160,7 +160,7 @@ constexpr std::array<GasState, 6> gas_states = {{
     {.name = "WNM", .nH = 0.5, .T = 8000.0, .xHp = 0.02},
     {.name = "HII", .nH = 10.0, .T = 9000.0, .xHp = 0.999},
     {.name = "partial", .nH = 1.0, .T = 1.2e4, .xHp = 0.5},
-    {.name = "CIE", .nH = 1.0, .T = 2.0e4, .xHp = 1.0e-3},
+    {.name = "threshold", .nH = 1.0, .T = 2.0e4, .xHp = 1.0e-3},
     {.name = "CR", .nH = 1.0, .T = 120.0, .xHp = 1.0e-5}, // not T = 100 K: the recombination cooling fit switches on there,
 }};
 
