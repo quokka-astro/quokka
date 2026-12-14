@@ -12,7 +12,6 @@
 #include <iomanip>
 #include <limits>
 #include <string>
-#include <string_view>
 #include <vector>
 
 struct DustForcedDiagnostics {};
@@ -38,7 +37,7 @@ constexpr double omega_L = dimensionless_charge_to_mass_ratio * magnetic_field_z
 constexpr double alpha_rel = (1.0 + epsilon) * alpha_d;
 constexpr double omega_rel = (1.0 + epsilon) * omega_L;
 constexpr double g_rel_x = -external_force / rho_gas;
-using ResolvedRkScheme = quokka::dust::ResolvedRkScheme;
+using quokka::dust::GirkScheme;
 using Complex = std::complex<double>;
 
 // Sweep from resolved to stiff timesteps for comparison with the analytic
@@ -47,7 +46,7 @@ constexpr double half_decade_factor = 3.1622776601683795;
 constexpr std::array<double, 13> requested_dt_values = {
     1.0e-3, half_decade_factor * 1.0e-3, 1.0e-2, half_decade_factor * 1.0e-2, 1.0e-1, half_decade_factor * 1.0e-1, 1.0e0, half_decade_factor * 1.0e0,
     1.0e1,  half_decade_factor * 1.0e1,	 1.0e2,	 half_decade_factor * 1.0e2,  1.0e3};
-constexpr std::array<ResolvedRkScheme, 3> resolved_rk_schemes = {ResolvedRkScheme::TP2025, ResolvedRkScheme::GL4, ResolvedRkScheme::Midpoint};
+constexpr std::array<GirkScheme, 3> resolved_rk_schemes = {GirkScheme::TP25Resolved, GirkScheme::GL4, GirkScheme::Midpoint};
 constexpr double plot_floor = 1.0e-16;
 
 struct DriftState {
@@ -72,7 +71,7 @@ struct SweepSample {
 };
 
 struct SchemeSweepResult {
-	ResolvedRkScheme scheme;
+	GirkScheme scheme;
 	std::vector<SweepSample> samples;
 };
 
@@ -80,18 +79,6 @@ constexpr Complex lambda_rel{-alpha_rel, omega_rel};
 constexpr Complex forcing_rel{g_rel_x, 0.0};
 constexpr Complex initial_rel{0.0, 0.0};
 
-auto resolvedRkSchemeSlug(ResolvedRkScheme scheme) -> std::string_view
-{
-	switch (scheme) {
-		case ResolvedRkScheme::TP2025:
-			return "tp2025";
-		case ResolvedRkScheme::GL4:
-			return "gl4";
-		case ResolvedRkScheme::Midpoint:
-			return "midpoint";
-	}
-	return "unknown";
-}
 } // namespace
 
 template <> struct SimulationData<DustHallPedersenForcedDiagnostics> {
@@ -110,7 +97,7 @@ template <> struct quokka::EOS_Traits<DustHallPedersenForcedDiagnostics> {
 	static constexpr double cs_isothermal = sound_speed;
 };
 
-template <> struct Physics_Traits<DustHallPedersenForcedDiagnostics> {
+template <> struct Physics_Traits<DustHallPedersenForcedDiagnostics> : DefaultPhysicsTraits {
 	static constexpr bool is_self_gravity_enabled = false;
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr int numMassScalars = 0;
@@ -258,7 +245,7 @@ auto resolvedBranchThresholdDt() -> double { return 1.0 / std::sqrt(alpha_d * al
 
 auto usesResolvedBranch(double effective_dt) -> bool { return effective_dt < resolvedBranchThresholdDt(); }
 
-auto runForcedSimulation(ResolvedRkScheme scheme, double constant_dt) -> SimulationData<DustHallPedersenForcedDiagnostics>
+auto runForcedSimulation(GirkScheme scheme, double constant_dt) -> SimulationData<DustHallPedersenForcedDiagnostics>
 {
 	const int step_count = std::max(static_cast<int>(std::ceil(sweep_stop_time / constant_dt)), minimum_timesteps);
 	const double run_stop_time = static_cast<double>(step_count) * constant_dt;
@@ -286,7 +273,8 @@ auto runForcedSimulation(ResolvedRkScheme scheme, double constant_dt) -> Simulat
 	sim.constantDt_ = constant_dt;
 	sim.stopTime_ = run_stop_time;
 	sim.maxTimesteps_ = step_count;
-	sim.dustResolvedRkScheme_ = scheme;
+	// Reproduce the original two-branch comparison used by the analytic curves.
+	sim.dustGirkScheme_ = usesResolvedBranch(constant_dt) ? scheme : GirkScheme::T1A2;
 	sim.print_dust_counter_ = false;
 
 	sim.setInitialConditions();
@@ -300,25 +288,26 @@ auto exactSteadyRelativeDrift() -> Complex { return -forcing_rel / lambda_rel; }
 
 auto exactRelativeDrift(double t) -> Complex { return exactSteadyRelativeDrift() + std::exp(lambda_rel * t) * (initial_rel - exactSteadyRelativeDrift()); }
 
-auto stabilityFunction(ResolvedRkScheme scheme, Complex z, bool use_resolved_branch) -> Complex
+auto stabilityFunction(GirkScheme scheme, Complex z, bool use_resolved_branch) -> Complex
 {
 	if (!use_resolved_branch) {
 		return (1.0 - z) / (1.0 - 2.0 * z + 2.0 * z * z);
 	}
 
 	switch (scheme) {
-		case ResolvedRkScheme::TP2025:
+		case GirkScheme::TP25Resolved:
 			return (1.0 - z * z / 6.0) / (1.0 - z + z * z / 3.0);
-		case ResolvedRkScheme::GL4:
+		case GirkScheme::GL4:
 			return (1.0 + z / 2.0 + z * z / 12.0) / (1.0 - z / 2.0 + z * z / 12.0);
-		case ResolvedRkScheme::Midpoint:
+		case GirkScheme::Midpoint:
 			return (1.0 + z / 2.0) / (1.0 - z / 2.0);
+		default:
+			amrex::Abort("Unexpected resolved scheme");
+			return {};
 	}
-
-	return 0.0;
 }
 
-auto numericalFixedPoint(ResolvedRkScheme scheme, double effective_dt) -> Complex
+auto numericalFixedPoint(GirkScheme scheme, double effective_dt) -> Complex
 {
 	const bool use_resolved_branch = usesResolvedBranch(effective_dt);
 	const Complex z = 0.5 * effective_dt * lambda_rel;
@@ -327,7 +316,7 @@ auto numericalFixedPoint(ResolvedRkScheme scheme, double effective_dt) -> Comple
 	return effective_dt * r * forcing_rel / (1.0 - g);
 }
 
-auto advanceDiscreteMapOneStep(ResolvedRkScheme scheme, double dt_step, Complex state_n) -> Complex
+auto advanceDiscreteMapOneStep(GirkScheme scheme, double dt_step, Complex state_n) -> Complex
 {
 	const bool use_resolved_branch = usesResolvedBranch(dt_step);
 	const Complex z = 0.5 * dt_step * lambda_rel;
@@ -342,7 +331,7 @@ auto finalNumericalState(SimulationData<DustHallPedersenForcedDiagnostics> const
 	return {data.ux_vec_[i], -data.uy_vec_[i]};
 }
 
-auto predictedDiscreteFinalState(ResolvedRkScheme scheme, double dt, int step_count) -> Complex
+auto predictedDiscreteFinalState(GirkScheme scheme, double dt, int step_count) -> Complex
 {
 	Complex state = initial_rel;
 	for (int i = 0; i < step_count; ++i) {
@@ -393,9 +382,12 @@ auto maxMomentumResidual(SimulationData<DustHallPedersenForcedDiagnostics> const
 	return max_residual;
 }
 
-auto computeSweepSample(ResolvedRkScheme scheme, double requested_dt) -> SweepSample
+auto computeSweepSample(GirkScheme scheme, double requested_dt) -> SweepSample
 {
 	SimulationData<DustHallPedersenForcedDiagnostics> const data = runForcedSimulation(scheme, requested_dt);
+	if (!amrex::ParallelDescriptor::IOProcessor()) {
+		return {};
+	}
 	const double effective_dt = data.t_vec_[1] - data.t_vec_[0];
 	const double end_time = data.t_vec_.back();
 	const Complex numerical_fixed_point = numericalFixedPoint(scheme, effective_dt);
@@ -419,7 +411,7 @@ auto computeSweepSample(ResolvedRkScheme scheme, double requested_dt) -> SweepSa
 	};
 }
 
-auto runSchemeSweep(ResolvedRkScheme scheme) -> SchemeSweepResult
+auto runSchemeSweep(GirkScheme scheme) -> SchemeSweepResult
 {
 	SchemeSweepResult result{.scheme = scheme, .samples = {}};
 	result.samples.reserve(requested_dt_values.size());
@@ -447,8 +439,8 @@ void writeSweepCsv(std::vector<SchemeSweepResult> const &runs)
 		"used_resolved_branch,resolved_stiff_boundary_dt,plot_floor\n";
 	for (auto const &run : runs) {
 		for (auto const &sample : run.samples) {
-			file << resolvedRkSchemeSlug(run.scheme) << "," << sample.requested_dt << "," << sample.effective_dt << "," << sample.end_time << ","
-			     << sample.transient_l2_error << "," << sample.transient_final_error << "," << sample.terminal_error << ","
+			file << quokka::dust::girkSchemeName(run.scheme) << "," << sample.requested_dt << "," << sample.effective_dt << "," << sample.end_time
+			     << "," << sample.transient_l2_error << "," << sample.transient_final_error << "," << sample.terminal_error << ","
 			     << sample.final_data_error << "," << sample.final_to_fixed_point_error << "," << sample.predicted_final_to_fixed_point_error << ","
 			     << sample.predicted_final_data_error << "," << sample.final_state_map_consistency_error << "," << sample.momentum_residual << ","
 			     << (sample.used_resolved_branch ? 1 : 0) << "," << resolvedBranchThresholdDt() << "," << plot_floor << "\n";
@@ -463,12 +455,12 @@ void writeTheoryCsv()
 	file << "scheme,requested_dt,terminal_error,used_resolved_branch\n";
 	const double log_dt_min = std::log(requested_dt_values.front());
 	const double log_dt_max = std::log(requested_dt_values.back());
-	for (ResolvedRkScheme const scheme : resolved_rk_schemes) {
+	for (GirkScheme const scheme : resolved_rk_schemes) {
 		for (int i = 0; i < theory_sample_count; ++i) {
 			const double fraction = static_cast<double>(i) / static_cast<double>(theory_sample_count - 1);
 			const double requested_dt = std::exp(log_dt_min + fraction * (log_dt_max - log_dt_min));
 			const Complex numerical_fixed_point = numericalFixedPoint(scheme, requested_dt);
-			file << resolvedRkSchemeSlug(scheme) << "," << requested_dt << "," << terminalDriftError(numerical_fixed_point) << ","
+			file << quokka::dust::girkSchemeName(scheme) << "," << requested_dt << "," << terminalDriftError(numerical_fixed_point) << ","
 			     << (usesResolvedBranch(requested_dt) ? 1 : 0) << "\n";
 		}
 	}
@@ -482,7 +474,7 @@ auto problem_main() -> int
 
 	std::vector<SchemeSweepResult> runs;
 	runs.reserve(resolved_rk_schemes.size());
-	for (ResolvedRkScheme const scheme : resolved_rk_schemes) {
+	for (GirkScheme const scheme : resolved_rk_schemes) {
 		runs.push_back(runSchemeSweep(scheme));
 	}
 
@@ -506,7 +498,7 @@ auto problem_main() -> int
 		for (auto const &run : runs) {
 			for (size_t i = 0; i < run.samples.size(); ++i) {
 				auto const &sample = run.samples[i];
-				amrex::Print() << "[" << quokka::dust::resolvedRkSchemeName(run.scheme) << "] requested dt = " << sample.requested_dt
+				amrex::Print() << "[" << quokka::dust::girkSchemeName(run.scheme) << "] requested dt = " << sample.requested_dt
 					       << ", effective dt = " << sample.effective_dt << ", t_end = " << sample.end_time
 					       << ", branch = " << (sample.used_resolved_branch ? "resolved" : "stiff")
 					       << ", transient L2 error = " << sample.transient_l2_error
@@ -557,5 +549,6 @@ auto problem_main() -> int
 		}
 	}
 
+	amrex::ParallelDescriptor::ReduceIntMax(status);
 	return status;
 }

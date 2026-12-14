@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadDustMG.cpp
 /// \brief Defines a multigroup test problem for gas-dust-radiation coupling in uniform medium.
 ///
@@ -8,12 +11,12 @@
 #include "AMReX_BC_TYPES.H"
 #include "AMReX_Print.H"
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "math/interpolate.hpp"
 #include "physics_info.hpp"
 #include "radiation/radiation_dust_system.hpp"
 #include "util/BC.hpp"
 #include "util/fextract.hpp"
+#include "util/fundamental_constants.hpp"
 #include <format>
 #include <fstream>
 #include <vector>
@@ -77,7 +80,8 @@ template <> struct ISM_Traits<DustProblem> {
 	static constexpr bool enable_dust_gas_thermal_coupling_model = true;
 	static constexpr double gas_dust_coupling_threshold = 1.0e-6;
 	static constexpr bool enable_photoelectric_heating = false;
-	static constexpr bool thermal_band_photochemistry = false; // no photochemistry network in this problem
+	static constexpr bool thermal_band_photochemistry = false;   // no photochemistry network in this problem
+	static constexpr bool dust_chemical_band_absorption = false; // no chemical bands in this problem
 };
 
 template <>

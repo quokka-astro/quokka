@@ -25,5 +25,5 @@ max_timesteps = 10000000
 dust.grain_radius = 1.5957691216057308
 dust.grain_density = 1.0
 
-[problem]
-write_csv = 1
+# Run all comparison schemes and write the three plotting tables.
+# problem.generate_plot_data = true

@@ -12,7 +12,6 @@
 #include <limits>
 #include <numbers>
 #include <string>
-#include <string_view>
 #include <vector>
 
 struct DustGyromotionDiagnostics {};
@@ -24,7 +23,8 @@ namespace
 constexpr double rho_gas = 1.0;
 constexpr double epsilon = 1.0;
 constexpr double rho_dust = epsilon * rho_gas;
-constexpr double sound_speed = 1.0;
+// An adiabatic gas is required to compare the two energy weights.
+constexpr double initial_internal_energy = 2.5;
 constexpr double dimensionless_charge_to_mass_ratio = 1.0;
 constexpr double magnetic_field_z = 5.0;
 constexpr double initial_relative_drift = 10.0;
@@ -33,9 +33,9 @@ constexpr double omega_L = dimensionless_charge_to_mass_ratio * magnetic_field_z
 constexpr double omega_rel = (1.0 + epsilon) * omega_L;
 constexpr double gas_velocity_x0 = -epsilon * initial_relative_drift / (1.0 + epsilon);
 constexpr double dust_velocity_x0 = initial_relative_drift / (1.0 + epsilon);
-constexpr double analytic_total_energy =
-    0.5 * magnetic_field_z * magnetic_field_z + 0.5 * rho_gas * gas_velocity_x0 * gas_velocity_x0 + 0.5 * rho_dust * dust_velocity_x0 * dust_velocity_x0;
-using ResolvedRkScheme = quokka::dust::ResolvedRkScheme;
+constexpr double analytic_total_energy = initial_internal_energy + 0.5 * magnetic_field_z * magnetic_field_z +
+					 0.5 * rho_gas * gas_velocity_x0 * gas_velocity_x0 + 0.5 * rho_dust * dust_velocity_x0 * dust_velocity_x0;
+using quokka::dust::GirkScheme;
 
 constexpr double third_decade_factor = 2.154434690031884;
 constexpr double two_thirds_decade_factor = 4.641588833612778;
@@ -51,7 +51,7 @@ constexpr std::array<double, 17> requested_dt_values = [] {
 	}
 	return timesteps;
 }();
-constexpr std::array<ResolvedRkScheme, 3> resolved_rk_schemes = {ResolvedRkScheme::TP2025, ResolvedRkScheme::GL4, ResolvedRkScheme::Midpoint};
+constexpr std::array<GirkScheme, 3> resolved_rk_schemes = {GirkScheme::TP25Resolved, GirkScheme::GL4, GirkScheme::Midpoint};
 constexpr int energy_diagnostic_steps = 20;
 constexpr int theory_sample_count = 401;
 constexpr double theory_dt_max = third_decade_factor * 1.0e1 * gyro_time;
@@ -80,7 +80,7 @@ struct GyroSample {
 };
 
 struct SchemeSweepResult {
-	ResolvedRkScheme scheme;
+	GirkScheme scheme;
 	std::vector<GyroSample> samples;
 };
 
@@ -91,22 +91,10 @@ struct GyroPhaseSample {
 };
 
 struct SchemePhaseSweepResult {
-	ResolvedRkScheme scheme;
+	GirkScheme scheme;
 	std::vector<GyroPhaseSample> samples;
 };
 
-auto resolvedRkSchemeSlug(ResolvedRkScheme scheme) -> std::string_view
-{
-	switch (scheme) {
-		case ResolvedRkScheme::TP2025:
-			return "tp2025";
-		case ResolvedRkScheme::GL4:
-			return "gl4";
-		case ResolvedRkScheme::Midpoint:
-			return "midpoint";
-	}
-	return "unknown";
-}
 } // namespace
 
 template <> struct SimulationData<DustPureGyromotion> {
@@ -122,11 +110,10 @@ template <> struct SimulationData<DustPureGyromotion> {
 
 template <> struct quokka::EOS_Traits<DustPureGyromotion> {
 	static constexpr double mean_molecular_weight = 1.0;
-	static constexpr double gamma = 1.0;
-	static constexpr double cs_isothermal = sound_speed;
+	static constexpr double gamma = 1.4;
 };
 
-template <> struct Physics_Traits<DustPureGyromotion> {
+template <> struct Physics_Traits<DustPureGyromotion> : DefaultPhysicsTraits {
 	static constexpr bool is_self_gravity_enabled = false;
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr int numMassScalars = 0;
@@ -177,8 +164,8 @@ template <> void QuokkaSimulation<DustPureGyromotion>::setInitialConditionsOnGri
 		}
 
 		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::density_index) = rho_gas;
-		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::energy_index) = magnetic_energy + gas_kinetic_energy;
-		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::internalEnergy_index) = 0.0;
+		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::energy_index) = initial_internal_energy + magnetic_energy + gas_kinetic_energy;
+		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::internalEnergy_index) = initial_internal_energy;
 		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::x1Momentum_index) = rho_gas * gas_velocity_x0;
 		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::x2Momentum_index) = 0.0;
 		state_cc(i, j, k, HydroSystem<DustPureGyromotion>::x3Momentum_index) = 0.0;
@@ -249,7 +236,7 @@ auto resolvedBranchThresholdDt() -> double { return 1.0 / std::abs(omega_L); }
 
 auto usesResolvedBranch(double effective_dt) -> bool { return effective_dt < resolvedBranchThresholdDt(); }
 
-auto runGyroSimulation(ResolvedRkScheme scheme, double constant_dt, double omega_gyro_residual, int steps) -> SimulationData<DustPureGyromotion>
+auto runGyroSimulation(GirkScheme scheme, double constant_dt, double omega_Omega, int steps) -> SimulationData<DustPureGyromotion>
 {
 	amrex::ParmParse pp;
 	pp.add("constant_dt", constant_dt);
@@ -270,8 +257,9 @@ auto runGyroSimulation(ResolvedRkScheme scheme, double constant_dt, double omega
 	sim.constantDt_ = constant_dt;
 	sim.stopTime_ = steps * constant_dt;
 	sim.maxTimesteps_ = steps;
-	sim.dustResolvedRkScheme_ = scheme;
-	sim.dust_omega_gyro_res_ = omega_gyro_residual;
+	// Reproduce the original two-branch comparison used by the analytic curves.
+	sim.dustGirkScheme_ = usesResolvedBranch(constant_dt) ? scheme : GirkScheme::T1A2;
+	sim.dustEnergyWeights_.Omega = omega_Omega;
 	sim.print_dust_counter_ = false;
 
 	sim.setInitialConditions();
@@ -306,29 +294,33 @@ auto meanAbsoluteRelativeEnergyError(SimulationData<DustPureGyromotion> const &d
 	return error_sum / static_cast<double>(data.total_energy_vec_.size() - 1);
 }
 
-auto theoryResolvedDeltaLogAmplitude(ResolvedRkScheme scheme, double theta) -> double
+auto theoryResolvedDeltaLogAmplitude(GirkScheme scheme, double theta) -> double
 {
 	switch (scheme) {
-		case ResolvedRkScheme::GL4:
-		case ResolvedRkScheme::Midpoint:
+		case GirkScheme::GL4:
+		case GirkScheme::Midpoint:
 			return 0.0;
-		case ResolvedRkScheme::TP2025:
+		case GirkScheme::TP25Resolved:
 			return -std::pow(theta, 4) / 192.0;
+		default:
+			amrex::Abort("Unexpected resolved scheme");
+			return {};
 	}
-	return 0.0;
 }
 
-auto theoryResolvedDeltaPhase(ResolvedRkScheme scheme, double theta) -> double
+auto theoryResolvedDeltaPhase(GirkScheme scheme, double theta) -> double
 {
 	switch (scheme) {
-		case ResolvedRkScheme::GL4:
+		case GirkScheme::GL4:
 			return -std::pow(theta, 5) / 11520.0;
-		case ResolvedRkScheme::Midpoint:
+		case GirkScheme::Midpoint:
 			return -std::pow(theta, 3) / 48.0;
-		case ResolvedRkScheme::TP2025:
+		case GirkScheme::TP25Resolved:
 			return -std::pow(theta, 5) / 720.0;
+		default:
+			amrex::Abort("Unexpected resolved scheme");
+			return {};
 	}
-	return 0.0;
 }
 
 auto unwrappedTheoryStiffDeltaPhase(double theta) -> double
@@ -407,11 +399,14 @@ auto stiffNumericalTimesteps() -> std::vector<double>
 	return timesteps;
 }
 
-auto computeGyroSample(ResolvedRkScheme scheme, double requested_dt) -> GyroSample
+auto computeGyroSample(GirkScheme scheme, double requested_dt) -> GyroSample
 {
 	SimulationData<DustPureGyromotion> const data = runGyroSimulation(scheme, requested_dt, 0.0, energy_diagnostic_steps);
 	const double conservative_requested_dt = conservative_dt_factor * requested_dt;
 	SimulationData<DustPureGyromotion> const conservative_data = runGyroSimulation(scheme, conservative_requested_dt, 1.0, energy_diagnostic_steps);
+	if (!amrex::ParallelDescriptor::IOProcessor()) {
+		return {};
+	}
 	const double effective_dt = data.t_vec_[1] - data.t_vec_[0];
 	const double wx = data.wx_vec_[1];
 	const double wy = data.wy_vec_[1];
@@ -436,9 +431,12 @@ auto computeGyroSample(ResolvedRkScheme scheme, double requested_dt) -> GyroSamp
 	};
 }
 
-auto computeGyroPhaseSample(ResolvedRkScheme scheme, double requested_dt) -> GyroPhaseSample
+auto computeGyroPhaseSample(GirkScheme scheme, double requested_dt) -> GyroPhaseSample
 {
 	SimulationData<DustPureGyromotion> const data = runGyroSimulation(scheme, requested_dt, 0.0, 1);
+	if (!amrex::ParallelDescriptor::IOProcessor()) {
+		return {};
+	}
 	const double effective_dt = data.t_vec_[1] - data.t_vec_[0];
 	const double delta_phase = phaseError(data.wx_vec_[1], data.wy_vec_[1], omega_rel * effective_dt);
 	return {
@@ -448,7 +446,7 @@ auto computeGyroPhaseSample(ResolvedRkScheme scheme, double requested_dt) -> Gyr
 	};
 }
 
-auto runSchemeSweep(ResolvedRkScheme scheme) -> SchemeSweepResult
+auto runSchemeSweep(GirkScheme scheme) -> SchemeSweepResult
 {
 	SchemeSweepResult result{.scheme = scheme, .samples = {}};
 	result.samples.reserve(requested_dt_values.size());
@@ -485,7 +483,7 @@ void writeSweepCsv(std::vector<SchemeSweepResult> const &runs)
 		"momentum_conservation_error,used_resolved_branch,resolved_stiff_boundary_dt,plot_floor\n";
 	for (auto const &run : runs) {
 		for (auto const &sample : run.samples) {
-			file << resolvedRkSchemeSlug(run.scheme) << "," << sample.requested_dt << "," << sample.conservative_requested_dt << ","
+			file << quokka::dust::girkSchemeName(run.scheme) << "," << sample.requested_dt << "," << sample.conservative_requested_dt << ","
 			     << sample.effective_dt << "," << sample.theta << "," << sample.amplitude_ratio << "," << sample.delta_log_amplitude << ","
 			     << sample.delta_phase << "," << sample.abs_delta_log_amplitude << "," << sample.abs_delta_phase << ","
 			     << sample.mean_absolute_relative_energy_error << "," << sample.conservative_mean_absolute_relative_energy_error << ","
@@ -502,20 +500,20 @@ void writePhaseSweepCsv(std::vector<SchemePhaseSweepResult> const &runs)
 	file << "scheme,requested_dt,abs_delta_phase,used_resolved_branch,resolved_stiff_boundary_dt,plot_floor\n";
 	for (auto const &run : runs) {
 		for (auto const &sample : run.samples) {
-			file << resolvedRkSchemeSlug(run.scheme) << "," << sample.requested_dt << "," << sample.abs_delta_phase << ","
+			file << quokka::dust::girkSchemeName(run.scheme) << "," << sample.requested_dt << "," << sample.abs_delta_phase << ","
 			     << (sample.used_resolved_branch ? 1 : 0) << "," << resolvedBranchThresholdDt() << "," << plot_floor << "\n";
 		}
 	}
 }
 
-void writeTheoryRow(std::ofstream &file, ResolvedRkScheme scheme, double requested_dt)
+void writeTheoryRow(std::ofstream &file, GirkScheme scheme, double requested_dt)
 {
 	const double theta = omega_rel * requested_dt;
 	const bool used_resolved_branch = usesResolvedBranch(requested_dt);
 	const double delta_log_amplitude = used_resolved_branch ? theoryResolvedDeltaLogAmplitude(scheme, theta) : theoryStiffDeltaLogAmplitude(theta);
 	const double delta_phase = used_resolved_branch ? theoryResolvedDeltaPhase(scheme, theta) : theoryStiffDeltaPhase(theta);
-	file << resolvedRkSchemeSlug(scheme) << "," << requested_dt << "," << delta_log_amplitude << "," << delta_phase << "," << (used_resolved_branch ? 1 : 0)
-	     << "\n";
+	file << quokka::dust::girkSchemeName(scheme) << "," << requested_dt << "," << delta_log_amplitude << "," << delta_phase << ","
+	     << (used_resolved_branch ? 1 : 0) << "\n";
 }
 
 void writeTheoryCsv()
@@ -526,7 +524,7 @@ void writeTheoryCsv()
 	const double log_dt_min = std::log(requested_dt_values.front());
 	const double log_dt_max = std::log(requested_dt_values.back());
 	const std::vector<double> stiff_timesteps = stiffTheoryTimesteps();
-	for (ResolvedRkScheme const scheme : resolved_rk_schemes) {
+	for (GirkScheme const scheme : resolved_rk_schemes) {
 		for (int i = 0; i < theory_sample_count; ++i) {
 			const double fraction = static_cast<double>(i) / static_cast<double>(theory_sample_count - 1);
 			const double requested_dt = std::exp(log_dt_min + fraction * (log_dt_max - log_dt_min));
@@ -548,7 +546,7 @@ auto problem_main() -> int
 
 	std::vector<SchemeSweepResult> runs;
 	runs.reserve(resolved_rk_schemes.size());
-	for (ResolvedRkScheme const scheme : resolved_rk_schemes) {
+	for (GirkScheme const scheme : resolved_rk_schemes) {
 		runs.push_back(runSchemeSweep(scheme));
 	}
 	std::vector<SchemePhaseSweepResult> phase_runs;
@@ -573,7 +571,7 @@ auto problem_main() -> int
 
 		for (auto const &run : runs) {
 			for (auto const &sample : run.samples) {
-				amrex::Print() << "[" << quokka::dust::resolvedRkSchemeName(run.scheme) << "] requested dt = " << sample.requested_dt
+				amrex::Print() << "[" << quokka::dust::girkSchemeName(run.scheme) << "] requested dt = " << sample.requested_dt
 					       << ", conservative requested dt = " << sample.conservative_requested_dt
 					       << ", effective dt = " << sample.effective_dt << ", theta = " << sample.theta
 					       << ", branch = " << (sample.used_resolved_branch ? "resolved" : "stiff")
@@ -615,5 +613,6 @@ auto problem_main() -> int
 		}
 	}
 
+	amrex::ParallelDescriptor::ReduceIntMax(status);
 	return status;
 }

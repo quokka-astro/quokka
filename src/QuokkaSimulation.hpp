@@ -1,10 +1,8 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #ifndef RADIATION_SIMULATION_HPP_ // NOLINT
 #define RADIATION_SIMULATION_HPP_
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
 /// \file QuokkaSimulation.hpp
 /// \brief Implements classes and functions to organise the overall setup,
 /// timestepping, solving, and I/O of a simulation for radiation moments.
@@ -68,11 +66,15 @@ namespace filesystem = experimental::filesystem;
 
 #include "SimulationData.hpp"
 #include "chemistry/Chemistry.hpp"
-#include "conduction/ElectronConduction.hpp"
+#include "conduction/AnisoConduction.hpp"
+#include "conduction/IsoConduction.hpp"
 #include "cooling/ResampledCooling.hpp"
+#include "dust/DustGsdSources.hpp"
 #include "dust/DustSources.hpp"
 #include "dust/dust_system.hpp"
+#if defined(CHEMISTRY) || defined(PHOTOCHEMISTRY)
 #include "eos.H"
+#endif
 #include "hydro/hydro_system.hpp"
 #include "hydro/mhd_system.hpp"
 #include "hyperbolic_system.hpp"
@@ -144,8 +146,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	using AMRSimulation<problem_t>::sfh_interval_;
 	using AMRSimulation<problem_t>::sfh_time_interval_;
 
-	using AMRSimulation<problem_t>::enableElectronConduction_;
-	using AMRSimulation<problem_t>::electronConductionKappa0_;
+	using AMRSimulation<problem_t>::enableConduction_;
+	using AMRSimulation<problem_t>::conductivityParams_;
 	using AMRSimulation<problem_t>::conductionCFL;
 
 #if AMREX_SPACEDIM == 3
@@ -164,9 +166,12 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	int enableCooling_ = 1; // only takes effect when quokka::EOS<problem_t>::is_tabulated; lets tests disable the cooling integrator while still
 				// using the tabulated EOS to compute temperature
+	amrex::Real massScalarFloor_ =
+	    1.0e-30; // network.small_x: a negative mass scalar is reset to this fraction of the density; chemistry builds use the network default
 	int enableChemistry_ = 0;
 	int enablePhotoChemistry_ = 0;
 	int enableTurbulence_ = 0;
+	int removeMeanFlow_ = 0;
 	amrex::Real turbulenceStopTime_ = std::numeric_limits<amrex::Real>::max();
 	quokka::dust::CoefficientIterationConfig dustCoefficientIteration_;
 	Real max_density_allowed = std::numeric_limits<amrex::Real>::max();
@@ -176,8 +181,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	std::string coolingTableType_;
 	std::string coolingTableFilename_;
 
-	amrex::Real electronConductionFluxLimiterPhi_ = 1.0;
-	amrex::Real electronConductionSaturationFactor_ = 5.0;
+	amrex::Real conductionFluxLimiterPhi_ = 1.0;
+	amrex::Real conductionSaturationFactor_ = 5.0;
+	quokka::conduction::AnisoFluxLimiterType anisoFluxLimiterType_ = quokka::conduction::AnisoFluxLimiterType::mc; // default: MC
 
 	std::map<std::string, std::string> turbParams_;
 
@@ -185,8 +191,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	static constexpr int nvars_ = HydroSystem<problem_t>::nvar_;
 	static constexpr int ncompHyperbolic_ = RadSystem<problem_t>::nvarHyperbolic_;
 	static constexpr int nstartHyperbolic_ = RadSystem<problem_t>::nstartHyperbolic_;
-	static constexpr int n_mhd_vars_per_dim_ = MHDSystem<problem_t>::nvar_per_dim_; // mhd
-	static constexpr int numDustVars_ = Physics_NumVars::numDustVarsPerGroup;	// number of dust variables for each dust group
+	static constexpr int n_mhd_vars_per_dim_ = MHDSystem<problem_t>::nvar_per_dim_;	     // mhd
+	static constexpr int numDustVars_ = Physics_Indices<problem_t>::numDustVarsPerGroup; // number of dust variables for each dust group
 
 	// IMEX PD-ARS Butcher tableau
 	// Explicit tableau (strictly lower triangular): Aex_ij, i > j
@@ -204,9 +210,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	static constexpr bool is_particle_enabled = Particle_Traits<problem_t>::particle_switch != ParticleSwitch::None;
 
-	amrex::Real dust_omega_drag_ = 1.0;
-	amrex::Real dust_omega_gyro_res_ = 0.0;
-	quokka::dust::ResolvedRkScheme dustResolvedRkScheme_ = quokka::dust::ResolvedRkScheme::GL4;
+	quokka::dust::EnergyWeights dustEnergyWeights_;
+	quokka::dust::GirkScheme dustGirkScheme_ = quokka::dust::GirkScheme::Automatic;
 	bool print_dust_counter_ = false;
 
 	amrex::Real radiationCflNumber_ = 0.3;
@@ -237,7 +242,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	amrex::Real shearViscosity_ = 0.0;	// shear viscosity coefficient; see viscous CFL limit below
 	amrex::Real bulkViscosity_ = 0.0;	// bulk viscosity coefficient; parabolic limit: dt < dx^2 * rho / (2*max(shear,bulk))
 
-	EMFComputeScheme emfComputingScheme_ = EMFComputeScheme::FelkerStone2017;
+	EMFComputeScheme emfComputingScheme_ = EMFComputeScheme::FelkerStone2018;
 	EMFAvgScheme emfAveragingScheme_ = EMFAvgScheme::LondrilloDelZanna2004; // method to use to average EMF at edges
 	amrex::Real mhdResistivity_ = 0.0;					// Ohmic resistivity eta; parabolic limit: dt < dx^2 / (2*eta)
 
@@ -270,19 +275,21 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		defineDefaultPlotfileVariables();
 		// read in runtime parameters
 		readParmParse();
+#if defined(PHOTOCHEMISTRY) || defined(CHEMISTRY)
 		// set gamma
 		amrex::ParmParse eos("eos");
 		eos.add("eos_gamma", ::quokka::EOS_Traits<problem_t>::gamma);
 		// initialize Microphysics params
 		init_extern_parameters();
-#if defined(PHOTOCHEMISTRY) || defined(CHEMISTRY)
+		// use the network's small_x (1e-100 for primordial_chem), so the hydro floor matches the chemistry burner
+		massScalarFloor_ = network_rp::small_x;
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!integrator_rp::subtract_internal_energy,
 						 "integrator.subtract_internal_energy must be 0: Quokka reads total energy from burn_t::e, not the delta");
-#endif
 		// initialize Microphysics EOS
 		amrex::Real small_temp = 1e-10;
 		amrex::Real small_dens = 1e-100;
 		eos_init(small_temp, small_dens);
+#endif
 		if constexpr (Physics_Traits<problem_t>::resistivity_model != ResistivityModel::none) {
 			const bool resistivity_active =
 			    (Physics_Traits<problem_t>::resistivity_model == ResistivityModel::problem_defined) || (mhdResistivity_ != 0.0);
@@ -294,11 +301,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 				    "Physical resistivity requires use_dual_energy = 0: Ohmic heating is not yet added to the auxiliary energy equation.");
 			}
 		}
-		if (enableElectronConduction_) {
+		if (enableConduction_) {
 			// TODO (av): add support for subcycling with conduction
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(do_subcycle == 0, "AMR subcycling is not supported with conduction. Set do_subcycle = 0.");
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!HydroSystem<problem_t>::is_eos_isothermal(),
-							 "Electron conduction has no effect with an isothermal EOS (gamma = 1).");
+							 "Conduction has no effect with an isothermal EOS (gamma = 1).");
 		}
 		if constexpr (Physics_Traits<problem_t>::viscosity_model != ViscosityModel::none) {
 			const bool viscosity_active = (Physics_Traits<problem_t>::viscosity_model == ViscosityModel::problem_defined) ||
@@ -320,6 +327,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void defineComponentNames();
 	void defineDefaultPlotfileVariables();
 	void readParmParse();
+	void prepareGsdState() override;
+	void prepareRestartMetadata(YAML::Node &metadata) override;
+	DustGsdSources<problem_t> gsd_;
+	int gsdReconstructionOrder_ = 2;
+	typename DustSystem<problem_t>::GrainMassBounds gsdMassBounds_{};
 	void rereadRuntimeParameters(); // Re-read parameters to ensure runtime values override compile-time settings
 
 	void checkHydroStates(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> &mf_fc, char const *file, int line);
@@ -363,6 +375,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void ComputeDerivedVar(int lev, std::string const &dname, amrex::MultiFab &mf, int ncomp, amrex::MultiFab const &state_cc,
 			       amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc) const override;
 	void ComputeDensityFloor(int lev, amrex::MultiFab &mf, int ncomp) const override;
+	[[nodiscard]] auto ComputeBuiltinDerivedVar(int lev, std::string const &dname, amrex::MultiFab &mf, int ncomp, amrex::MultiFab const &state_cc,
+						    amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc) const -> bool override;
 
 	// compute projected vars
 
@@ -398,9 +412,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void addFluxArrays(std::array<amrex::MultiFab, AMREX_SPACEDIM> &dstfluxes, std::array<amrex::MultiFab, AMREX_SPACEDIM> &srcfluxes, int srccomp,
 			   int dstcomp);
 
-	auto expandFluxArrays(std::array<amrex::FArrayBox, AMREX_SPACEDIM> &fluxes, int nstartNew, int ncompNew)
-	    -> std::array<amrex::FArrayBox, AMREX_SPACEDIM>;
-
 	void printCoordinates(int lev, const amrex::IntVect &cell_idx);
 
 	void advanceHydroAtLevelWithRetries(int lev, amrex::Real time, amrex::Real dt_lev, amrex::FluxRegister *fr_as_crse, amrex::FluxRegister *fr_as_fine,
@@ -432,17 +443,23 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	auto isCflViolated(int lev, amrex::Real time, amrex::Real dt_actual) -> bool;
 
 	// radiation subcycle
-	void swapRadiationState(amrex::MultiFab &stateOld_cc, amrex::MultiFab const &stateNew_cc);
+	void copyRadiationState(amrex::MultiFab &dest_cc, amrex::MultiFab const &src_cc);
+	void copyHydroState(amrex::MultiFab &dest_cc, amrex::MultiFab const &src_cc);
 	auto computeNumberOfRadiationSubsteps(int lev, amrex::Real dt_lev_hydro) -> int;
+	// The radiation transport functions below update only the radiation groups [groupBegin, groupEnd) (default:
+	// all groups). The other groups are left unchanged and contribute nothing to the flux registers.
 	void advanceRadiationForwardEuler(int lev, amrex::Real time, amrex::Real dt_radiation, int iter_count, int nsubsteps, amrex::FluxRegister *fr_as_crse,
-					  amrex::FluxRegister *fr_as_fine, amrex::MultiFab &state_out);
+					  amrex::FluxRegister *fr_as_fine, amrex::MultiFab &state_out, int groupBegin = 0,
+					  int groupEnd = Physics_Traits<problem_t>::nGroups);
 	void advanceRadiationMidpointRK2(int lev, amrex::Real time, amrex::Real dt_radiation, int iter_count, int nsubsteps, amrex::FluxRegister *fr_as_crse,
-					 amrex::FluxRegister *fr_as_fine, amrex::MultiFab &state_inter);
+					 amrex::FluxRegister *fr_as_fine, amrex::MultiFab &state_inter, int groupBegin = 0,
+					 int groupEnd = Physics_Traits<problem_t>::nGroups);
 
 	void subcycleRadiationAtLevel(int lev, amrex::Real time, amrex::Real dt_lev_hydro, amrex::FluxRegister *fr_as_crse, amrex::FluxRegister *fr_as_fine);
 
 	auto computeRadiationFluxes(amrex::Array4<const amrex::Real> const &consVar, const amrex::Box &indexRange, int nvars,
-				    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc = {})
+				    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc = {},
+				    int groupBegin = 0, int groupEnd = Physics_Traits<problem_t>::nGroups)
 	    -> std::tuple<std::array<amrex::FArrayBox, AMREX_SPACEDIM>, std::array<amrex::FArrayBox, AMREX_SPACEDIM>>;
 
 	auto computeHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, int nvars, int nghost_Riemann,
@@ -460,7 +477,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	template <FluxDir DIR>
 	void fluxFunction(amrex::Array4<const amrex::Real> const &consState, amrex::FArrayBox &x1Flux, amrex::FArrayBox &x1FluxDiffusive,
 			  const amrex::Box &indexRange, int nvars, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
-			  std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc = {});
+			  std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc = {}, int groupBegin = 0,
+			  int groupEnd = Physics_Traits<problem_t>::nGroups);
 
 	template <FluxDir DIR>
 	void hydroFluxFunction(amrex::MultiFab &primVar, amrex::MultiFab &cc_bfield_perp_comps_mf, amrex::MultiFab &leftState, amrex::MultiFab &rightState,
@@ -504,6 +522,9 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::defineComponentN
 			dustNames.push_back("x-DustMomentum-Group" + std::to_string(i));
 			dustNames.push_back("y-DustMomentum-Group" + std::to_string(i));
 			dustNames.push_back("z-DustMomentum-Group" + std::to_string(i));
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				dustNames.push_back("dustNumberDensity-Group" + std::to_string(i));
+			}
 		}
 		componentNames_cc_.insert(componentNames_cc_.end(), dustNames.begin(), dustNames.end());
 	}
@@ -650,6 +671,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 	}
 
+	// mass-scalar floor; the same key as Microphysics's network.small_x, which chemistry builds also read
+	{
+		amrex::ParmParse const npp("network");
+		npp.query("small_x", massScalarFloor_);
+	}
+
 	// set MHD runtime parameters
 	{
 		amrex::ParmParse const hpp("mhd");
@@ -726,20 +753,84 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 	}
 
-	// set electron thermal conduction runtime parameters
+	// set thermal conduction runtime parameters
 	{
 		amrex::ParmParse const hpp("conduction");
-		hpp.query("enabled", enableElectronConduction_);
-		hpp.query("conductivity_prefactor", electronConductionKappa0_);
+		hpp.query("enabled", enableConduction_);
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0 || enableConduction_ == 1, "conduction.enabled must be 0 or 1.");
 		hpp.query("conduction_cfl", conductionCFL);
-		hpp.query("flux_limiter_phi", electronConductionFluxLimiterPhi_);
-		hpp.query("saturation_factor", electronConductionSaturationFactor_);
+		hpp.query("flux_limiter_phi", conductionFluxLimiterPhi_);
+		hpp.query("saturation_factor", conductionSaturationFactor_);
+
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!hpp.contains("conduction_type"),
+						 "conduction.conduction_type has been removed; set Physics_Traits::conduction_model and "
+						 "Physics_Traits::conduction_geometry in the problem file instead.");
+
+		constexpr ConductionModel conduction_model = Physics_Traits<problem_t>::conduction_model;
+		constexpr bool is_anisotropic = (Physics_Traits<problem_t>::conduction_geometry == ConductionGeometry::anisotropic);
+		static_assert(!is_anisotropic || Physics_Traits<problem_t>::is_mhd_enabled, "ConductionGeometry::anisotropic requires is_mhd_enabled = true.");
+		const bool conduction_enabled = (enableConduction_ != 0);
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!conduction_enabled || conduction_model != ConductionModel::none,
+						 "conduction.enabled = 1, but this problem's Physics_Traits::conduction_model is `none`.");
+
+		// Everything below is only read and checked when conduction is on: with conduction.enabled = 0, leftover
+		// conduction.* keys in an input file are ignored rather than aborting a run that does not use conduction.
+		if (conduction_enabled) {
+			// Conductivity prefactors (erg cm^-1 s^-1 K^-1; erg cm^-1 s^-1 K^-3.5 for spitzer) are only read for the
+			// built-in models, and only under the keys matching conduction_geometry.
+			const bool isotropic_key_present = hpp.contains("conductivity_prefactor");
+			const bool anisotropic_key_present = hpp.contains("kappaPar") || hpp.contains("kappaPerp");
+			if constexpr (conduction_model == ConductionModel::constant || conduction_model == ConductionModel::spitzer) {
+				if constexpr (is_anisotropic) {
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+					    !isotropic_key_present,
+					    "conduction.conductivity_prefactor is set, but this problem's Physics_Traits::conduction_geometry "
+					    "is `anisotropic`; use conduction.kappaPar / conduction.kappaPerp instead.");
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(hpp.contains("kappaPar"),
+									 "conduction.kappaPar must be set for anisotropic conduction.");
+					hpp.query("kappaPar", conductivityParams_.kappa0_par);
+					hpp.query("kappaPerp", conductivityParams_.kappa0_perp);
+					// AnisoConduction limits the (kappa_par - kappa_perp) b_n^2 normal term with the biased L2 limiter,
+					// which is only monotone for a non-negative coefficient.
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductivityParams_.kappa0_perp <= conductivityParams_.kappa0_par,
+									 "conduction.kappaPerp must be <= conduction.kappaPar for anisotropic conduction.");
+				} else {
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+					    !anisotropic_key_present,
+					    "conduction.kappaPar or conduction.kappaPerp is set, but this problem's "
+					    "Physics_Traits::conduction_geometry is `isotropic`; use conduction.conductivity_prefactor instead.");
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(isotropic_key_present,
+									 "conduction.conductivity_prefactor must be set for isotropic conduction.");
+					hpp.query("conductivity_prefactor", conductivityParams_.kappa0_par);
+					conductivityParams_.kappa0_perp = conductivityParams_.kappa0_par;
+				}
+				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(conductivityParams_.kappa0_par >= 0.0 && conductivityParams_.kappa0_perp >= 0.0,
+								 "Conductivity prefactors must be >= 0.");
+			} else {
+				// ConductionModel::problem_defined (`none` with conduction enabled is rejected above)
+				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+				    !isotropic_key_present && !anisotropic_key_present,
+				    "conduction.conductivity_prefactor, conduction.kappaPar or conduction.kappaPerp is set, but this "
+				    "problem's Physics_Traits::conduction_model is `problem_defined`; the conductivity comes from "
+				    "computeConductivity instead.");
+			}
+
+			// limiter for the transverse (cross) terms of the anisotropic flux (default: mc)
+			if constexpr (is_anisotropic) {
+				hpp.query("aniso_flux_limiter", anisoFluxLimiterType_);
+			} else {
+				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
+				    !hpp.contains("aniso_flux_limiter"),
+				    "conduction.aniso_flux_limiter is set, but this problem's Physics_Traits::conduction_geometry is `isotropic`.");
+			}
+		}
 	}
 
 	// set turbulence runtime parameters
 	{
 		amrex::ParmParse const hpp("turbulence");
 		hpp.query("enabled", enableTurbulence_);
+		hpp.query("remove_mean_flow", removeMeanFlow_);
 		hpp.queryWithParser("stop_time", turbulenceStopTime_);
 		hpp.query("length", turbParams_["length"]);
 		hpp.query("target_vdisp", turbParams_["target_vdisp"]);
@@ -757,7 +848,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		turbParams_["ndim"] = std::to_string(AMREX_SPACEDIM);
 
 		if (enableTurbulence_ == 1) {
-			td = std::make_unique<quokka::turbulence::turbulentDriving<problem_t>>(turbParams_);
+			td = std::make_unique<quokka::turbulence::turbulentDriving<problem_t>>(turbParams_, removeMeanFlow_ == 1);
 		}
 	}
 
@@ -830,12 +921,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 	// set dust runtime parameters
 	{
 		amrex::ParmParse const dpp("dust");
-		dpp.query("omega_drag_heating", dust_omega_drag_);
-		dpp.query("omega_gyro_residual", dust_omega_gyro_res_);
-		std::string resolved_rk_scheme_name;
-		if (dpp.query("resolved_rk_scheme", resolved_rk_scheme_name) != 0) {
-			dustResolvedRkScheme_ = quokka::dust::parseResolvedRkScheme(resolved_rk_scheme_name);
+		std::string girk_scheme_name;
+		if (dpp.query("girk_scheme", girk_scheme_name) != 0) {
+			dustGirkScheme_ = quokka::dust::parseGirkScheme(girk_scheme_name);
 		}
+		dpp.query("omega_drag", dustEnergyWeights_.drag);
+		dpp.query("omega_Omega", dustEnergyWeights_.Omega);
 		dpp.query("enable_coefficient_iteration", dustCoefficientIteration_.enabled);
 		dpp.query("picard_alpha_rtol", dustCoefficientIteration_.alphaRelativeTolerance);
 		dpp.query("picard_charge_atol", dustCoefficientIteration_.chargeAbsoluteTolerance);
@@ -855,6 +946,21 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		}
 		dpp.query("print_iteration_counts", print_dust_counter_);
 		dpp.query("density_floor", dustDensityFloor_);
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(dustDensityFloor_ == 0, "GSD requires dust.density_floor = 0.");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0, "GSD currently requires max_level = 0.");
+			amrex::ParmParse const gpp("dust.gsd");
+			gpp.query("reconstruction_order", gsdReconstructionOrder_);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(gsdReconstructionOrder_ == 1 || gsdReconstructionOrder_ == 2,
+							 "dust.gsd.reconstruction_order must be 1 (donor cell) or 2 (PLM).");
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(abortOnFofcFailure_ != 0, "GSD requires failed flux corrections to reject the step.");
+			auto &config = gsd_.config_;
+			gsd_.ReadEvolutionParameters();
+			std::array<std::string, DustGsdTraits<problem_t>::nMaterials> labels;
+			quokka::dust::readGsdMaterialParams(config, labels);
+			gsdMassBounds_ = quokka::dust::ComputeGsdMassBounds(config);
+			this->simulationMetadata_["dust_gsd"] = quokka::dust::BuildGsdMetadata(config, labels, componentNames_cc_);
+		}
 	}
 
 	// set radiation runtime parameters
@@ -881,7 +987,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::rereadRuntimePar
 	readParmParse();
 
 	// Re-read particle parameters
-	quokka::particleParmParse();
+	quokka::particleParmParse<problem_t>();
 }
 
 template <typename problem_t> auto QuokkaSimulation<problem_t>::computeNumberOfRadiationSubsteps(int lev, amrex::Real dt_lev_hydro) -> int
@@ -1196,12 +1302,36 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 								   std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time,
 								   amrex::Real dt) -> bool
 {
+	auto const applyGsd = [&]() -> bool {
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			Real cellVolume = 1;
+			for (auto dx : geom[lev].CellSizeArray()) {
+				cellVolume *= dx;
+			}
+			return gsd_.AdvanceCollisions(state, dt, cellVolume);
+		}
+		return true;
+	};
+	if constexpr (Order == SourceOrder::forward) {
+		if (!applyGsd()) {
+			return false;
+		}
+	}
+	bool dust_success = true;
 	auto const applyDust = [&]() {
-		if constexpr (Physics_Traits<problem_t>::is_dust_enabled && Physics_Traits<problem_t>::is_mhd_enabled) {
-			DustSources<problem_t>::computeDustDragAndLorentz(state, state_fc, dt, dust_omega_drag_, dust_omega_gyro_res_, dustResolvedRkScheme_,
-									  dustCoefficientIteration_, print_dust_counter_);
-		} else if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
-			DustSources<problem_t>::computeDustDrag(state, state_fc, dt, dust_omega_drag_, dustCoefficientIteration_, print_dust_counter_);
+		amrex::MultiFab properties;
+		amrex::MultiFab const *gsdProperties = nullptr;
+		if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+			properties.define(state.boxArray(), state.DistributionMap(), 2 * Physics_Traits<problem_t>::nDustGroups, 0);
+			dust_success = gsd_.PrepareDragProperties(state, properties);
+			if (!dust_success) {
+				return;
+			}
+			gsdProperties = &properties;
+		}
+		if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
+			DustSources<problem_t>::computeDustSource(state, state_fc, dt, dustGirkScheme_, dustCoefficientIteration_, print_dust_counter_,
+								  Physics_Traits<problem_t>::is_mhd_enabled, dustEnergyWeights_, gsdProperties);
 		}
 	};
 
@@ -1239,9 +1369,9 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	};
 
 	auto const applyConduction = [&]() {
-		if (enableElectronConduction_ == 1) {
+		if (enableConduction_ == 1) {
 			fillBoundaryConditions(state, state, lev, time, quokka::centering::cc, quokka::direction::na, PreInterpState, PostInterpState);
-			// NOTE: heat_flux is defined (with 1 component) inside ElectronConduction::ComputeExplicit,
+			// NOTE: heat_flux is defined (with 1 component) inside IsoConduction::ComputeExplicit,
 			// so it only needs to be declared here.
 			std::array<amrex::MultiFab, AMREX_SPACEDIM> heat_flux;
 
@@ -1253,11 +1383,29 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 				}
 				AMRSimulation<problem_t>::applyMHDDiodeBC(state, state_fc, lev);
 			}
-			const quokka::conduction::ElectronConductionParams conduction_params{.conductivity_prefactor = electronConductionKappa0_,
-											     .flux_limiter_phi = electronConductionFluxLimiterPhi_,
-											     .saturation_factor = electronConductionSaturationFactor_,
-											     .min_temperature = tempFloor_};
-			quokka::conduction::ElectronConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, conduction_params, heat_flux);
+			if constexpr (Physics_Traits<problem_t>::conduction_geometry == ConductionGeometry::anisotropic) {
+				const quokka::conduction::AnisoConductionParams aniso_params{.conductivity = conductivityParams_,
+											     .flux_limiter_phi = conductionFluxLimiterPhi_,
+											     .saturation_factor = conductionSaturationFactor_,
+											     .min_temperature = tempFloor_,
+											     .flux_limiter_type = anisoFluxLimiterType_};
+				quokka::conduction::AnisoConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, aniso_params, heat_flux);
+			} else {
+				// Match the hydro solver's own reconstruction ghost width (QuokkaSimulation::computeHydroFluxes)
+				// so the (rho, T) reconstruction used for the conduction flux has the same stencil robustness
+				// as the hydro reconstruction it mirrors.
+				const int conduction_nghost_Riemann = MinimumHydroRiemannGhost(Physics_Traits<problem_t>::is_mhd_enabled, emfComputingScheme_,
+											       emfAveragingScheme_, do_tracers != 0);
+				const int conduction_reconstructGhost = conduction_nghost_Riemann + 1;
+				const quokka::conduction::IsoConductionParams conduction_params{.conductivity = conductivityParams_,
+												.flux_limiter_phi = conductionFluxLimiterPhi_,
+												.saturation_factor = conductionSaturationFactor_,
+												.min_temperature = tempFloor_,
+												.reconstruction_order = reconstructionOrder_,
+												.plm_limiter = plmLimiter_,
+												.ng_reconstruct = conduction_reconstructGhost};
+				quokka::conduction::IsoConduction<problem_t>::ComputeExplicit(state, state_fc, geom[lev], dt, conduction_params, heat_flux);
+			}
 			if ((do_reflux != 0) && (recal_fluxes != nullptr)) {
 				// heat_flux has a single component, so accumulate it into the energy components of the
 				// multi-component reflux array (which the caller defines, zeroes and hands to the flux
@@ -1281,7 +1429,13 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 
 	callInOrder<Order>(applyDust, applyCooling, applyChemistry, applyTurbulence, applyConduction, applyUserSources);
 
-	return (burn_success && cool_success);
+	if (!(burn_success && cool_success && dust_success)) {
+		return false;
+	}
+	if constexpr (Order == SourceOrder::reverse) {
+		return applyGsd();
+	}
+	return true;
 }
 
 template <typename problem_t>
@@ -1346,6 +1500,33 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::ComputeDensityFl
 		}
 	}
 	amrex::Gpu::streamSynchronize();
+}
+
+template <typename problem_t>
+auto QuokkaSimulation<problem_t>::ComputeBuiltinDerivedVar(int lev, std::string const &dname, amrex::MultiFab &mf, int ncomp, amrex::MultiFab const &state_cc,
+							   amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc) const -> bool
+{
+	if constexpr (Physics_Traits<problem_t>::is_hydro_enabled) {
+		if (dname == "gas_pressure") {
+			HydroSystem<problem_t>::ComputeGasPressure(mf, ncomp, state_cc, state_fc);
+			return true;
+		}
+	} else {
+		amrex::ignore_unused(state_cc);
+	}
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		for (int wcomp = 0; wcomp < AMREX_SPACEDIM; ++wcomp) {
+			if (dname == quokka::face_dir_str[wcomp] + "-CurrentDensity") {
+				// the face-centred magnetic field has freshly filled ghost cells only when the output itself carries ghost cells
+				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(mf.nGrow() >= 1, "CurrentDensity output needs output written with ghost cells.");
+				MHDSystem<problem_t>::ComputeCellCentredCurrentDensity(mf, ncomp, wcomp, state_fc, geom[lev].CellSizeArray());
+				return true;
+			}
+		}
+	} else {
+		amrex::ignore_unused(lev, dname, mf, ncomp, state_fc);
+	}
+	return false;
 }
 
 template <typename problem_t> auto QuokkaSimulation<problem_t>::ComputeStatistics() -> std::map<std::string, amrex::Real>
@@ -1673,6 +1854,10 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::advanceSingleTim
 	std::swap(state_old_cc_[lev], state_new_cc_[lev]);
 	if (Physics_Indices<problem_t>::nvarTotal_fc > 0) {
 		std::swap(state_old_fc_[lev], state_new_fc_[lev]);
+	}
+
+	if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
+		copyRadiationState(state_new_cc_[lev], state_old_cc_[lev]);
 	}
 
 	// check hydro states before update (this can be caused by the flux register!)
@@ -2041,6 +2226,28 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::updateInitialMag
 #endif
 }
 
+template <typename problem_t> void QuokkaSimulation<problem_t>::prepareRestartMetadata(YAML::Node &metadata)
+{
+	YAML::Node const currentGsd = static_cast<YAML::Node const &>(this->simulationMetadata_)["dust_gsd"];
+	quokka::dust::ValidateGsdRestartMetadata(static_cast<YAML::Node const &>(metadata)["dust_gsd"], currentGsd);
+	if (currentGsd.IsDefined()) {
+		metadata["dust_gsd"] = YAML::Clone(currentGsd);
+	}
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::prepareGsdState()
+{
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		gsd_.PrepareEvolutionMetadata(this->simulationMetadata_);
+		for (int lev = 0; lev <= finestLevel(); ++lev) {
+			amrex::iMultiFab flags(state_new_cc_[lev].boxArray(), state_new_cc_[lev].DistributionMap(), 1, 0);
+			flags.setVal(0);
+			DustSystem<problem_t>::FlagInvalidGsdCells(state_new_cc_[lev], flags, gsdMassBounds_);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(flags.sum(0) == 0, "Invalid GSD state after initialization or restart.");
+		}
+	}
+}
+
 template <typename problem_t> void QuokkaSimulation<problem_t>::postInitialization()
 {
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -2070,10 +2277,12 @@ void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc
 									  amrex::Real base_density_floor) -> amrex::Real {
 			return density_floor_parser(x, y, z, base_density_floor);
 		};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
+						      density_floor_func);
 	} else {
 		auto const density_floor_func = QuokkaDensityFloorFunctor<problem_t>{};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, massScalarFloor_, state_cc, state_fc, geom[lev],
+						      density_floor_func);
 	}
 
 	if (useDualEnergy_ == 1) {
@@ -2089,6 +2298,9 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::FixupState(int l
 	const BL_PROFILE("QuokkaSimulation::FixupState()");
 
 	ApplyHydroStateFixup(state_new_cc_[lev], state_new_fc_[lev], lev);
+	if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
+		RadSystem<problem_t>::EnforceLimits(state_new_cc_[lev]);
+	}
 }
 
 // Compute a new multifab 'mf' by copying in state from valid region and filling
@@ -2288,6 +2500,9 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			}
 
 			const amrex::Real current_substep_time = time + static_cast<amrex::Real>(substep_index) * dt_substep;
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				gsd_.pendingBudget_ = {};
+			}
 			const bool substep_success = advanceHydroAtLevel(state_old_cc_tmp, state_old_fc_tmp, fr_as_crse, fr_as_fine, emf_as_crse, emf_as_fine,
 									 lev, current_substep_time, dt_substep);
 			if (!substep_success) {
@@ -2298,6 +2513,9 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			completed_units += units_per_substep;
 			completed_units = std::min(completed_units, max_total_substeps);
 
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				gsd_.CommitPendingBudget(this->simulationMetadata_);
+			}
 			updateAcceptedHydroState();
 		}
 
@@ -2379,7 +2597,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 	}
 	std::optional<std::array<amrex::MultiFab, AMREX_SPACEDIM>> recal_fluxes;
 
-	if (enableElectronConduction_ == 1) {
+	if (enableConduction_ == 1) {
 		// Construct the array of MultiFabs using emplace
 		recal_fluxes.emplace();
 		for (int dim = 0; dim < AMREX_SPACEDIM; ++dim) {
@@ -2515,7 +2733,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 			// LOW LEVEL DEBUGGING: output rhs
 			if (lowLevelDebuggingOutput_ == 1) {
@@ -2568,7 +2786,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, fluxArrays, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, faceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateNew_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = static_cast<int>(redoFlag.sum(0));
@@ -2659,7 +2877,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 
 			HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 			HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag);
+			HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 			// do first-order flux correction (FOFC)
 			amrex::Gpu::streamSynchronizeAll(); // just in case
@@ -2685,7 +2903,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 				// re-do RK update
 				HydroSystem<problem_t>::ComputeRhsFromFluxes(rhs, flux_rk2, dx, nvars_);
 				HydroSystem<problem_t>::AddInternalEnergyPdV(rhs, stateOld_cc, stateOld_fc, dx, avgFaceVel, redoFlag);
-				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag);
+				HydroSystem<problem_t>::PredictStep(stateOld_cc, stateFinal_cc, rhs, dt_lev, nvars_, redoFlag, gsdMassBounds_);
 
 				amrex::Gpu::streamSynchronizeAll(); // just in case
 				amrex::Long const ncells_bad = redoFlag.sum(0);
@@ -2744,7 +2962,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 	bool const final_success = (cfl_ok && burn_success_second);
 
 	if (do_reflux == 1 && final_success) {
-		if (enableElectronConduction_ == 1) {
+		if (enableConduction_ == 1) {
 			for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
 				amrex::MultiFab::Saxpy(flux_rk2[idim], 1.0, (*recal_fluxes)[idim], HydroSystem<problem_t>::energy_index,
 						       HydroSystem<problem_t>::energy_index, 1, 0);
@@ -2882,26 +3100,6 @@ void QuokkaSimulation<problem_t>::addFluxArrays(std::array<amrex::MultiFab, AMRE
 		auto &dstflux = dstfluxes[idim];
 		amrex::Add(dstflux, srcflux, srccomp, dstcomp, srcflux.nComp(), 0);
 	}
-}
-
-template <typename problem_t>
-auto QuokkaSimulation<problem_t>::expandFluxArrays(std::array<amrex::FArrayBox, AMREX_SPACEDIM> &fluxes, const int nstartNew, const int ncompNew)
-    -> std::array<amrex::FArrayBox, AMREX_SPACEDIM>
-{
-	const BL_PROFILE("QuokkaSimulation::expandFluxArrays()");
-
-	// This is needed because reflux arrays must have the same number of components as
-	// state_new_cc_[lev]
-	auto copyFlux = [nstartNew, ncompNew](amrex::FArrayBox const &oldFlux) {
-		amrex::Box const &fluxRange = oldFlux.box();
-		amrex::FArrayBox newFlux(fluxRange, ncompNew, amrex::The_Async_Arena());
-		newFlux.setVal<amrex::RunOn::Device>(0.);
-		// copy oldFlux (starting at 0) to newFlux (starting at nstart)
-		AMREX_ASSERT(ncompNew >= oldFlux.nComp());
-		newFlux.copy<amrex::RunOn::Device>(oldFlux, 0, nstartNew, oldFlux.nComp());
-		return newFlux;
-	};
-	return {AMREX_D_DECL(copyFlux(fluxes[0]), copyFlux(fluxes[1]), copyFlux(fluxes[2]))};
 }
 
 template <typename problem_t>
@@ -3068,30 +3266,33 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 						    amrex::MultiFab const &x2Flat, amrex::MultiFab const &x3Flat, const int ng_reconstruct, const int nvars,
 						    const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx)
 {
+	// GSD dust variables are reconstructed separately.
+	int const nVarsToReconstruct = Physics_Traits<problem_t>::is_dust_gsd_enabled ? Physics_Indices<problem_t>::dustFirstIndex : nvars;
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		QuokkaSimulation<problem_t>::template computeCCPerpBfieldComps<DIR>(cc_bfield_perp_comps_mf, consVar_fc);
 	}
 
 	if (reconstructionOrder_ == 5) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											   ng_reconstruct, 2);
 		}
 	} else if (reconstructionOrder_ == 3) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											ng_reconstruct, 2);
 		}
 	} else if (reconstructionOrder_ == 2) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars, plmLimiter_);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct,
+										plmLimiter_);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											ng_reconstruct, 2, plmLimiter_);
 		}
 	} else if (reconstructionOrder_ == 1) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(cc_bfield_perp_comps_mf, leftState_bfield, rightState_bfield,
 											     ng_reconstruct, 2);
@@ -3101,7 +3302,12 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 	}
 
 	// cell-centered kernel
-	HydroSystem<problem_t>::template FlattenShocks<DIR>(primVar_mf, x1Flat, x2Flat, x3Flat, leftState, rightState, ng_reconstruct, nvars);
+	HydroSystem<problem_t>::template FlattenShocks<DIR>(primVar_mf, x1Flat, x2Flat, x3Flat, leftState, rightState, ng_reconstruct, nVarsToReconstruct);
+
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		DustSystem<problem_t>::template ReconstructGsdInterfaces<DIR>(primVar_mf, leftState, rightState, ng_reconstruct, gsdReconstructionOrder_,
+									      gsdMassBounds_);
+	}
 
 	// interface-centered kernel
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -3203,10 +3409,16 @@ void QuokkaSimulation<problem_t>::hydroFOFluxFunction(amrex::MultiFab &primVar_m
 	}
 }
 
-template <typename problem_t> void QuokkaSimulation<problem_t>::swapRadiationState(amrex::MultiFab &stateOld, amrex::MultiFab const &stateNew)
+template <typename problem_t> void QuokkaSimulation<problem_t>::copyRadiationState(amrex::MultiFab &dest, amrex::MultiFab const &src)
 {
-	// copy radiation state variables from stateNew_cc to stateOld_cc
-	amrex::MultiFab::Copy(stateOld, stateNew, nstartHyperbolic_, nstartHyperbolic_, ncompHyperbolic_, 0);
+	// copy radiation state variables from src to dest
+	amrex::MultiFab::Copy(dest, src, nstartHyperbolic_, nstartHyperbolic_, ncompHyperbolic_, 0);
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::copyHydroState(amrex::MultiFab &dest, amrex::MultiFab const &src)
+{
+	// copy hydro state variables from src to dest
+	amrex::MultiFab::Copy(dest, src, 0, 0, nvars_, 0);
 }
 
 template <typename problem_t>
@@ -3239,18 +3451,31 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 	// Temporary state for IMEX stage 2 result (avoids gas_update_factor trick)
 	amrex::MultiFab state_tmp1_cc(grids[lev], dmap[lev], state_new_cc_[lev].nComp(), nghost_cc_);
 
+	// Chemical (ionizing) bands are the last nGroups - nGroupsThermal groups. With photochemistry enabled, each
+	// substep first runs RK2-SSP (transport + emission) on the chemical bands, then runs photochemistry
+	// on them (which also yields the chemical emission j_g into the thermal groups, injected as a source by the IMEX stages),
+	// and finally runs the IMEX PD-ARS stages on the thermal groups only. This keeps the stiff photochemistry after the
+	// non-stiff transport of the chemical bands, and nothing is carried over between substeps. Otherwise the IMEX
+	// PD-ARS stages cover all groups.
+	constexpr int nGroups = Physics_Traits<problem_t>::nGroups;
+	constexpr int nGroupsThermal = RadSystem<problem_t>::nGroupsThermal_;
+#ifdef PHOTOCHEMISTRY
+	const bool chemBandsFirst = (nGroupsThermal < nGroups) && (enablePhotoChemistry_ == 1);
+#else
+	const bool chemBandsFirst = false;
+#endif
+	const int imexGroupEnd = chemBandsFirst ? nGroupsThermal : nGroups;
+
+	amrex::MultiFab dustHeatingSource;
+	if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+		dustHeatingSource.define(grids[lev], dmap[lev], 1, 0);
+		dustHeatingSource.setVal(0.0);
+	}
+
 	// perform subcycle
 	auto const &dx = geom[lev].CellSizeArray();
 	amrex::Real time_subcycle = time;
 	for (int i = 0; i < nsubSteps; ++i) {
-		if (i > 0) {
-			// since we are starting a new substep, we need to copy radiation state from
-			//     new state vector to old state vector
-			// (this is not necessary for the i=0 substep because we have already swapped
-			//  the full hydro+radiation state vectors at the beginning of the level advance)
-			swapRadiationState(state_old_cc_[lev], state_new_cc_[lev]);
-		}
-
 		// We use the three-stage IMEX PD-ARS scheme to evolve the radiation subsystem and radiation-matter coupling.
 
 		// failure counter for: matter-radiation coupling, dust temperature, outer iteration
@@ -3274,48 +3499,212 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 		amrex::MultiFab userEnergySource(grids[lev], dmap[lev], Physics_Traits<problem_t>::nGroups, nghost);
 		amrex::MultiFab userReducedFlux(grids[lev], dmap[lev], 3 * Physics_Traits<problem_t>::nGroups, nghost);
 
-		// === Stage 1: trivial U^(1) = U^n; skipped ===
+		// Fill radEnergySource and radFluxSource, once per substep, with the radiation emitted by particles and by the user
+		// hook AddRadSource. Both implicit stages of the IMEX PD-ARS tableau have abscissa c = 1 (rows 2 and 3 of Aim each
+		// sum to 1), so every implicit source term is evaluated at the end of the step, for the thermal groups and the
+		// chemical bands alike. The sources then depend only on that time (particles do not move during the radiation
+		// subcycle), so every stage below reuses them. With photochemistry, step 2 adds the chemical emission j_g into
+		// the thermal groups (averaged over the substep) to the same buffer, so the thermal IMEX stages inject it too.
+		radEnergySource.setVal(0.0);
+		radFluxSource.setVal(0.0);
+		userEnergySource.setVal(0.0);
+		userReducedFlux.setVal(0.0);
 
-		// === Stage 2: explicit Forward Euler + implicit source terms on state_tmp1 ===
-
-		if constexpr (IMEX_Aim_22 > 0.0) {
-			// Copy state_new (hydro-updated) -> state_tmp1 (to preserve gas state)
-			amrex::MultiFab::Copy(state_tmp1_cc, state_new_cc_[lev], 0, 0, state_tmp1_cc.nComp(), 0);
-
-			// Forward Euler: overwrites radiation vars in state_tmp1 from state_old
-			//   state_tmp1_rad = state_old_rad + dt * Aex_21 * s(state_old_rad)
-			//   state_tmp1_gas = gas_n (unchanged by PredictStep)
-			advanceRadiationForwardEuler(lev, time_subcycle, dt_radiation * IMEX_Aex_21, i, nsubSteps, fr_as_crse, fr_as_fine, state_tmp1_cc);
-
-			// Implicit source terms for stage 2
-			radEnergySource.setVal(0.0);
-			radFluxSource.setVal(0.0);
-			userEnergySource.setVal(0.0);
-			userReducedFlux.setVal(0.0);
-
-			// Both implicit stages of the IMEX PD-ARS tableau have abscissa c = 1 (rows 2 and 3 of Aim each
-			// sum to 1), so every implicit source term is evaluated at the end of the step. Particle
-			// deposition and AddRadSource must therefore use the same time.
 #if AMREX_SPACEDIM == 3
-			particleRegister_.depositRadiation(radEnergySource, lev, time_subcycle + dt_radiation);
+		particleRegister_.depositRadiation(radEnergySource, lev, time_subcycle + dt_radiation);
 #endif
 
-			const amrex::Real dt_stage2_implicit = IMEX_Aim_22 * dt_radiation;
+		auto const &prob_lo = geom[lev].ProbLoArray();
+		auto const &prob_hi = geom[lev].ProbHiArray();
+		for (amrex::MFIter iter(radEnergySource); iter.isValid(); ++iter) {
+			const amrex::Box &indexRange = iter.validbox();
+			auto const &radEnergySource_arr = radEnergySource.array(iter);
+			auto const &radFluxSource_arr = radFluxSource.array(iter);
+			auto const &userEnergySource_arr = userEnergySource.array(iter);
+			auto const &userReducedFlux_arr = userReducedFlux.array(iter);
+			RadSystem<problem_t>::AddRadSource(userEnergySource_arr, userReducedFlux_arr, indexRange, dx, prob_lo, prob_hi,
+							   time_subcycle + dt_radiation);
+			RadSystem<problem_t>::MergeUserRadSource(radEnergySource_arr, radFluxSource_arr, userEnergySource_arr, userReducedFlux_arr, indexRange);
+		}
 
-			for (amrex::MFIter iter(state_tmp1_cc); iter.isValid(); ++iter) {
+#ifdef PHOTOCHEMISTRY
+		if (enablePhotoChemistry_ == 1) {
+			if (chemBandsFirst) {
+				// === Step 1: RK2-SSP on chemical bands (transport + emission) ===
+
+				// The thermal groups are not touched here. Chemical bands do not couple to the thermal gas-radiation energy exchange, so their
+				// only implicit term is the emission, which does not depend on the state and is simply added with the implicit weights Aim_22
+				// and Aim_33. The freshly emitted photons are thereby transported for part of the substep, as in the thermal groups, rather
+				// than waiting for the next substep.
+
+				// stage 2: explicit forward Euler, then emission, on state_tmp1
+				amrex::MultiFab::Copy(state_tmp1_cc, state_new_cc_[lev], 0, 0, state_new_cc_[lev].nComp(), 0);
+				advanceRadiationForwardEuler(lev, time_subcycle, dt_radiation * IMEX_Aex_21, i, nsubSteps, fr_as_crse, fr_as_fine,
+							     state_tmp1_cc, nGroupsThermal, nGroups);
+				RadSystem<problem_t>::AddChemBandSources(state_tmp1_cc, radEnergySource, radFluxSource, IMEX_Aim_22 * dt_radiation);
+
+				// stage 3: explicit midpoint RK2 (Shu-Osher combination with state_tmp1), then emission, on state_new
+				advanceRadiationMidpointRK2(lev, time_subcycle, dt_radiation, i, nsubSteps, fr_as_crse, fr_as_fine, state_tmp1_cc,
+							    nGroupsThermal, nGroups);
+				RadSystem<problem_t>::AddChemBandSources(state_new_cc_[lev], radEnergySource, radFluxSource, IMEX_Aim_33 * dt_radiation);
+			}
+
+			// === Step 2: photochemistry (on the chemical bands transported in step 1) ===
+			std::array<amrex::MultiFab const *, AMREX_SPACEDIM> fc_ptrs{};
+			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+				fc_ptrs[0] = &state_new_fc_[lev][0];
+#if (AMREX_SPACEDIM >= 2)
+				fc_ptrs[1] = &state_new_fc_[lev][1];
+#endif
+#if (AMREX_SPACEDIM == 3)
+				fc_ptrs[2] = &state_new_fc_[lev][2];
+#endif
+			}
+			// Also adds the thermal-band chemical emission j_g to radEnergySource, which step 3 consumes.
+			quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
+										 min_density_allowed, dustHeatingSource, radEnergySource);
+		}
+#endif
+
+		// === Step 3: IMEX PD-ARS on groups [0, imexGroupEnd) ===
+		// With chemBandsFirst these are the thermal groups only; skip entirely if there are none.
+		if (imexGroupEnd > 0) {
+			if (chemBandsFirst) {
+				// The chemical-band emission was added in step 1; zero it so that AddSourceTermsMultiGroup and
+				// AddSourceTermsSingleGroup do not inject it again.
+				radEnergySource.setVal(0.0, nGroupsThermal, nGroups - nGroupsThermal, nghost);
+				radFluxSource.setVal(0.0, 3 * nGroupsThermal, 3 * (nGroups - nGroupsThermal), nghost);
+			}
+
+			// === Stage 1: trivial U^(1) = U^n; skipped ===
+
+			// === Stage 2: explicit Forward Euler + implicit source terms on state_tmp1 ===
+
+			if constexpr (IMEX_Aim_22 > 0.0) {
+				// Copy state_new (hydro-updated) -> state_tmp1 (to preserve gas state)
+				copyHydroState(state_tmp1_cc, state_new_cc_[lev]);
+				if (chemBandsFirst) {
+					// The forward Euler step below does not overwrite the chemical bands, so take them from state_new.
+					copyRadiationState(state_tmp1_cc, state_new_cc_[lev]);
+				}
+
+				// Forward Euler: overwrites radiation vars in state_tmp1 from state_new
+				//   state_tmp1_rad = state_new_rad + dt * Aex_21 * s(state_new_rad)
+				//   state_tmp1_gas = gas_n (unchanged by PredictStep)
+				advanceRadiationForwardEuler(lev, time_subcycle, dt_radiation * IMEX_Aex_21, i, nsubSteps, fr_as_crse, fr_as_fine,
+							     state_tmp1_cc, 0, imexGroupEnd);
+
+				// Implicit source terms for stage 2
+				const amrex::Real dt_stage2_implicit = IMEX_Aim_22 * dt_radiation;
+
+				for (amrex::MFIter iter(state_tmp1_cc); iter.isValid(); ++iter) {
+					const amrex::Box &indexRange = iter.validbox();
+					auto const &stateTmp1 = state_tmp1_cc.array(iter);
+
+					auto const &radEnergySource_arr = radEnergySource.array(iter);
+					auto const &radFluxSource_arr = radFluxSource.array(iter);
+					amrex::Array4<const amrex::Real> dustHeatingSource_arr{};
+					if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+						dustHeatingSource_arr = dustHeatingSource.const_array(iter);
+					}
+
+					// Build face-centered array for MHD-aware radiation coupling
+					std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc_arr;
+					if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+						cons_fc_arr[0] = state_new_fc_[lev][0].const_array(iter);
+						cons_fc_arr[1] = state_new_fc_[lev][1].const_array(iter);
+#if AMREX_SPACEDIM == 3
+						cons_fc_arr[2] = state_new_fc_[lev][2].const_array(iter);
+#endif
+					}
+
+					// Full gas update (gas_update_factor = 1.0)
+					if constexpr (Physics_Traits<problem_t>::nGroups <= 1) {
+						RadSystem<problem_t>::AddSourceTermsSingleGroup(stateTmp1, radEnergySource_arr, radFluxSource_arr, indexRange,
+												dt_stage2_implicit, 1.0, dustGasInteractionCoeff_, rad_tol,
+												rad_tol_rel, tempFloor, p_iteration_counter,
+												p_iteration_failure_counter, cons_fc_arr);
+					} else {
+						RadSystem<problem_t>::AddSourceTermsMultiGroup(stateTmp1, radEnergySource_arr, radFluxSource_arr, indexRange,
+											       dt_stage2_implicit, 1.0, dustGasInteractionCoeff_, rad_tol,
+											       rad_tol_rel, tempFloor, p_iteration_counter,
+											       p_iteration_failure_counter, dustHeatingSource_arr, cons_fc_arr);
+					}
+				}
+			}
+
+			// === Stage 3: explicit RK2 + gas LinComb + implicit source terms on state_new ===
+
+			// Midpoint RK2: explicit stage 3 for radiation, uses state_tmp1 as U^(2)
+			// calls AddFluxesRK2(alpha=0.5, Aex_s1_coeff=0, Aex_s2_coeff=0.5)
+			// → state_new_rad = (1 - alpha) * state_new_rad + alpha * state_tmp1_rad
+			//                   + dt * (Aex_31 - alpha * Aex_21) * s(U^(1))
+			//                   + dt * Aex_32 * s(state_tmp1_rad)
+			//                 = 0.5 * state_new_rad + 0.5 * state_tmp1_rad + dt * 0.5 * s(state_tmp1_rad)
+			advanceRadiationMidpointRK2(lev, time_subcycle, dt_radiation, i, nsubSteps, fr_as_crse, fr_as_fine, state_tmp1_cc, 0, imexGroupEnd);
+
+			// Apply Shu-Osher combination to gas variables (NOT handled by AddFluxesRK2 in advanceRadiationMidpointRK2)
+			// AddFluxesRK2 only operates on radiation hyperbolic variables (nstartHyperbolic_ to nstartHyperbolic_ + ncompHyperbolic_)
+			if constexpr (nstartHyperbolic_ > 0) {
+				for (amrex::MFIter iter(state_new_cc_[lev]); iter.isValid(); ++iter) {
+					const amrex::Box &indexRange = iter.validbox();
+					auto const &stateNew = state_new_cc_[lev].array(iter);
+					auto const &stateTmp = state_tmp1_cc.const_array(iter);
+
+					// Build face-centered array for MHD-aware energy conversion
+					auto cons_fc = std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>{};
+					if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+						cons_fc[0] = state_new_fc_[lev][0].const_array(iter);
+						cons_fc[1] = state_new_fc_[lev][1].const_array(iter);
+#if AMREX_SPACEDIM == 3
+						cons_fc[2] = state_new_fc_[lev][2].const_array(iter);
+#endif
+					}
+
+					// gasInternalEnergy is the primary variable for the coupling source g; combine it directly.
+					// gasEnergy (total = internal + kinetic) is then derived from the combined Eint and momentum.
+					// Combining gasEnergy directly instead would introduce a spurious kinematic term
+					// alpha*(1-alpha)*|dMom|^2/(2*rho) in Egas0 extracted by AddSourceTerms, which can
+					// push the dust temperature negative in marginal cells near the radiation front.
+					amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+						const double rho = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::gasDensity_index) +
+								   IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::gasDensity_index);
+						const double x1Mom = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::x1GasMomentum_index) +
+								     IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::x1GasMomentum_index);
+						const double x2Mom = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::x2GasMomentum_index) +
+								     IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::x2GasMomentum_index);
+						const double x3Mom = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::x3GasMomentum_index) +
+								     IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::x3GasMomentum_index);
+						const double Eint = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::gasInternalEnergy_index) +
+								    IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::gasInternalEnergy_index);
+						stateNew(i, j, k, RadSystem<problem_t>::gasDensity_index) = rho;
+						stateNew(i, j, k, RadSystem<problem_t>::x1GasMomentum_index) = x1Mom;
+						stateNew(i, j, k, RadSystem<problem_t>::x2GasMomentum_index) = x2Mom;
+						stateNew(i, j, k, RadSystem<problem_t>::x3GasMomentum_index) = x3Mom;
+						stateNew(i, j, k, RadSystem<problem_t>::gasInternalEnergy_index) = Eint;
+						// Derive gasEnergy (total) from combined internal energy + kinetic energy of combined momentum.
+						// When MHD is enabled, also include magnetic energy.
+						const double Emag = HydroSystem<problem_t>::ComputeCellCenteredMagneticEnergy(i, j, k, cons_fc);
+						stateNew(i, j, k, RadSystem<problem_t>::gasEnergy_index) =
+						    ::quokka::EOS<problem_t>::ComputeEgasFromEint(rho, x1Mom, x2Mom, x3Mom, Eint, Emag);
+					});
+				}
+			}
+
+			// Implicit source terms for stage 3 (the same sources as in stage 2, evaluated at the end of the step)
+
+			const amrex::Real dt_stage3_implicit = IMEX_Aim_33 * dt_radiation;
+
+			for (amrex::MFIter iter(state_new_cc_[lev]); iter.isValid(); ++iter) {
 				const amrex::Box &indexRange = iter.validbox();
-				auto const &stateTmp1 = state_tmp1_cc.array(iter);
-				auto const &prob_lo = geom[lev].ProbLoArray();
-				auto const &prob_hi = geom[lev].ProbHiArray();
+				auto const &stateNew_cc = state_new_cc_[lev].array(iter);
 
 				auto const &radEnergySource_arr = radEnergySource.array(iter);
 				auto const &radFluxSource_arr = radFluxSource.array(iter);
-				auto const &userEnergySource_arr = userEnergySource.array(iter);
-				auto const &userReducedFlux_arr = userReducedFlux.array(iter);
-				RadSystem<problem_t>::AddRadSource(userEnergySource_arr, userReducedFlux_arr, indexRange, dx, prob_lo, prob_hi,
-								   time_subcycle + dt_radiation);
-				RadSystem<problem_t>::MergeUserRadSource(radEnergySource_arr, radFluxSource_arr, userEnergySource_arr, userReducedFlux_arr,
-									 indexRange);
+				amrex::Array4<const amrex::Real> dustHeatingSource_arr{};
+				if constexpr (ISM_Traits<problem_t>::dust_chemical_band_absorption) {
+					dustHeatingSource_arr = dustHeatingSource.const_array(iter);
+				}
 
 				// Build face-centered array for MHD-aware radiation coupling
 				std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc_arr;
@@ -3330,138 +3719,16 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 				// Full gas update (gas_update_factor = 1.0)
 				if constexpr (Physics_Traits<problem_t>::nGroups <= 1) {
 					RadSystem<problem_t>::AddSourceTermsSingleGroup(
-					    stateTmp1, radEnergySource_arr, radFluxSource_arr, indexRange, dt_stage2_implicit, 1.0, dustGasInteractionCoeff_,
+					    stateNew_cc, radEnergySource_arr, radFluxSource_arr, indexRange, dt_stage3_implicit, 1.0, dustGasInteractionCoeff_,
 					    rad_tol, rad_tol_rel, tempFloor, p_iteration_counter, p_iteration_failure_counter, cons_fc_arr);
 				} else {
-					RadSystem<problem_t>::AddSourceTermsMultiGroup(
-					    stateTmp1, radEnergySource_arr, radFluxSource_arr, indexRange, dt_stage2_implicit, 1.0, dustGasInteractionCoeff_,
-					    rad_tol, rad_tol_rel, tempFloor, p_iteration_counter, p_iteration_failure_counter, cons_fc_arr);
+					RadSystem<problem_t>::AddSourceTermsMultiGroup(stateNew_cc, radEnergySource_arr, radFluxSource_arr, indexRange,
+										       dt_stage3_implicit, 1.0, dustGasInteractionCoeff_, rad_tol, rad_tol_rel,
+										       tempFloor, p_iteration_counter, p_iteration_failure_counter,
+										       dustHeatingSource_arr, cons_fc_arr);
 				}
 			}
-		}
-
-		// === Stage 3: explicit RK2 + gas LinComb + implicit source terms on state_new ===
-
-		// Midpoint RK2: explicit stage 3 for radiation, uses state_tmp1 as U^(2)
-		// calls AddFluxesRK2(alpha=0.5, Aex_s1_coeff=0, Aex_s2_coeff=0.5)
-		// → state_new_rad = (1 - alpha) * state_new_rad + alpha * state_tmp1_rad
-		//                   + dt * (Aex_31 - alpha * Aex_21) * s(U^(1))
-		//                   + dt * Aex_32 * s(state_tmp1_rad)
-		//                 = 0.5 * state_new_rad + 0.5 * state_tmp1_rad + dt * 0.5 * s(state_tmp1_rad)
-		advanceRadiationMidpointRK2(lev, time_subcycle, dt_radiation, i, nsubSteps, fr_as_crse, fr_as_fine, state_tmp1_cc);
-
-		// Apply Shu-Osher combination to gas variables (NOT handled by AddFluxesRK2 in advanceRadiationMidpointRK2)
-		// AddFluxesRK2 only operates on radiation hyperbolic variables (nstartHyperbolic_ to nstartHyperbolic_ + ncompHyperbolic_)
-		if constexpr (nstartHyperbolic_ > 0) {
-			for (amrex::MFIter iter(state_new_cc_[lev]); iter.isValid(); ++iter) {
-				const amrex::Box &indexRange = iter.validbox();
-				auto const &stateNew = state_new_cc_[lev].array(iter);
-				auto const &stateTmp = state_tmp1_cc.const_array(iter);
-
-				// Build face-centered array for MHD-aware energy conversion
-				auto cons_fc = std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM>{};
-				if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
-					cons_fc[0] = state_new_fc_[lev][0].const_array(iter);
-					cons_fc[1] = state_new_fc_[lev][1].const_array(iter);
-#if AMREX_SPACEDIM == 3
-					cons_fc[2] = state_new_fc_[lev][2].const_array(iter);
-#endif
-				}
-
-				// gasInternalEnergy is the primary variable for the coupling source g; combine it directly.
-				// gasEnergy (total = internal + kinetic) is then derived from the combined Eint and momentum.
-				// Combining gasEnergy directly instead would introduce a spurious kinematic term
-				// alpha*(1-alpha)*|dMom|^2/(2*rho) in Egas0 extracted by AddSourceTerms, which can
-				// push the dust temperature negative in marginal cells near the radiation front.
-				amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-					const double rho = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::gasDensity_index) +
-							   IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::gasDensity_index);
-					const double x1Mom = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::x1GasMomentum_index) +
-							     IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::x1GasMomentum_index);
-					const double x2Mom = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::x2GasMomentum_index) +
-							     IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::x2GasMomentum_index);
-					const double x3Mom = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::x3GasMomentum_index) +
-							     IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::x3GasMomentum_index);
-					const double Eint = (1.0 - IMEX_alpha) * stateNew(i, j, k, RadSystem<problem_t>::gasInternalEnergy_index) +
-							    IMEX_alpha * stateTmp(i, j, k, RadSystem<problem_t>::gasInternalEnergy_index);
-					stateNew(i, j, k, RadSystem<problem_t>::gasDensity_index) = rho;
-					stateNew(i, j, k, RadSystem<problem_t>::x1GasMomentum_index) = x1Mom;
-					stateNew(i, j, k, RadSystem<problem_t>::x2GasMomentum_index) = x2Mom;
-					stateNew(i, j, k, RadSystem<problem_t>::x3GasMomentum_index) = x3Mom;
-					stateNew(i, j, k, RadSystem<problem_t>::gasInternalEnergy_index) = Eint;
-					// Derive gasEnergy (total) from combined internal energy + kinetic energy of combined momentum.
-					// When MHD is enabled, also include magnetic energy.
-					const double Emag = HydroSystem<problem_t>::ComputeCellCenteredMagneticEnergy(i, j, k, cons_fc);
-					stateNew(i, j, k, RadSystem<problem_t>::gasEnergy_index) =
-					    ::quokka::EOS<problem_t>::ComputeEgasFromEint(rho, x1Mom, x2Mom, x3Mom, Eint, Emag);
-				});
-			}
-		}
-
-		// Implicit source terms for stage 3
-		radEnergySource.setVal(0.0);
-		radFluxSource.setVal(0.0);
-		userEnergySource.setVal(0.0);
-		userReducedFlux.setVal(0.0);
-
-		// evaluated at the end of the step, as in stage 2 above
-#if AMREX_SPACEDIM == 3
-		particleRegister_.depositRadiation(radEnergySource, lev, time_subcycle + dt_radiation);
-#endif
-
-		const amrex::Real dt_stage3_implicit = IMEX_Aim_33 * dt_radiation;
-
-		for (amrex::MFIter iter(state_new_cc_[lev]); iter.isValid(); ++iter) {
-			const amrex::Box &indexRange = iter.validbox();
-			auto const &stateNew_cc = state_new_cc_[lev].array(iter);
-			auto const &prob_lo = geom[lev].ProbLoArray();
-			auto const &prob_hi = geom[lev].ProbHiArray();
-
-			auto const &radEnergySource_arr = radEnergySource.array(iter);
-			auto const &radFluxSource_arr = radFluxSource.array(iter);
-			auto const &userEnergySource_arr = userEnergySource.array(iter);
-			auto const &userReducedFlux_arr = userReducedFlux.array(iter);
-			RadSystem<problem_t>::AddRadSource(userEnergySource_arr, userReducedFlux_arr, indexRange, dx, prob_lo, prob_hi,
-							   time_subcycle + dt_radiation);
-			RadSystem<problem_t>::MergeUserRadSource(radEnergySource_arr, radFluxSource_arr, userEnergySource_arr, userReducedFlux_arr, indexRange);
-
-			// Build face-centered array for MHD-aware radiation coupling
-			std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc_arr;
-			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
-				cons_fc_arr[0] = state_new_fc_[lev][0].const_array(iter);
-				cons_fc_arr[1] = state_new_fc_[lev][1].const_array(iter);
-#if AMREX_SPACEDIM == 3
-				cons_fc_arr[2] = state_new_fc_[lev][2].const_array(iter);
-#endif
-			}
-
-			// Full gas update (gas_update_factor = 1.0)
-			if constexpr (Physics_Traits<problem_t>::nGroups <= 1) {
-				RadSystem<problem_t>::AddSourceTermsSingleGroup(stateNew_cc, radEnergySource_arr, radFluxSource_arr, indexRange,
-										dt_stage3_implicit, 1.0, dustGasInteractionCoeff_, rad_tol, rad_tol_rel,
-										tempFloor, p_iteration_counter, p_iteration_failure_counter, cons_fc_arr);
-			} else {
-				RadSystem<problem_t>::AddSourceTermsMultiGroup(stateNew_cc, radEnergySource_arr, radFluxSource_arr, indexRange,
-									       dt_stage3_implicit, 1.0, dustGasInteractionCoeff_, rad_tol, rad_tol_rel,
-									       tempFloor, p_iteration_counter, p_iteration_failure_counter, cons_fc_arr);
-			}
-		}
-#ifdef PHOTOCHEMISTRY
-		if (enablePhotoChemistry_ == 1) {
-			std::array<amrex::MultiFab const *, AMREX_SPACEDIM> fc_ptrs{};
-			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
-				fc_ptrs[0] = &state_new_fc_[lev][0];
-#if (AMREX_SPACEDIM >= 2)
-				fc_ptrs[1] = &state_new_fc_[lev][1];
-#endif
-#if (AMREX_SPACEDIM == 3)
-				fc_ptrs[2] = &state_new_fc_[lev][2];
-#endif
-			}
-			quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
-										 min_density_allowed);
-		}
-#endif
+		} // end of step 3 (IMEX PD-ARS)
 
 		if (print_rad_counter_) {
 			auto *h_iteration_counter = iteration_counter.copyToHost();
@@ -3531,10 +3798,14 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 template <typename problem_t>
 void QuokkaSimulation<problem_t>::advanceRadiationForwardEuler(int lev, amrex::Real time, amrex::Real dt_radiation, int const /*iter_count*/,
 							       int const /*nsubsteps*/, amrex::FluxRegister *fr_as_crse, amrex::FluxRegister *fr_as_fine,
-							       amrex::MultiFab &state_out)
+							       amrex::MultiFab &state_out, int const groupBegin, int const groupEnd)
 {
 	// get cell sizes
 	auto const &dx = geom[lev].CellSizeArray();
+
+	// radiation components of groups [groupBegin, groupEnd), counted from the first radiation component
+	int const compBegin = RadSystem<problem_t>::numRadVars_ * groupBegin;
+	int const ncompGroups = RadSystem<problem_t>::numRadVars_ * (groupEnd - groupBegin);
 
 	std::array<amrex::MultiFab, AMREX_SPACEDIM> refluxFluxes;
 	if (do_reflux) {
@@ -3550,35 +3821,36 @@ void QuokkaSimulation<problem_t>::advanceRadiationForwardEuler(int lev, amrex::R
 	}
 
 	// update ghost zones [old timestep]
-	fillBoundaryConditions(state_old_cc_[lev], state_old_cc_[lev], lev, time, quokka::centering::cc, quokka::direction::na, PreInterpState,
+	fillBoundaryConditions(state_new_cc_[lev], state_new_cc_[lev], lev, time, quokka::centering::cc, quokka::direction::na, PreInterpState,
 			       PostInterpState);
 
 	// advance all grids on local processor (Stage 1 of integrator)
 	for (amrex::MFIter iter(state_out); iter.isValid(); ++iter) {
 		const amrex::Box &indexRange = iter.validbox();
-		auto const &stateOld_cc = state_old_cc_[lev].const_array(iter);
+		auto const &stateOld_cc = state_new_cc_[lev].const_array(iter);
 		auto const &stateNew_cc = state_out.array(iter);
 		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc_arr;
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
-			cons_fc_arr[0] = state_old_fc_[lev][0].const_array(iter);
-			cons_fc_arr[1] = state_old_fc_[lev][1].const_array(iter);
+			cons_fc_arr[0] = state_new_fc_[lev][0].const_array(iter);
+			cons_fc_arr[1] = state_new_fc_[lev][1].const_array(iter);
 #if (AMREX_SPACEDIM == 3)
-			cons_fc_arr[2] = state_old_fc_[lev][2].const_array(iter);
+			cons_fc_arr[2] = state_new_fc_[lev][2].const_array(iter);
 #endif
 		}
-		auto [fluxArrays, fluxDiffusiveArrays] = computeRadiationFluxes(stateOld_cc, indexRange, ncompHyperbolic_, dx, cons_fc_arr);
+		auto [fluxArrays, fluxDiffusiveArrays] =
+		    computeRadiationFluxes(stateOld_cc, indexRange, ncompHyperbolic_, dx, cons_fc_arr, groupBegin, groupEnd);
 
 		// Stage 1 of RK2-SSP
 		RadSystem<problem_t>::PredictStep(
 		    stateOld_cc, stateNew_cc, {AMREX_D_DECL(fluxArrays[0].array(), fluxArrays[1].array(), fluxArrays[2].array())},
 		    {AMREX_D_DECL(fluxDiffusiveArrays[0].const_array(), fluxDiffusiveArrays[1].const_array(), fluxDiffusiveArrays[2].const_array())},
-		    dt_radiation, dx, indexRange, ncompHyperbolic_);
+		    dt_radiation, dx, indexRange, ncompHyperbolic_, groupBegin, groupEnd);
 
 		if (do_reflux) {
-			auto expandedFluxes = expandFluxArrays(fluxArrays, nstartHyperbolic_, state_out.nComp());
+			// copy only the fluxes of groups [groupBegin, groupEnd); the other components stay zero, so the
+			// fluxes of transport calls on disjoint group ranges add up correctly in the flux registers
 			for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
-				refluxFluxes[dir][iter].copy<amrex::RunOn::Device>(expandedFluxes[dir], expandedFluxes[dir].box(), 0, expandedFluxes[dir].box(),
-										   0, refluxFluxes[dir].nComp());
+				refluxFluxes[dir][iter].copy<amrex::RunOn::Device>(fluxArrays[dir], compBegin, nstartHyperbolic_ + compBegin, ncompGroups);
 			}
 		}
 	}
@@ -3591,9 +3863,13 @@ void QuokkaSimulation<problem_t>::advanceRadiationForwardEuler(int lev, amrex::R
 template <typename problem_t>
 void QuokkaSimulation<problem_t>::advanceRadiationMidpointRK2(int lev, amrex::Real time, amrex::Real dt_radiation, int const /*iter_count*/,
 							      int const /*nsubsteps*/, amrex::FluxRegister *fr_as_crse, amrex::FluxRegister *fr_as_fine,
-							      amrex::MultiFab &state_inter)
+							      amrex::MultiFab &state_inter, int const groupBegin, int const groupEnd)
 {
 	auto const &dx = geom[lev].CellSizeArray();
+
+	// radiation components of groups [groupBegin, groupEnd), counted from the first radiation component
+	int const compBegin = RadSystem<problem_t>::numRadVars_ * groupBegin;
+	int const ncompGroups = RadSystem<problem_t>::numRadVars_ * (groupEnd - groupBegin);
 
 	std::array<amrex::MultiFab, AMREX_SPACEDIM> refluxFluxes;
 	if (do_reflux) {
@@ -3615,19 +3891,21 @@ void QuokkaSimulation<problem_t>::advanceRadiationMidpointRK2(int lev, amrex::Re
 	// advance all grids on local processor (Stage 2 of integrator)
 	for (amrex::MFIter iter(state_new_cc_[lev]); iter.isValid(); ++iter) {
 		const amrex::Box &indexRange = iter.validbox();
-		auto const &stateOld_cc = state_old_cc_[lev].const_array(iter);
+		auto const &stateOld_cc = state_new_cc_[lev].const_array(iter);
 		auto const &stateInter_cc = state_inter.const_array(iter);
 		auto const &stateNew_cc = state_new_cc_[lev].array(iter);
 		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc_arr;
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
-			cons_fc_arr[0] = state_old_fc_[lev][0].const_array(iter);
-			cons_fc_arr[1] = state_old_fc_[lev][1].const_array(iter);
+			cons_fc_arr[0] = state_new_fc_[lev][0].const_array(iter);
+			cons_fc_arr[1] = state_new_fc_[lev][1].const_array(iter);
 #if (AMREX_SPACEDIM == 3)
-			cons_fc_arr[2] = state_old_fc_[lev][2].const_array(iter);
+			cons_fc_arr[2] = state_new_fc_[lev][2].const_array(iter);
 #endif
 		}
-		auto [fluxArraysOld, fluxDiffusiveArraysOld] = computeRadiationFluxes(stateOld_cc, indexRange, ncompHyperbolic_, dx, cons_fc_arr);
-		auto [fluxArrays, fluxDiffusiveArrays] = computeRadiationFluxes(stateInter_cc, indexRange, ncompHyperbolic_, dx, cons_fc_arr);
+		auto [fluxArraysOld, fluxDiffusiveArraysOld] =
+		    computeRadiationFluxes(stateOld_cc, indexRange, ncompHyperbolic_, dx, cons_fc_arr, groupBegin, groupEnd);
+		auto [fluxArrays, fluxDiffusiveArrays] =
+		    computeRadiationFluxes(stateInter_cc, indexRange, ncompHyperbolic_, dx, cons_fc_arr, groupBegin, groupEnd);
 
 		// Stage 2 of RK2-SSP with Shu-Osher coefficients
 		RadSystem<problem_t>::AddFluxesRK2(
@@ -3635,13 +3913,12 @@ void QuokkaSimulation<problem_t>::advanceRadiationMidpointRK2(int lev, amrex::Re
 		    {AMREX_D_DECL(fluxArrays[0].array(), fluxArrays[1].array(), fluxArrays[2].array())},
 		    {AMREX_D_DECL(fluxDiffusiveArraysOld[0].const_array(), fluxDiffusiveArraysOld[1].const_array(), fluxDiffusiveArraysOld[2].const_array())},
 		    {AMREX_D_DECL(fluxDiffusiveArrays[0].const_array(), fluxDiffusiveArrays[1].const_array(), fluxDiffusiveArrays[2].const_array())},
-		    dt_radiation, dx, indexRange, ncompHyperbolic_, IMEX_alpha, IMEX_Aex_31 - IMEX_alpha * IMEX_Aex_21, IMEX_Aex_32);
+		    dt_radiation, dx, indexRange, ncompHyperbolic_, IMEX_alpha, IMEX_Aex_31 - IMEX_alpha * IMEX_Aex_21, IMEX_Aex_32, groupBegin, groupEnd);
 
 		if (do_reflux) {
-			auto expandedFluxes = expandFluxArrays(fluxArrays, nstartHyperbolic_, state_new_cc_[lev].nComp());
+			// copy only the fluxes of groups [groupBegin, groupEnd); see advanceRadiationForwardEuler
 			for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
-				refluxFluxes[dir][iter].copy<amrex::RunOn::Device>(expandedFluxes[dir], expandedFluxes[dir].box(), 0, expandedFluxes[dir].box(),
-										   0, refluxFluxes[dir].nComp());
+				refluxFluxes[dir][iter].copy<amrex::RunOn::Device>(fluxArrays[dir], compBegin, nstartHyperbolic_ + compBegin, ncompGroups);
 			}
 		}
 	}
@@ -3654,9 +3931,11 @@ void QuokkaSimulation<problem_t>::advanceRadiationMidpointRK2(int lev, amrex::Re
 template <typename problem_t>
 auto QuokkaSimulation<problem_t>::computeRadiationFluxes(amrex::Array4<const amrex::Real> const &consVar, const amrex::Box &indexRange, const int nvars,
 							 amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
-							 std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc)
+							 std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc, const int groupBegin,
+							 const int groupEnd)
     -> std::tuple<std::array<amrex::FArrayBox, AMREX_SPACEDIM>, std::array<amrex::FArrayBox, AMREX_SPACEDIM>>
 {
+	// Only the flux components of groups [groupBegin, groupEnd) are computed; the others are left uninitialized.
 	amrex::Box const &x1FluxRange = amrex::surroundingNodes(indexRange, 0);
 	amrex::FArrayBox x1Flux(x1FluxRange, nvars, amrex::The_Async_Arena()); // node-centered in x
 	amrex::FArrayBox x1FluxDiffusive(x1FluxRange, nvars, amrex::The_Async_Arena());
@@ -3671,9 +3950,9 @@ auto QuokkaSimulation<problem_t>::computeRadiationFluxes(amrex::Array4<const amr
 	amrex::FArrayBox x3FluxDiffusive(x3FluxRange, nvars, amrex::The_Async_Arena());
 #endif
 
-	AMREX_D_TERM(fluxFunction<FluxDir::X1>(consVar, x1Flux, x1FluxDiffusive, indexRange, nvars, dx, cons_fc);
-		     , fluxFunction<FluxDir::X2>(consVar, x2Flux, x2FluxDiffusive, indexRange, nvars, dx, cons_fc);
-		     , fluxFunction<FluxDir::X3>(consVar, x3Flux, x3FluxDiffusive, indexRange, nvars, dx, cons_fc);)
+	AMREX_D_TERM(fluxFunction<FluxDir::X1>(consVar, x1Flux, x1FluxDiffusive, indexRange, nvars, dx, cons_fc, groupBegin, groupEnd);
+		     , fluxFunction<FluxDir::X2>(consVar, x2Flux, x2FluxDiffusive, indexRange, nvars, dx, cons_fc, groupBegin, groupEnd);
+		     , fluxFunction<FluxDir::X3>(consVar, x3Flux, x3FluxDiffusive, indexRange, nvars, dx, cons_fc, groupBegin, groupEnd);)
 
 	std::array<amrex::FArrayBox, AMREX_SPACEDIM> fluxArrays = {AMREX_D_DECL(std::move(x1Flux), std::move(x2Flux), std::move(x3Flux))};
 	std::array<amrex::FArrayBox, AMREX_SPACEDIM> fluxDiffusiveArrays{
@@ -3686,7 +3965,7 @@ template <typename problem_t>
 template <FluxDir DIR>
 void QuokkaSimulation<problem_t>::fluxFunction(amrex::Array4<const amrex::Real> const &consState, amrex::FArrayBox &x1Flux, amrex::FArrayBox &x1FluxDiffusive,
 					       const amrex::Box &indexRange, const int nvars, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
-					       std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc)
+					       std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc, const int groupBegin, const int groupEnd)
 {
 	int dir = 0;
 	if constexpr (DIR == FluxDir::X1) {
@@ -3709,23 +3988,31 @@ void QuokkaSimulation<problem_t>::fluxFunction(amrex::Array4<const amrex::Real> 
 	amrex::FArrayBox x1RightState(x1ReconstructRange, nvars, amrex::The_Async_Arena());
 
 	// cell-centered kernel
-	RadSystem<problem_t>::ConservedToPrimitive(consState, primVar.array(), ghostRange);
+	RadSystem<problem_t>::ConservedToPrimitive(consState, primVar.array(), ghostRange, groupBegin, groupEnd);
+
+	// Reconstruct only the components of groups [groupBegin, groupEnd): the primitive variables of the other
+	// groups were not computed. The views below start at the first component of group groupBegin.
+	int const compBegin = RadSystem<problem_t>::numRadVars_ * groupBegin;
+	int const ncompGroups = RadSystem<problem_t>::numRadVars_ * (groupEnd - groupBegin);
+	amrex::Array4<const amrex::Real> const primVarGroups(primVar.const_array(), compBegin, ncompGroups);
+	amrex::Array4<amrex::Real> const x1LeftStateGroups(x1LeftState.array(), compBegin, ncompGroups);
+	amrex::Array4<amrex::Real> const x1RightStateGroups(x1RightState.array(), compBegin, ncompGroups);
 
 	if (radiationReconstructionOrder_ == 5) {
 		// cell-centered kernel
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVar.array(), x1LeftState.array(), x1RightState.array(), reconstructRange,
-										   x1ReconstructRange, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM_EP<DIR>(primVarGroups, x1LeftStateGroups, x1RightStateGroups, reconstructRange,
+										   x1ReconstructRange, ncompGroups);
 	} else if (radiationReconstructionOrder_ == 3) {
 		// cell-centered kernel writing face-indexed outputs
-		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVar.array(), x1LeftState.array(), x1RightState.array(), reconstructRange,
-										x1ReconstructRange, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPPM<DIR>(primVarGroups, x1LeftStateGroups, x1RightStateGroups, reconstructRange,
+										x1ReconstructRange, ncompGroups);
 	} else if (radiationReconstructionOrder_ == 2) {
 		// cell-centered kernel writing face-indexed outputs
-		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR, SlopeLimiter::sweby>(primVar.array(), x1LeftState.array(), x1RightState.array(),
-												     reconstructRange, x1ReconstructRange, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesPLM<DIR, SlopeLimiter::sweby>(primVarGroups, x1LeftStateGroups, x1RightStateGroups,
+												     reconstructRange, x1ReconstructRange, ncompGroups);
 	} else if (radiationReconstructionOrder_ == 1) {
-		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVar.array(), x1LeftState.array(), x1RightState.array(),
-										     reconstructRange, x1ReconstructRange, nvars);
+		HyperbolicSystem<problem_t>::template ReconstructStatesConstant<DIR>(primVarGroups, x1LeftStateGroups, x1RightStateGroups, reconstructRange,
+										     x1ReconstructRange, ncompGroups);
 	} else {
 		amrex::Abort("Invalid reconstruction order for radiation variables! Aborting...");
 	}
@@ -3733,7 +4020,8 @@ void QuokkaSimulation<problem_t>::fluxFunction(amrex::Array4<const amrex::Real> 
 	// interface-centered kernel
 	amrex::Box const &x1FluxRange = amrex::surroundingNodes(indexRange, dir);
 	RadSystem<problem_t>::template ComputeFluxes<DIR>(x1Flux.array(), x1FluxDiffusive.array(), x1LeftState.array(), x1RightState.array(), x1FluxRange,
-							  consState, dx, use_wavespeed_correction_, cons_fc); // watch out for argument order!!
+							  consState, dx, use_wavespeed_correction_, cons_fc, groupBegin,
+							  groupEnd); // watch out for argument order!!
 }
 
 // Save single-level plotfile

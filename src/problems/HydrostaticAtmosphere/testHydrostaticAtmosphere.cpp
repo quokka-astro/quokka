@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testHydrostaticAtmosphere.cpp
 /// \brief Unit test for a hydrostatic exponential atmosphere density floor.
 ///
@@ -14,8 +12,8 @@
 #include "AMReX_REAL.H"
 
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
+#include "util/fundamental_constants.hpp"
 
 struct HydrostaticAtmosphereProblem {};
 

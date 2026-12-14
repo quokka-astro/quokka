@@ -88,9 +88,9 @@ OUTPUT_FILE = "dust_gyromotion_diagnostics_panels.pdf"
 ENERGY_OUTPUT_FILE = "dust_gyromotion_energy_error.pdf"
 
 SCHEMES = (
-    ("gl4", "GL4", "C1", "s"),
-    ("tp2025", "TP2025", "C0", "o"),
-    ("midpoint", "Midpoint", "C2", "^"),
+    ("GL4", "C1", "s"),
+    ("TP25-R", "C4", "o"),
+    ("Midpoint", "C2", "^"),
 )
 
 
@@ -120,7 +120,7 @@ def group_by_scheme(rows: list[dict[str, float | str]]) -> dict[str, list[dict[s
 def legend_handles() -> list[Line2D]:
     scheme_handles = [
         Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label=label)
-        for _, label, color, marker in SCHEMES
+        for label, color, marker in SCHEMES
     ]
     return [Line2D([], [], color="black", linestyle="--", label="analytic")] + scheme_handles
 
@@ -135,7 +135,7 @@ def plot_panel(
     *,
     show_legend: bool,
 ) -> None:
-    for slug, _, color, marker in SCHEMES:
+    for slug, color, marker in SCHEMES:
         numerical_rows = numerical_grouped[slug]
         requested_dt = [float(row["requested_dt"]) for row in numerical_rows]
         values = [float(row[value_key]) for row in numerical_rows]
@@ -221,8 +221,8 @@ def make_energy_figure(grouped: dict[str, list[dict[str, float | str]]], output_
     conservative_requested_dt = [float(row["conservative_requested_dt"]) for row in reference_rows]
     plot_floor = float(reference_rows[0]["plot_floor"])
 
-    for slug, label, color, marker in SCHEMES:
-        rows = grouped[slug]
+    for label, color, marker in SCHEMES:
+        rows = grouped[label]
         default_values = [max(float(row["mean_absolute_relative_energy_error"]), plot_floor) for row in rows]
         conservative_values = [max(float(row["conservative_mean_absolute_relative_energy_error"]), plot_floor) for row in rows]
         ax.plot(

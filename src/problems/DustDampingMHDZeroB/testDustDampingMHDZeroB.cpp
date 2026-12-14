@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testDustDampingMHDZeroB.cpp
 /// \brief Dust drag damping test with MHD enabled and zero magnetic field.
 ///
@@ -52,7 +55,6 @@ constexpr double rho = 1.0;
 constexpr double v0 = 1.0;
 constexpr double Egas0 = P_INITIAL / (quokka::EOS_Traits<DustDampingMHDZeroB>::gamma - 1.0) + 0.5 * rho * v0 * v0;
 constexpr double Egas0_internal = P_INITIAL / (quokka::EOS_Traits<DustDampingMHDZeroB>::gamma - 1.0);
-constexpr int numDustVars = Physics_NumVars::numDustVarsPerGroup;
 
 template <> struct Physics_Traits<DustDampingMHDZeroB> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
@@ -65,6 +67,8 @@ template <> struct Physics_Traits<DustDampingMHDZeroB> : DefaultPhysicsTraits {
 	static constexpr double c_light = 1.0;
 	static constexpr double radiation_constant = 1.0;
 };
+
+constexpr int numDustVars = Physics_Indices<DustDampingMHDZeroB>::numDustVarsPerGroup;
 
 template <>
 AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingMHDZeroB>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/)
@@ -202,10 +206,10 @@ auto E_gas_analytic(double t) -> double
 
 namespace
 {
-using ResolvedRkScheme = quokka::dust::ResolvedRkScheme;
+using GirkScheme = quokka::dust::GirkScheme;
 
 struct SchemeRunResult {
-	ResolvedRkScheme scheme;
+	GirkScheme scheme;
 	SimulationData<DustDampingMHDZeroB> data;
 	double rel_err_gas_vx;
 	double rel_err_dust1_vx;
@@ -213,7 +217,7 @@ struct SchemeRunResult {
 	double rel_err_gas_E;
 };
 
-constexpr std::array<ResolvedRkScheme, 3> resolved_rk_schemes = {ResolvedRkScheme::TP2025, ResolvedRkScheme::GL4, ResolvedRkScheme::Midpoint};
+constexpr std::array<GirkScheme, 3> resolved_rk_schemes = {GirkScheme::GL4, GirkScheme::TP25Resolved, GirkScheme::Midpoint};
 constexpr std::array<char const *, 3> scheme_colors = {"C0", "C1", "C2"};
 constexpr std::array<char const *, 3> scheme_markers = {"o", "s", "^"};
 
@@ -230,7 +234,7 @@ auto makePeriodicFaceBCs() -> amrex::Vector<amrex::BCRec>
 	return BCs_fc;
 }
 
-auto runDustDampingSimulation(ResolvedRkScheme scheme) -> SimulationData<DustDampingMHDZeroB>
+auto runDustDampingSimulation(GirkScheme scheme) -> SimulationData<DustDampingMHDZeroB>
 {
 	const double CFL_number = 1000000.0; // large CFL number to avoid CFL violation
 
@@ -242,7 +246,7 @@ auto runDustDampingSimulation(ResolvedRkScheme scheme) -> SimulationData<DustDam
 	sim.radiationReconstructionOrder_ = 3;
 	sim.plotfileInterval_ = -1;
 	sim.cflNumber_ = CFL_number;
-	sim.dustResolvedRkScheme_ = scheme;
+	sim.dustGirkScheme_ = scheme;
 
 	sim.setInitialConditions();
 
@@ -274,7 +278,7 @@ auto runDustDampingSimulation(ResolvedRkScheme scheme) -> SimulationData<DustDam
 	return sim.userData_;
 }
 
-auto computeRunResult(ResolvedRkScheme scheme, SimulationData<DustDampingMHDZeroB> data) -> SchemeRunResult
+auto computeRunResult(GirkScheme scheme, SimulationData<DustDampingMHDZeroB> data) -> SchemeRunResult
 {
 	std::vector<double> const &t = data.t_vec_;
 	std::vector<double> const &v_gas = data.v_gas_vec_;
@@ -327,7 +331,7 @@ auto problem_main() -> int
 {
 	std::vector<SchemeRunResult> runs;
 	runs.reserve(resolved_rk_schemes.size());
-	for (ResolvedRkScheme const scheme : resolved_rk_schemes) {
+	for (GirkScheme const scheme : resolved_rk_schemes) {
 		runs.push_back(computeRunResult(scheme, runDustDampingSimulation(scheme)));
 	}
 
@@ -335,14 +339,13 @@ auto problem_main() -> int
 	if (amrex::ParallelDescriptor::IOProcessor()) {
 		const double rel_err_tol = 0.03;
 		for (auto const &run : runs) {
-			amrex::Print() << "[" << quokka::dust::resolvedRkSchemeName(run.scheme) << "] Relative L1 norm for gas vx    = " << run.rel_err_gas_vx
+			amrex::Print() << "[" << quokka::dust::girkSchemeName(run.scheme) << "] Relative L1 norm for gas vx    = " << run.rel_err_gas_vx
 				       << "\n";
-			amrex::Print() << "[" << quokka::dust::resolvedRkSchemeName(run.scheme) << "] Relative L1 norm for dust1 vx  = " << run.rel_err_dust1_vx
+			amrex::Print() << "[" << quokka::dust::girkSchemeName(run.scheme) << "] Relative L1 norm for dust1 vx  = " << run.rel_err_dust1_vx
 				       << "\n";
-			amrex::Print() << "[" << quokka::dust::resolvedRkSchemeName(run.scheme) << "] Relative L1 norm for dust2 vx  = " << run.rel_err_dust2_vx
+			amrex::Print() << "[" << quokka::dust::girkSchemeName(run.scheme) << "] Relative L1 norm for dust2 vx  = " << run.rel_err_dust2_vx
 				       << "\n";
-			amrex::Print() << "[" << quokka::dust::resolvedRkSchemeName(run.scheme) << "] Relative L1 norm for gas E     = " << run.rel_err_gas_E
-				       << "\n";
+			amrex::Print() << "[" << quokka::dust::girkSchemeName(run.scheme) << "] Relative L1 norm for gas E     = " << run.rel_err_gas_E << "\n";
 			if (!std::isfinite(run.rel_err_gas_vx) || !std::isfinite(run.rel_err_dust1_vx) || !std::isfinite(run.rel_err_dust2_vx) ||
 			    !std::isfinite(run.rel_err_gas_E) || (run.rel_err_gas_vx > rel_err_tol) || (run.rel_err_dust1_vx > rel_err_tol) ||
 			    (run.rel_err_dust2_vx > rel_err_tol) || (run.rel_err_gas_E > rel_err_tol)) {
@@ -371,7 +374,7 @@ auto problem_main() -> int
 			for (size_t idx = 0; idx < runs.size(); ++idx) {
 				auto const &series = series_accessor(runs[idx].data);
 				matplotlibcpp::plot(runs[idx].data.t_vec_, series,
-						    {{"label", quokka::dust::resolvedRkSchemeName(runs[idx].scheme)},
+						    {{"label", quokka::dust::girkSchemeName(runs[idx].scheme)},
 						     {"color", scheme_colors[idx]},
 						     {"linestyle", "-"},
 						     {"marker", scheme_markers[idx]},

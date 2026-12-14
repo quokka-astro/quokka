@@ -38,6 +38,7 @@ photoionize.source_cells = 1
 photoionize.flux = 1.0e13
 
 temperature_floor = 10.0
+density_floor = 1e-32  # g cm^-3
 
 # *****************************************************************
 # Photochemistry Properties
@@ -47,6 +48,7 @@ photochemistry.enabled = 1
 network.energy_switch = 1
 network.recombination_temperature_dependent = 1
 network.allow_mixed_cell_cooling = 0
+network.dust_kappa = 1000.0
 
 photoionize.n_e_init = 1.0e-10
 photoionize.n_HI_init = 1.0e2

@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadhydroShell.cpp
 /// \brief Defines a test problem for a 3D radiation pressure-driven shell.
 ///
@@ -14,10 +12,10 @@
 #include "AMReX_ParmParse.H"
 #include "AMReX_REAL.H"
 #include "AMReX_Vector.H"
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
 #include "math/interpolate.hpp"
 #include "util/BC.hpp"
+#include "util/fundamental_constants.hpp"
 #include <fstream>
 
 #include "QuokkaSimulation.hpp"

@@ -87,9 +87,9 @@ OUTPUT_FILE = "dust_forced_diagnostics_panels.pdf"
 REFERENCE_OUTPUT_FILE = "dust_forced_diagnostics_residual_reference.pdf"
 
 SCHEMES = (
-    ("gl4", "GL4", "C1", "s"),
-    ("tp2025", "TP2025", "C0", "o"),
-    ("midpoint", "Midpoint", "C2", "^"),
+    ("GL4", "C1", "s"),
+    ("TP25-R", "C4", "o"),
+    ("Midpoint", "C2", "^"),
 )
 
 
@@ -119,7 +119,7 @@ def group_by_scheme(rows: list[dict[str, float | str]]) -> dict[str, list[dict[s
 def legend_handles() -> list[Line2D]:
     scheme_handles = [
         Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label=label)
-        for _, label, color, marker in SCHEMES
+        for label, color, marker in SCHEMES
     ]
     return [Line2D([], [], color="black", linestyle="--", label="analytic")] + scheme_handles
 
@@ -132,7 +132,7 @@ def plot_panel(
     theory_key: str,
     ylabel: str,
 ) -> None:
-    for slug, _, color, marker in SCHEMES:
+    for slug, color, marker in SCHEMES:
         numerical_rows = numerical_grouped[slug]
         requested_dt = [float(row["requested_dt"]) for row in numerical_rows]
         plot_floor = float(numerical_rows[0]["plot_floor"])

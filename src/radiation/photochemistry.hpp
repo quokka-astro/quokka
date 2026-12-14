@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #ifndef PHOTOCHEMISTRY_HPP_ // NOLINT
 #define PHOTOCHEMISTRY_HPP_
 
@@ -35,8 +38,11 @@ AMREX_GPU_DEVICE void photochem_burner(burn_t &photochemstate, Real dt);
 
 template <typename problem_t>
 auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, const Real dt,
-			   const Real max_density_allowed, const Real min_density_allowed) -> bool
+			   const Real max_density_allowed, const Real min_density_allowed, amrex::MultiFab &dustHeatingSource, amrex::MultiFab &radEnergySource)
+    -> bool
 {
+	amrex::ignore_unused(dustHeatingSource, radEnergySource);
+
 	// Start off by assuming a successful burn.
 	int photochem_burn_success = 1;
 
@@ -54,6 +60,11 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 	static_assert(!RadSystem<problem_t>::thermal_band_photochemistry_ || NumThermalBands == RadSystem<problem_t>::nGroupsThermal_,
 		      "NumThermalBands (set for this network in NetworkRegistry.cmake) must equal RadSystem<problem_t>::nGroupsThermal_ "
 		      "(nGroups_ - NChemBands) when ISM_Traits::thermal_band_photochemistry is true.");
+#ifndef DUST_CHEMICAL_BAND_ABSORPTION
+	static_assert(!RadSystem<problem_t>::dust_chemical_band_absorption_,
+		      "ISM_Traits::dust_chemical_band_absorption is true but DUST_CHEMICAL_BAND_ABSORPTION is not defined: "
+		      "the network does not compute e_dust_absorbed, so Q_dust would always be zero.");
+#endif
 
 	// The O(v/c) radiation-pressure work term is gated on beta_order>=1 && is_hydro_enabled; the condition is
 	// inlined inside the device lambda's if constexpr below to avoid NVCC first-capturing a local constexpr.
@@ -65,10 +76,27 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 		invChemBandQuanta[nn] = 1.0_rt / chemBandQuanta[nn];
 	}
 
+	// copied to a local so the device lambda below captures it by value
+	const amrex::GpuArray<double, RadSystem<problem_t>::nGroups_ + 1> radBoundaries = RadSystem<problem_t>::radBoundaries_;
+
+	// Cells the burn skips (rho < min_density_allowed) must read zero, not the previous substep's deposit.
+	if constexpr (RadSystem<problem_t>::dust_chemical_band_absorption_) {
+		dustHeatingSource.setVal(0.0);
+	}
+
 	const BL_PROFILE("PhotoChemistry::computePhotoChemistry()");
 	for (amrex::MFIter iter(mf); iter.isValid(); ++iter) {
 		const amrex::Box &indexRange = iter.validbox();
 		auto const &state = mf.array(iter);
+
+		amrex::Array4<amrex::Real> dustHeatingSource_arr{};
+		if constexpr (RadSystem<problem_t>::dust_chemical_band_absorption_) {
+			dustHeatingSource_arr = dustHeatingSource.array(iter);
+		}
+		amrex::Array4<amrex::Real> radEnergySource_arr{};
+		if constexpr (RadSystem<problem_t>::thermal_band_photochemistry_) {
+			radEnergySource_arr = radEnergySource.array(iter);
+		}
 
 		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -100,6 +128,14 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 
 			const Real Eint = ::quokka::EOS<problem_t>::ComputeEintFromEgas(rho, xmom, ymom, zmom, Ener, Emag);
 
+			amrex::ignore_unused(radBoundaries, radEnergySource_arr);
+			if constexpr (RadSystem<problem_t>::nGroupsThermal_ == 0) {
+				// With no thermal groups the thermal IMEX stages are skipped, so check the chem-band opacities here.
+				const auto massScalars = RadSystem<problem_t>::ComputeMassScalars(state, i, j, k);
+				const Real Tgas = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho, Eint, massScalars);
+				RadSystem<problem_t>::AssertChemBandOpacitiesAreZero(radBoundaries, rho, Tgas);
+			}
+
 			burn_t photochemstate;
 			photochemstate.success = true;
 			int burn_failed = 0;
@@ -128,6 +164,13 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 			}
 			photochemstate.rho = rho;
 			photochemstate.e = Eint / rho;
+#ifdef DUST_CHEMICAL_BAND_ABSORPTION
+			// burn_t declares these only under the macro, and photochemstate is a non-dependent type,
+			// so its members are looked up even inside a discarded if constexpr branch. The guard has
+			// to be a preprocessor one.
+			photochemstate.dust_kappa = network_rp::dust_kappa;
+			photochemstate.e_dust_absorbed = 0.0_rt;
+#endif
 
 			// call the EOS to set the temperature
 			eos(eos_input_re, photochemstate);
@@ -212,12 +255,16 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 			if constexpr (RadSystem<problem_t>::thermal_band_photochemistry_) {
 				// Flux of thermal band is unchanged after burn since we assume isotropic emission.
 				for (int nn = 0; nn < NumThermalBands; ++nn) {
-					const Real dE_thermal = photochemstate.re_thermal[nn] - re_thermal_initial[nn];
-					const int eIdx = RadSystem<problem_t>::radEnergy_index + RadSystem<problem_t>::numRadVars_ * nn;
-					state(i, j, k, eIdx) =
-					    amrex::max(state(i, j, k, eIdx) + RadSystem_Traits<problem_t>::c_hat_over_c * dE_thermal, small_x);
+					radEnergySource_arr(i, j, k, nn) += (photochemstate.re_thermal[nn] - re_thermal_initial[nn]) / dt;
 				}
 			}
+
+#ifdef DUST_CHEMICAL_BAND_ABSORPTION
+			static_assert(RadSystem<problem_t>::dust_chemical_band_absorption_,
+				      "DUST_CHEMICAL_BAND_ABSORPTION is defined but ISM_Traits::dust_chemical_band_absorption is false: "
+				      "the dust-absorbed photon energy would be silently dropped.");
+			dustHeatingSource_arr(i, j, k) = photochemstate.e_dust_absorbed / dt;
+#endif
 
 			// Quokka uses rho*eint
 			const Real dEint = (photochemstate.e * photochemstate.rho) - Eint;

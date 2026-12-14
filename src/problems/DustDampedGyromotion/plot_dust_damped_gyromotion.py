@@ -28,9 +28,9 @@ from matplotlib.lines import Line2D
 DOUBLE_COLUMN_WIDTH = 6.9
 SINGLE_COLUMN_WIDTH = 3.4
 TRAJECTORY_TICK_SCALE = 0.7
-TRAJECTORY_MARKER_SCALE = 0.8
+TRAJECTORY_MARKER_SCALE = 0.65
 TRAJECTORY_ANNOTATION_SIZE = 8.0
-TRAJECTORY_TICK_PAD = 0.0
+TRAJECTORY_TICK_PAD = 2.5
 
 _LATEX_AVAILABLE = shutil.which("latex") is not None
 
@@ -86,12 +86,11 @@ else:
 
 OUTPUT_FILE = "dust_damped_gyromotion_panels.pdf"
 DYNAMIC_TRAJECTORIES_OUTPUT_FILE = "dust_dynamic_coefficient_trajectories.pdf"
-DYNAMIC_ERRORS_OUTPUT_FILE = "dust_dynamic_coefficient_errors.pdf"
 
 SCHEMES = (
-    ("gl4", "GL4", "C1", "s"),
-    ("tp2025", "TP2025", "C0", "o"),
-    ("midpoint", "Midpoint", "C2", "^"),
+    ("GL4", "C1", "s"),
+    ("TP25-R", "C4", "o"),
+    ("Midpoint", "C2", "^"),
 )
 
 CASES = (
@@ -101,100 +100,49 @@ CASES = (
 )
 
 TREATMENTS = (
-    ("frozen", "Frozen", "C4", "D", 3),
-    ("picard", "Picard", "C1", "s", 4),
+    ("Frozen", "C0", "o", 3),
+    ("Picard", "C3", "^", 4),
 )
 
 
-def read_table(path: Path) -> dict[str, list[float]]:
-    with path.open("r", encoding="utf-8", newline="") as handle:
-        reader = csv.DictReader(handle)
-        columns: dict[str, list[float]] = {name: [] for name in reader.fieldnames or []}
-        for row in reader:
-            for key, value in row.items():
-                columns[key].append(float(value) if value not in (None, "") else float("nan"))
-    return columns
-
-
-def read_rows(path: Path) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8", newline="") as handle:
+def read_table(directory, kind):
+    with (directory / f"dust_damped_gyromotion_{kind}.csv").open(newline="") as handle:
         return list(csv.DictReader(handle))
+
+
+def column(rows, key):
+    return [float(row[key]) for row in rows]
 
 
 def legend_handles() -> list[Line2D]:
     handles = [Line2D([], [], color="black", linestyle="--", label="analytic")]
     handles.extend(
         Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label=label)
-        for _, label, color, marker in SCHEMES
+        for label, color, marker in SCHEMES
     )
     return handles
 
 
 def coefficient_treatment_legend_handles() -> tuple[Line2D, ...]:
-    treatments = tuple(
-        Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label=label)
-        for _, label, color, marker, _ in TREATMENTS
+    return tuple(
+        Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label="frozen" if label == "Frozen" else label)
+        for label, color, marker, _ in TREATMENTS
     )
-    return (Line2D([], [], color="black", linestyle="--", label="analytic"),) + treatments
 
 
-def error_legend_handles() -> tuple[tuple[Line2D, ...], tuple[Line2D, ...]]:
-    treatments = tuple(
-        Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label=label)
-        for _, label, color, marker, _ in TREATMENTS
-    )
-    coefficient_models = (
-        Line2D([], [], color="black", linestyle="-", label=r"$t_{\rm s}(W),\ \xi=1$"),
-        Line2D([], [], color="black", linestyle="--", label=r"$t_{\rm s}(W),\ \xi(W)$"),
-    )
-    return treatments, coefficient_models
-
-
-def plot_dynamic_panel(
-    ax: plt.Axes,
-    exact_x: list[float],
-    exact_y: list[float],
-    numerical_x: list[float],
-    numerical_y: tuple[list[float], ...],
-) -> None:
-    ax.plot(exact_x, exact_y, color="black", linestyle="--", zorder=2)
-    for values, (_, _, color, marker, zorder) in zip(numerical_y, TREATMENTS):
-        ax.plot(
-            numerical_x,
-            values,
-            color=color,
-            marker=marker,
-            markerfacecolor="none",
-            markeredgewidth=TRAJECTORY_MARKER_SCALE * plt.rcParams["lines.markeredgewidth"],
-            markersize=TRAJECTORY_MARKER_SCALE * plt.rcParams["lines.markersize"],
-            linestyle="None",
-            zorder=zorder,
-        )
-
-
-def make_figure(data_dir: Path, output_dir: Path) -> Path:
+def make_figure(history, reference, output_dir) -> Path:
     fig, axes = plt.subplots(1, 3, figsize=(DOUBLE_COLUMN_WIDTH, 2.55), sharey=True)
     fig.subplots_adjust(left=0.08, right=0.99, bottom=0.16, top=0.88, wspace=0.17)
 
     for ax, (case_tag, title, xlabel, xmax) in zip(axes, CASES):
-        history = read_table(data_dir / f"dust_damped_gyromotion_{case_tag}_history.csv")
-        exact = read_table(data_dir / f"dust_damped_gyromotion_{case_tag}_exact.csv")
-
-        ax.plot(exact["x_plot"], exact["wx_exact_norm"], color="black", linestyle="--", zorder=2)
-
-        for slug, _, color, marker in SCHEMES:
-            ax.plot(
-                history["x_plot"],
-                history[f"wx_{slug}_norm"],
-                color=color,
-                marker=marker,
-                linestyle="None",
-                zorder=3,
-            )
+        exact = [r for r in reference if r["case"] == case_tag]
+        ax.plot(column(exact, "x_plot"), column(exact, "wx_norm"), "k--", zorder=2)
+        for scheme, color, marker in SCHEMES:
+            data = [r for r in history if r["case"] == case_tag and r["scheme"] == scheme]
+            ax.plot(column(data, "x_plot"), column(data, "wx_norm"), color=color, marker=marker, linestyle="None", zorder=3)
 
         ax.set_title(title)
         ax.set_xlabel(xlabel)
-        ax.set_ylim(-1.0, 1.0)
         ax.set_xlim(0.0, xmax)
 
     axes[0].set_ylabel(r"$w_x/w_0$")
@@ -206,148 +154,87 @@ def make_figure(data_dir: Path, output_dir: Path) -> Path:
     return output_path
 
 
-def make_dynamic_trajectory_figure(data_dir: Path, output_dir: Path) -> Path:
-    epstein = read_table(data_dir / "dust_dynamic_epstein_iteration_history.csv")
-    charge = read_table(data_dir / "dust_dynamic_charge_iteration_history.csv")
-    charge_exact = read_table(data_dir / "dust_dynamic_charge_iteration_exact.csv")
-
-    fig, axes = plt.subplots(2, 2, figsize=(SINGLE_COLUMN_WIDTH, 3.6), sharex=True)
-    fig.subplots_adjust(left=0.10, right=0.99, bottom=0.12, top=0.98, hspace=0.12, wspace=0.34)
-
-    plot_dynamic_panel(
-        axes[0, 0],
-        epstein["t"],
-        epstein["wx_exact_norm"],
-        epstein["t"],
-        (epstein["wx_gl4_frozen_norm"], epstein["wx_gl4_picard_norm"]),
+def make_dynamic_trajectory_figure(history, reference, output_dir):
+    fig, axes = plt.subplots(3, 2, figsize=(SINGLE_COLUMN_WIDTH, 5.35), sharex="row")
+    fig.subplots_adjust(left=0.10, right=0.99, bottom=0.08, top=0.985, hspace=0.17, wspace=0.34)
+    cases = (
+        ("constant_charge", "GL4", r"$t_{\rm s}(W),\ \xi=1,\ \Delta a=0$"),
+        ("dynamic_charge", "GL4", r"$t_{\rm s}(W),\ \xi(W),\ \Delta a=0$"),
+        ("stiff", "T1A2", r"$t_{\rm s}(W),\ \xi=1,\ \Delta a=10$"),
     )
-    plot_dynamic_panel(
-        axes[0, 1],
-        epstein["t"],
-        epstein["wy_exact_norm"],
-        epstein["t"],
-        (epstein["wy_gl4_frozen_norm"], epstein["wy_gl4_picard_norm"]),
-    )
-    plot_dynamic_panel(
-        axes[1, 0],
-        charge_exact["t"],
-        charge_exact["wx_exact_norm"],
-        charge["t"],
-        (charge["wx_frozen_norm"], charge["wx_picard_norm"]),
-    )
-    plot_dynamic_panel(
-        axes[1, 1],
-        charge_exact["t"],
-        charge_exact["xi_exact"],
-        charge["t"],
-        (charge["xi_frozen"], charge["xi_picard"]),
-    )
-
-    for ax in axes.flat:
-        ax.set_xlim(0.0, 2.0)
-        ax.tick_params(
-            axis="both",
-            which="both",
-            labelsize=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.labelsize"],
-            pad=TRAJECTORY_TICK_PAD,
-        )
-        ax.tick_params(
-            axis="both",
-            which="major",
-            length=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.major.size"],
-            width=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.major.width"],
-        )
-        ax.tick_params(
-            axis="both",
-            which="minor",
-            length=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.minor.size"],
-            width=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.minor.width"],
-        )
-    axes[0, 0].set_ylim(-0.25, 1.05)
-    axes[1, 0].set_ylim(-0.25, 1.05)
-    axes[1, 1].set_ylim(-1.0, 0.1)
-
-    axes[0, 0].set_ylabel(r"$w_x/w_0$", fontsize=TRAJECTORY_ANNOTATION_SIZE)
-    axes[0, 1].set_ylabel(r"$w_y/w_0$", fontsize=TRAJECTORY_ANNOTATION_SIZE)
-    axes[1, 0].set_ylabel(r"$w_x/w_0$", fontsize=TRAJECTORY_ANNOTATION_SIZE)
-    axes[1, 1].set_ylabel(r"$\xi$", fontsize=TRAJECTORY_ANNOTATION_SIZE)
-    axes[1, 0].set_xlabel(r"$t/t_{\rm s,0}$", fontsize=TRAJECTORY_ANNOTATION_SIZE)
-    axes[1, 1].set_xlabel(r"$t/t_{\rm s,0}$", fontsize=TRAJECTORY_ANNOTATION_SIZE)
-
-    for ax, label in zip(axes.flat, ("(a)", "(b)", "(c)", "(d)")):
-        ax.text(0.96, 0.95, label, transform=ax.transAxes, ha="right", va="top", fontsize=8)
-    annotation_box = {"boxstyle": "round,pad=0.2", "facecolor": "0.92", "edgecolor": "none"}
-    axes[0, 0].text(
-        0.04,
-        0.95,
-        r"$t_{\rm s}(W),\ \xi=1$",
-        transform=axes[0, 0].transAxes,
-        ha="left",
-        va="top",
-        fontsize=TRAJECTORY_ANNOTATION_SIZE,
-        bbox=annotation_box,
-    )
-    axes[1, 0].text(
-        0.04,
-        0.95,
-        r"$t_{\rm s}(W),\ \xi(W)$",
-        transform=axes[1, 0].transAxes,
-        ha="left",
-        va="top",
-        fontsize=TRAJECTORY_ANNOTATION_SIZE,
-        bbox=annotation_box,
-    )
-    axes[0, 0].legend(
-        handles=coefficient_treatment_legend_handles(),
-        loc="center right",
-        fontsize=TRAJECTORY_ANNOTATION_SIZE,
-    )
-
-    output_path = output_dir / DYNAMIC_TRAJECTORIES_OUTPUT_FILE
-    fig.savefig(output_path)
+    for row, (case, scheme, label) in enumerate(cases):
+        reference_case = "damped_gyromotion" if case == "constant_charge" else case
+        exact = [r for r in reference if r["case"] == reference_case]
+        data = [r for r in history if r["case"] == case and r["scheme"] == scheme]
+        for col, key in enumerate(("wx_norm", "xi" if case == "dynamic_charge" else "wy_norm")):
+            ax = axes[row, col]
+            ax.plot(column(exact, "x_plot"), column(exact, key), "k--", zorder=2)
+            for treatment, color, marker, zorder in TREATMENTS:
+                points = [r for r in data if r["treatment"] == treatment]
+                ax.plot(column(points, "x_plot"), column(points, key), color=color, marker=marker,
+                        markeredgewidth=TRAJECTORY_MARKER_SCALE * plt.rcParams["lines.markeredgewidth"],
+                        markersize=TRAJECTORY_MARKER_SCALE * plt.rcParams["lines.markersize"],
+                        linestyle="None", zorder=zorder)
+            ax.set_xlim(0, float(exact[-1]["x_plot"]))
+            ax.tick_params(labelsize=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.labelsize"],
+                           pad=0, length=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.major.size"],
+                           width=TRAJECTORY_TICK_SCALE * plt.rcParams["xtick.major.width"], labelbottom=True)
+            ax.tick_params(axis="x", pad=TRAJECTORY_TICK_PAD)
+            ax.set_xticks([0, 20, 40] if case == "stiff" else [0, 1, 2])
+            ylabel = {"wx_norm": r"$w_x/w_0$", "wy_norm": r"$w_y/w_0$", "xi": r"$\xi$"}[key]
+            ax.set_ylabel(ylabel, fontsize=TRAJECTORY_ANNOTATION_SIZE)
+            ax.text(0.96, 0.65 if (row, col) == (2, 1) else 0.95, f"({chr(97 + 2 * row + col)})", transform=ax.transAxes,
+                    ha="right", va="top", fontsize=8)
+        axes[row, 0].text(0.05, 0.95, label, transform=axes[row, 0].transAxes, va="top",
+                          fontsize=7, bbox={"boxstyle": "round,pad=0.2", "facecolor": "0.92", "edgecolor": "none"})
+    legend_style = dict(loc="upper left", bbox_to_anchor=(0.39, 0.69), fontsize=TRAJECTORY_ANNOTATION_SIZE)
+    analytic = Line2D([], [], color="black", linestyle="--", label="analytic")
+    axes[0, 0].legend(handles=[analytic, *coefficient_treatment_legend_handles()], **legend_style)
+    axes[2, 0].set_yscale("log")
+    axes[2, 1].set_yticks([-0.03, -0.02, -0.01, 0.0])
+    axes[2, 1].yaxis.labelpad = 0
+    axes[2, 0].legend(handles=[Line2D([], [], color="black", linestyle="--", label="reference")], **legend_style)
+    for ax in axes[-1]:
+        ax.set_xlabel(r"$t/t_{\rm s,0}$", fontsize=TRAJECTORY_ANNOTATION_SIZE)
+    path = output_dir / DYNAMIC_TRAJECTORIES_OUTPUT_FILE
+    fig.savefig(path)
     plt.close(fig)
-    return output_path
+    return path
 
 
-def make_dynamic_error_figure(data_dir: Path, output_dir: Path) -> Path:
-    epstein_rows = [row for row in read_rows(data_dir / "dust_dynamic_epstein_iteration_convergence.csv") if row["scheme"] == "gl4"]
-    epstein = {key: [float(row[key]) for row in epstein_rows] for key in ("dt", "frozen_error", "picard_error")}
-    charge = read_table(data_dir / "dust_dynamic_charge_convergence.csv")
+def make_dynamic_error_figure(convergence, output_dir):
+    fig, axes = plt.subplots(2, 1, figsize=(SINGLE_COLUMN_WIDTH, 5.15))
+    fig.subplots_adjust(left=0.19, right=0.98, bottom=0.09, top=0.99, hspace=0.29)
+    for case, ax in (("damped_gyromotion", axes[0]), ("dynamic_charge", axes[0]), ("stiff", axes[1])):
+        variable = case == "dynamic_charge"
+        for treatment, color, marker, zorder in TREATMENTS:
+            data = [r for r in convergence if r["case"] == case and r["treatment"] == treatment]
+            ax.loglog(column(data, "dt_over_ts0"), column(data, "error"), color=color, marker=marker,
+                      markerfacecolor=color if variable else "none", linestyle="--" if variable else "-", zorder=zorder)
 
-    fig, ax = plt.subplots(figsize=(SINGLE_COLUMN_WIDTH, 2.6))
-    fig.subplots_adjust(left=0.19, right=0.98, bottom=0.18, top=0.98)
-
-    for treatment, _, color, marker, zorder in TREATMENTS:
-        ax.loglog(
-            epstein["dt"],
-            epstein[f"{treatment}_error"],
-            color=color,
-            marker=marker,
-            markerfacecolor="none",
-            linestyle="-",
-            zorder=zorder,
-        )
-        ax.loglog(
-            charge["dt"],
-            charge[f"{treatment}_error"],
-            color=color,
-            marker=marker,
-            markerfacecolor=color,
-            linestyle="--",
-            zorder=zorder,
-        )
-
-    ax.set_xlabel(r"$\Delta t/t_{\rm s,0}$")
-    ax.set_ylabel(r"$e_w$")
-    treatment_handles, coefficient_handles = error_legend_handles()
-    treatment_legend = ax.legend(handles=treatment_handles, loc="center left")
-    ax.add_artist(treatment_legend)
-    ax.legend(handles=coefficient_handles, loc="lower right")
-
-    output_path = output_dir / DYNAMIC_ERRORS_OUTPUT_FILE
-    fig.savefig(output_path)
+    for ax, case, ylabel, label in (
+        (axes[0], "damped_gyromotion", r"$e_w$", r"GL4, $\Delta a=0$"),
+        (axes[1], "stiff", r"$e_{w,\mathrm{terminal}}$", r"T1A2, $\Delta a=10$"),
+    ):
+        ax.set_xlabel(r"$\Delta t/t_{\rm s,0}$")
+        ax.set_ylabel(ylabel)
+        ax.margins(y=0.05)
+        ax.set_ylim(top=ax.get_ylim()[1] * 5)
+        ax.text(0.04, 0.95, label, transform=ax.transAxes, va="top", fontsize=8,
+                bbox={"boxstyle": "round,pad=0.2", "facecolor": "0.92", "edgecolor": "none"})
+        ticks = sorted({float(r["dt_over_ts0"]) for r in convergence if r["case"] == case})
+        ax.set_xticks(ticks, labels=[f"{tick:g}" for tick in ticks])
+        ax.set_xticks([], minor=True)
+    treatments = axes[0].legend(handles=coefficient_treatment_legend_handles(), loc="center left")
+    axes[0].add_artist(treatments)
+    axes[0].legend(handles=[
+        Line2D([], [], color="black", linestyle="-", label=r"$t_{\rm s}(W),\ \xi=1$"),
+        Line2D([], [], color="black", linestyle="--", label=r"$t_{\rm s}(W),\ \xi(W)$"),
+    ], loc="lower right")
+    path = output_dir / "dust_dynamic_coefficient_errors.pdf"
+    fig.savefig(path)
     plt.close(fig)
-    return output_path
+    return path
 
 
 def parse_args() -> argparse.Namespace:
@@ -363,10 +250,12 @@ def main() -> int:
     output_dir = args.output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    history = read_table(data_dir, "history")
+    reference = read_table(data_dir, "reference")
     outputs = (
-        make_figure(data_dir, output_dir),
-        make_dynamic_trajectory_figure(data_dir, output_dir),
-        make_dynamic_error_figure(data_dir, output_dir),
+        make_figure(history, reference, output_dir),
+        make_dynamic_trajectory_figure(history, reference, output_dir),
+        make_dynamic_error_figure(read_table(data_dir, "convergence"), output_dir),
     )
     for output in outputs:
         print(output)

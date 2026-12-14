@@ -1,0 +1,14 @@
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 1.0, 1.0]
+quokka.bc = ["periodic", "periodic", "periodic"]
+amr.n_cell = [32, 8, 8]
+amr.max_level = 0
+amr.v = 0
+hydro.reconstruction_order = 3
+cfl = 0.3
+constant_dt = 0.001
+stop_time = 0.02
+max_timesteps = 100
+suppress_output = 1
+dust.density_floor = 0
+problem.scenario = 0

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testDustMagnetizedRDI.cpp
 /// \brief Magnetized RDI test inspired by Moseley et al. (2023), Section 3.5.
 
@@ -19,6 +22,8 @@
 #include <numbers>
 #include <string>
 #include <vector>
+
+using namespace amrex::literals; // NOLINT(google-build-using-namespace)
 
 struct DustMagnetizedRDI {};
 

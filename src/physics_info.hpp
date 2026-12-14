@@ -1,11 +1,14 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #ifndef PHYSICS_INFO_HPP_ // NOLINT
 #define PHYSICS_INFO_HPP_
 
 #include "AMReX_Array4.H"
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_REAL.H"
-#include "fundamental_constants.H"
 #include "physics_numVars.hpp"
+#include "util/fundamental_constants.hpp"
 #include <AMReX.H>
 #include <array>
 
@@ -28,6 +31,20 @@ enum class ViscosityModel {
 	problem_defined, // per-cell viscosity; returned by a problem-specific computeViscosity device function
 };
 
+// enum for thermal conduction conductivity model
+enum class ConductionModel {
+	none,		 // no thermal conduction
+	constant,	 // uniform conductivity; read from the conduction.* coefficients in the TOML input file
+	spitzer,	 // Spitzer conductivity, kappa = kappa0 * T^2.5; kappa0 read from the conduction.* coefficients in the TOML input file
+	problem_defined, // per-point conductivity; returned by a problem-specific computeConductivity device function
+};
+
+// enum for thermal conduction geometry
+enum class ConductionGeometry {
+	isotropic,   // heat flux along -grad T (IsoConduction)
+	anisotropic, // heat flux along the magnetic field (AnisoConduction); requires MHD
+};
+
 // default values for all Physics_Traits fields; specialize Physics_Traits by inheriting from this
 // struct and overriding only the fields that differ from the defaults
 struct DefaultPhysicsTraits {
@@ -39,10 +56,13 @@ struct DefaultPhysicsTraits {
 	static constexpr int numPassiveScalars = numMassScalars + 0;
 	static constexpr bool is_radiation_enabled = false;
 	static constexpr bool is_dust_enabled = false;
+	static constexpr bool is_dust_gsd_enabled = false;
 	static constexpr bool is_self_gravity_enabled = false;
 	static constexpr bool is_mhd_enabled = false;
 	static constexpr ResistivityModel resistivity_model = ResistivityModel::none;
 	static constexpr ViscosityModel viscosity_model = ViscosityModel::none;
+	static constexpr ConductionModel conduction_model = ConductionModel::none;
+	static constexpr ConductionGeometry conduction_geometry = ConductionGeometry::isotropic;
 	static constexpr int nGroups = 1;     // number of radiation groups
 	static constexpr int nDustGroups = 1; // number of dust groups
 	static constexpr UnitSystem unit_system = UnitSystem::CGS;
@@ -61,20 +81,23 @@ template <typename problem_t> struct Physics_Traits : DefaultPhysicsTraits {};
 
 // this struct stores the indices at which quantities start
 template <typename problem_t> struct Physics_Indices {
+	static_assert(!Physics_Traits<problem_t>::is_dust_gsd_enabled || Physics_Traits<problem_t>::is_dust_enabled, "Dust GSD requires dust to be enabled.");
+	static constexpr int numDustVarsPerGroup = Physics_Traits<problem_t>::is_dust_gsd_enabled ? 5 : 4;
+
 	// number of cc quantities
 	// the hydro variables are always allocated: is_hydro_enabled only controls whether they are advected,
 	// so the gas state (and any Strang-split sources acting on it) exists even when hydro is disabled
 	static constexpr int nvarTotal_cc =
 	    Physics_Traits<problem_t>::numPassiveScalars + Physics_NumVars::numHydroVars +
-	    Physics_NumVars::numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups * static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled) +
+	    numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups * static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled) +
 	    Physics_NumVars::numRadVarsPerGroup * Physics_Traits<problem_t>::nGroups * static_cast<int>(Physics_Traits<problem_t>::is_radiation_enabled);
 
 	// cell-centered
 	static constexpr int hydroFirstIndex = 0;
 	static constexpr int pscalarFirstIndex = Physics_NumVars::numHydroVars;
 	static constexpr int dustFirstIndex = pscalarFirstIndex + Physics_Traits<problem_t>::numPassiveScalars;
-	static constexpr int radFirstIndex = dustFirstIndex + Physics_NumVars::numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups *
-								  static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled);
+	static constexpr int radFirstIndex =
+	    dustFirstIndex + numDustVarsPerGroup * Physics_Traits<problem_t>::nDustGroups * static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled);
 	// face-centered
 	static constexpr int nvarPerDim_fc = Physics_NumVars::numMHDVars_per_dim * static_cast<int>(Physics_Traits<problem_t>::is_mhd_enabled);
 	static constexpr int nvarTotal_fc = AMREX_SPACEDIM * nvarPerDim_fc;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testDustDampingIterationMHDZeroCharge.cpp
 /// \brief Dust damping test for the MHD dust drag and Lorentz integrator with zero charge-to-mass ratio.
 ///
@@ -19,7 +22,6 @@ constexpr double rho_dust1 = 1.0;
 constexpr double rho_dust2 = 1.0;
 constexpr double v0 = 1.0;
 constexpr double P_INITIAL = 1.0;
-constexpr int numDustVars = Physics_NumVars::numDustVarsPerGroup;
 
 constexpr double B_X = 0.3;
 constexpr double B_Y = 0.4;
@@ -88,6 +90,8 @@ template <> struct Physics_Traits<DustDampingMHDZeroCharge> : DefaultPhysicsTrai
 	static constexpr double c_light = 1.0;
 	static constexpr double radiation_constant = 1.0;
 };
+
+constexpr int numDustVars = Physics_Indices<DustDampingDragReference>::numDustVarsPerGroup;
 
 template <>
 AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingDragReference>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
@@ -260,7 +264,7 @@ auto run_mhd_zero_charge_simulation() -> SimulationData<DustDampingMHDZeroCharge
 	sim.cflNumber_ = 0.3;
 	sim.constantDt_ = -1.0;
 	sim.dustCoefficientIteration_.enabled = true;
-	sim.dustResolvedRkScheme_ = quokka::dust::ResolvedRkScheme::TP2025;
+	sim.dustGirkScheme_ = quokka::dust::GirkScheme::Automatic;
 	sim.print_dust_counter_ = true;
 
 	sim.setInitialConditions();
