@@ -825,6 +825,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::ParmParse const hpp("turbulence");
 		hpp.query("enabled", enableTurbulence_);
 		hpp.query("remove_mean_flow", removeMeanFlow_);
+		std::string vdispWeighting = "volume";
+		hpp.query("vdisp_weighting", vdispWeighting);
 		hpp.queryWithParser("stop_time", turbulenceStopTime_);
 		hpp.query("length", turbParams_["length"]);
 		hpp.query("target_vdisp", turbParams_["target_vdisp"]);
@@ -842,7 +844,13 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		turbParams_["ndim"] = std::to_string(AMREX_SPACEDIM);
 
 		if (enableTurbulence_ == 1) {
-			td = std::make_unique<quokka::turbulence::turbulentDriving<problem_t>>(turbParams_, removeMeanFlow_ == 1);
+			quokka::turbulence::DispersionWeighting weighting = quokka::turbulence::DispersionWeighting::volume;
+			if (vdispWeighting == "mass") {
+				weighting = quokka::turbulence::DispersionWeighting::mass;
+			} else if (vdispWeighting != "volume") {
+				amrex::Abort("turbulence.vdisp_weighting must be 'volume' or 'mass', got '" + vdispWeighting + "'");
+			}
+			td = std::make_unique<quokka::turbulence::turbulentDriving<problem_t>>(turbParams_, removeMeanFlow_ == 1, weighting);
 		}
 	}
 

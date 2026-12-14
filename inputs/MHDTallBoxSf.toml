@@ -70,6 +70,7 @@ turbulence.length = 3.018e21
 turbulence.target_vdisp = 700000.0
 turbulence.ampl_factor = 0.2
 turbulence.ampl_auto_adjust = 1
+turbulence.vdisp_weighting = "mass"  # stratified box: drive the mass-weighted dispersion, not the volume-filling diffuse gas
 turbulence.k_driv = 69.84230155
 turbulence.k_min = 2.0
 turbulence.k_max = 3.0
