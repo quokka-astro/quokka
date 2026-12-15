@@ -97,9 +97,9 @@ struct LaneEmdenTable {
 
 auto integrateLaneEmden(double xi_out, double kappa, double xi_end, double h_target) -> LaneEmdenTable
 {
-	const int nin = static_cast<int>(std::ceil(xi_out / h_target));
-	const double h = xi_out / nin;
-	const int nall = std::max(nin, static_cast<int>(std::ceil(xi_end / h))) + 1;
+	const int n_inside = static_cast<int>(std::ceil(xi_out / h_target));
+	const double h = xi_out / n_inside;
+	const int nall = std::max(n_inside, static_cast<int>(std::ceil(xi_end / h))) + 1;
 
 	LaneEmdenTable t{.h = h, .psi = std::vector<double>(nall + 1, 0.0), .psiR = 0.0};
 	// psi = xi^2/6 - xi^4/120 near the centre, so start one step out
@@ -107,9 +107,9 @@ auto integrateLaneEmden(double xi_out, double kappa, double xi_end, double h_tar
 	double y1 = h / 3.0 - h * h * h / 30.0;
 	t.psi[1] = y0;
 	for (int m = 1; m < nall; ++m) { // the step from xi = m h to (m + 1) h
-		const bool inside = m < nin;
-		if (m == nin) {
-			t.psiR = t.psi[nin];
+		const bool inside = m < n_inside;
+		if (m == n_inside) {
+			t.psiR = t.psi[n_inside];
 		}
 		const double psiR = t.psiR;
 		auto const f = [&](double x, double p, double dp, double &dp_out, double &ddp_out) {
@@ -133,7 +133,7 @@ auto integrateLaneEmden(double xi_out, double kappa, double xi_end, double h_tar
 		y1 += h / 6 * (k1b + 2 * k2b + 2 * k3b + k4b);
 		t.psi[m + 1] = y0;
 	}
-	t.psiR = t.psi[nin];
+	t.psiR = t.psi[n_inside];
 	return t;
 }
 
