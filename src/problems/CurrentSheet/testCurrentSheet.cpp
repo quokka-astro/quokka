@@ -128,6 +128,8 @@ auto problem_main() -> int
 		pp.query("band_width", band_width);
 		pp.query("band_edge", band_edge);
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rho_band > 0.0, "problem.rho_band must be > 0.");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(band_width >= 0.0, "problem.band_width must be >= 0.");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(band_edge > 0.0, "problem.band_edge must be > 0.");
 	}
 
 	const int nvars_fc = Physics_Indices<CurrentSheet>::nvarTotal_fc;
@@ -141,6 +143,23 @@ auto problem_main() -> int
 
 	QuokkaSimulation<CurrentSheet> sim;
 	sim.setInitialConditions();
+
+	if (rho_band != rho0) {
+		// check the banded initial state: the density spans [rho_band, rho0] up to the tanh tails, and the
+		// pressure, P = (gamma - 1) e_int, is uniform, so that the bands start in pressure balance
+		const amrex::MultiFab &state = sim.getNewMF_cc()[0];
+		const double rho_min = state.min(HydroSystem<CurrentSheet>::density_index);
+		const double rho_max = state.max(HydroSystem<CurrentSheet>::density_index);
+		const double p_min = (gamma_gas - 1.0) * state.min(HydroSystem<CurrentSheet>::internalEnergy_index);
+		const double p_max = (gamma_gas - 1.0) * state.max(HydroSystem<CurrentSheet>::internalEnergy_index);
+		amrex::Print() << "CurrentSheet bands: rho in [" << rho_min << ", " << rho_max << "], P in [" << p_min << ", " << p_max << "]\n";
+		constexpr double rel_tol = 1.0e-3;
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(rho_min - rho_band) <= rel_tol * rho_band, "band density does not reach problem.rho_band");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(rho_max - rho0) <= rel_tol * rho0, "density away from the bands is not rho0");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(p_min - P0) <= 1.0e-12 * P0 && std::abs(p_max - P0) <= 1.0e-12 * P0,
+						 "the initial pressure is not uniform");
+	}
+
 	sim.evolve();
 	return 0;
 }
