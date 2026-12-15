@@ -1,0 +1,25 @@
+HyperCLaw-V1.1
+6
+gasDensity
+x-GasMomentum
+y-GasMomentum
+z-GasMomentum
+gasEnergy
+gasInternalEnergy
+3
+1
+0
+0 0 0 
+1.2 1.2 1.2 
+
+((0,0,0) (127,127,127) (0,0,0)) 
+11083 
+0.0093749999999999997 0.0093749999999999997 0.0093749999999999997 
+0
+0
+0 1 1
+11083
+0 1.2
+0 1.2
+0 1.2
+Level_0/Cell
