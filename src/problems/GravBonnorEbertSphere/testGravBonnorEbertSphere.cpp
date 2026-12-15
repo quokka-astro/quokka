@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 #include "AMReX.H"
@@ -100,7 +101,7 @@ auto integrateLaneEmden(double xi_out, double kappa, double xi_end, double h_tar
 	const double h = xi_out / nin;
 	const int nall = std::max(nin, static_cast<int>(std::ceil(xi_end / h))) + 1;
 
-	LaneEmdenTable t{h, std::vector<double>(nall + 1, 0.0), 0.0};
+	LaneEmdenTable t{.h = h, .psi = std::vector<double>(nall + 1, 0.0), .psiR = 0.0};
 	// psi = xi^2/6 - xi^4/120 near the centre, so start one step out
 	double y0 = h * h / 6.0 - h * h * h * h / 120.0;
 	double y1 = h / 3.0 - h * h * h / 30.0;
@@ -111,7 +112,7 @@ auto integrateLaneEmden(double xi_out, double kappa, double xi_end, double h_tar
 			t.psiR = t.psi[nin];
 		}
 		const double psiR = t.psiR;
-		auto f = [&](double x, double p, double dp, double &dp_out, double &ddp_out) {
+		auto const f = [&](double x, double p, double dp, double &dp_out, double &ddp_out) {
 			dp_out = dp;
 			ddp_out = beDensity(p, inside, psiR, kappa) - 2.0 * dp / x;
 		};
@@ -267,7 +268,9 @@ auto measureSphere(QuokkaSimulation<BonnorEbertProblem> &sim) -> SphereMeasures
 	amrex::ParallelDescriptor::ReduceRealSum(n_in);
 
 	const double volume = n_dense * dx[0] * dx[1] * dx[2];
-	return SphereMeasures{rho_c, std::cbrt(3.0 * volume / (4.0 * M_PI)), mach_sum / n_in, rho_gas_max, rho_dust_max};
+	return SphereMeasures{
+	    .rho_c = rho_c, .radius = std::cbrt(3.0 * volume / (4.0 * M_PI)), .mean_mach = mach_sum / n_in, .rho_gas_max = rho_gas_max, .rho_dust_max = rho_dust_max,
+	};
 }
 
 auto problem_main() -> int
@@ -312,7 +315,7 @@ auto problem_main() -> int
 			const double half = 0.5 * (hi[d] - lo[d]);
 			reach = std::max(reach, half + 10.0 * (2.0 * half / n_cell[d]));
 		}
-		const double xi_end = std::sqrt(3.0) * reach * std::sqrt(4.0 * M_PI);
+		const double xi_end = std::numbers::sqrt3 * reach * std::sqrt(4.0 * M_PI);
 		const LaneEmdenTable t = integrateLaneEmden(xi_max, contrast, xi_end, std::max(1.0e-3, xi_end / (n_table - 4)));
 		AMREX_ALWAYS_ASSERT(static_cast<int>(t.psi.size()) <= n_table);
 		table_h = t.h;
