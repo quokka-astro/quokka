@@ -488,8 +488,24 @@ def publish_local(cfg: Config, out: Path | None = None, log=print) -> Path:
                       "running": rep.get("status") == "running",
                       "generated": rep.get("generated", "")})
     p = render_nightly(sums, out, cfg.pages.get("legacy_index", "../index.html"), repo, cfg.paths.runs, scans)
+    _hide_root(out, cfg.paths.root)
     log(f"report: {p}")
     return p
+
+
+def _hide_root(out: Path, root: Path) -> None:
+    """Replace the private deployment root in every published page and text file by "$QR_ROOT"
+    (log tails and comparison commands carry absolute paths)."""
+    roots = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
+    for f in out.rglob("*"):
+        if f.suffix not in (".html", ".txt") or ".git" in f.relative_to(out).parts or not f.is_file():
+            continue
+        text = f.read_text(errors="replace")
+        new = text
+        for r in roots:
+            new = new.replace(r, "$QR_ROOT")
+        if new != text:
+            f.write_text(new)
 
 
 # ---------------------------------------------------------------- scan

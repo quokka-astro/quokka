@@ -69,6 +69,19 @@ class ScanConfigTest(unittest.TestCase):
         report.publish_local(self.cfg, out=out, log=lambda *a: None)
         self.assertFalse((next((out / "scans").iterdir()) / "config.toml.txt").exists())
 
+    def test_published_pages_hide_the_deployment_root(self):
+        """Log tails and comparison commands carry absolute paths under the private root."""
+        sdir = self.cfg.paths.scans / "6d1808d-62b5c76"
+        sdir.mkdir(parents=True)
+        rep = scan_rep()
+        rep.update(status="running", current="x", log_tail=[f"[12:00:00] building in {self.d}/build/abc"])
+        (sdir / "report.json").write_text(json.dumps(rep))
+        out = self.d / "site"
+        report.publish_local(self.cfg, out=out, log=lambda *a: None)
+        html = (next((out / "scans").iterdir()) / "index.html").read_text()
+        self.assertNotIn(str(self.d), html)
+        self.assertIn("$QR_ROOT/build/abc", html)
+
     def test_scan_page_without_config_has_no_link(self):
         with tempfile.TemporaryDirectory() as d:
             html = report.render_scan(scan_rep(), Path(d)).read_text()
