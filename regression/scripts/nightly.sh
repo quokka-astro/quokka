@@ -1,6 +1,6 @@
 #!/bin/bash
 # Nightly Quokka regression (cron entry point). Runs on the host, from a Quokka clone used only
-# for this code; the data live in the deployment root QR_ROOT (see README.md, Deploying):
+# for this code; the data live in the deployment root QR_ROOT (see AGENTS.md):
 #   00 04 * * * QR_ROOT=/path/to/qreg-deployment /path/to/quokka-qreg/regression/scripts/nightly.sh
 # Prints to stdout (=> cron mail) only on infrastructure failure (exit 3).
 # Exit: 0 all green/yellow/new, 1 any red, 2 any black, 3 infrastructure (incl. Slack/Pages failure).

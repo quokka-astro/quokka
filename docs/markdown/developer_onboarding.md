@@ -12,7 +12,7 @@
 - `inputs/`
     - Runtime parameter files that pair with problem drivers; regression entries reference them directly when defining automated tests ([regression/quokka-tests.ini](https://github.com/quokka-astro/quokka/blob/development/regression/quokka-tests.ini)).
 - `regression/`
-    - The nightly GPU regression suite. `quokka-tests.ini` lists the tests (target, input file, CMake options, MPI ranks, linked data files, tolerances); qreg (the rest of the directory) runs them every night on `development`, compares each with the previous night's output, bisects failures to the PR that caused them, and publishes a dashboard ([regression/README.md](https://github.com/quokka-astro/quokka/blob/development/regression/README.md)).
+    - The nightly GPU regression suite. `quokka-tests.ini` lists the tests (target, input file, CMake options, MPI ranks, linked data files, tolerances); qreg (the rest of the directory) runs them every night on `development`, compares each with the previous night's output, bisects failures to the PR that caused them, and publishes a dashboard ([regression/AGENTS.md](https://github.com/quokka-astro/quokka/blob/development/regression/AGENTS.md)).
 - `docs/`
     - Source for the published documentation site (mdBook). The landing page summarises Quokka’s goals and AMReX integration, and additional pages cover workflow diagrams, testing, debugging, and performance topics ([site overview](index.md), [simulation flowchart](flowchart.md), [test catalog](tests/index.md)).
 
@@ -24,7 +24,7 @@
 ## Build, test, and quality checks
 - **Initial setup.** After cloning, run `./scripts/bash/bootstrap.sh` once to install the `quokka` CLI and `quokka-pre-commit.sh` into `~/.local/bin/`.
 - **Build locally.** Follow the installation guide to clone with submodules, configure with CMake (Ninja or Make), and choose the desired dimensionality and accelerator backend ([installation guide](installation.md)).
-- **Automated tests.** `ninja test` or `ctest` exercises the bundled problem suite; for full GPU coverage, rely on the nightly regression suite described earlier ([installation guide](installation.md), [regression/README.md](https://github.com/quokka-astro/quokka/blob/development/regression/README.md)).
+- **Automated tests.** `ninja test` or `ctest` exercises the bundled problem suite; for full GPU coverage, rely on the nightly regression suite described earlier ([installation guide](installation.md), [regression/AGENTS.md](https://github.com/quokka-astro/quokka/blob/development/regression/AGENTS.md)).
 - **Pre-commit checks.** Run `./scripts/bash/quokka-pre-commit.sh` to execute the same pre-commit hooks (YAML validation, clang-format, merge conflict detection, etc.) that the CI enforces. The script prefers `uv run --with pre-commit`, falls back to `pre-commit` directly, and auto-installs via `pip install --user` if neither is available — no manual setup required.
 - **Static analysis.** Run `clang-tidy` manually or via `scripts/tidy.sh` to match the repository’s CI checks, as documented in the How to Use clang-tidy guide ([clang-tidy how-to](howto_clang_tidy.md)).
 - **CUDA builds on macOS or Linux.** To build and test CUDA functionality locally, run `./scripts/bash/run-cuda-container.sh`. This script pulls the appropriate Docker image, launches a container, and performs a CUDA build—useful for catching CUDA-specific issues on your development machine.

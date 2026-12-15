@@ -7,7 +7,7 @@ description: Use to run or investigate Quokka's nightly regression tests (qreg, 
 
 Deployment root: QR (the prompt names it; also `$QR_ROOT`) holds `runs/`, `scans/`, `benchmarks/`
 and the test clone `QR/quokka`. The code and scripts are in the `regression/` directory you start
-in (`scripts/...` below are relative to it). Read its `README.md` once if you have not.
+in (`scripts/...` below are relative to it). Read its `AGENTS.md` once if you have not.
 
 The runner (`scripts/qreg`, `scripts/nightly.sh`) already builds, runs, compares, rolls
 benchmarks forward, **bisects each newly failing test to the PR that broke it**, and posts the

@@ -164,5 +164,5 @@ def check_layout(cfg: Config, code_dir: Path = CODE_DIR) -> str | None:
     code = Path(code_dir).resolve()
     if code == test_clone or test_clone in code.parents:
         return (f"qreg runs from {code}, inside the test clone {test_clone} that it checks out per "
-                "commit; run it from a separate Quokka clone (see README.md, Deploying)")
+                "commit; run it from a separate Quokka clone (see AGENTS.md)")
     return None
