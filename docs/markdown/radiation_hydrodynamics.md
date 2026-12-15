@@ -278,6 +278,22 @@ The function is called on the device with the current cell density and gas tempe
 
 A problem can inject radiation directly — for example from stellar sources — by specialising `RadSystem<problem_t>::AddRadSource`, which is called before each implicit solve. See the [Radiation Integrator](radiation_integrator.md) page for the buffer conventions.
 
+### Isotropic external illumination
+
+Include `util/BC.hpp` in the problem generator and add an optional `isotropicBoundary` member to `RadSystem_Traits<problem_t>`. Supply one full-sky external radiation energy density per group in code units. For example, this two-group problem illuminates only the second group.
+
+```cpp
+static constexpr quokka::IsotropicRadiationBoundary<2> isotropicBoundary{{0.0, 6.03e-14}};
+```
+
+A positive entry applies to both faces of each non-periodic direction. A zero entry preserves the existing boundary condition for that group. Periodic directions and the gas boundary conditions are unchanged.
+
+For an outward normal, the solver matches the net energy flux
+\\( (\\hat{c}/c) [F_{\\rm out} - c E_{\\rm ext}/4] \\).
+The incoming term is the integral of an isotropic intensity over the incoming hemisphere. The outgoing term uses the other hemisphere of the interior Levermore M1 intensity, including the effect of tangential fluxes. A uniform isotropic field with \\(E=E_{\\rm ext}\\) has zero net flux.
+
+The selected groups use first-order extrapolation in ghost cells for reconstruction. After reconstruction, `exteriorState` solves for an auxiliary exterior state at each physical face. It uses zero exterior flux whenever this gives positive energy, switching to an inward beam for strong outflow if needed. The HLL solver determines the interface energy density and momentum fluxes. The optional optical-depth correction to HLL dissipation is skipped on these faces.
+
 ## Runtime parameters
 
 | Parameter                              | Type          | Default           | Description                                                                                                                  |

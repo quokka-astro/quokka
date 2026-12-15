@@ -4,6 +4,7 @@
 #ifndef BC_HPP_
 #define BC_HPP_
 
+#include "AMReX_Array.H"
 #include "AMReX_BCRec.H"
 #include "AMReX_BC_TYPES.H"
 #include "AMReX_BLassert.H"
@@ -12,7 +13,9 @@
 #include "hydro/hydro_system.hpp"
 #include "physics_numVars.hpp"
 #include "radiation/radiation_system.hpp"
+#include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace quokka
 {
@@ -128,6 +131,58 @@ template <typename problem_t> constexpr auto isNormalComponent(int n, int dim) -
 	return false;
 }
 } // namespace detail
+
+// Isotropic illumination of every non-periodic face. Each positive entry gives
+// the full-sky external energy density of one group. Zero leaves that group alone.
+template <int N> struct IsotropicRadiationBoundary {
+	amrex::GpuArray<double, N> energy;
+
+	struct State {
+		double energy;
+		amrex::GpuArray<double, 3> flux;
+	};
+
+	// Return the exterior Riemann state in conserved units. The normal points
+	// out of the domain (sign = -1 on a low face). s is the interior HLL speed / c_hat.
+	[[nodiscard]] AMREX_GPU_HOST_DEVICE auto exteriorState(int g, int dir, double sign, double E, amrex::GpuArray<double, 3> const &F, double c,
+							       double s) const -> State
+	{
+		AMREX_ASSERT(energy[g] > 0. && E > 0.);
+		double f2 = 0.;
+		for (int d = 0; d < 3; ++d) {
+			const double f = F[d] / (c * E);
+			f2 += f * f;
+		}
+		f2 = std::min(f2, 1.);
+		const double q = sign * F[dir] / c;
+		// Integrate the outgoing hemisphere of the Levermore M1 intensity
+		// I(Omega) proportional to (1 - beta.Omega)^(-4). Retain transverse fluxes.
+		const double scale = 3. / (2. + std::sqrt(4. - 3. * f2));
+		const double b = scale * q / E;
+		const double beta2 = scale * scale * f2;
+		const double R = std::sqrt(std::max(0., 1. - beta2) + b * b);
+		const double z = R > 0. ? 1. + b / R : 0.; // grazing beam
+		const double out = E * z * z * z * (3. * R - b) / (4. * (3. + beta2));
+		const double in = 0.25 * energy[g];
+
+		// Invert the frozen-Eddington HLL energy flux for an isotropic exterior
+		// state. The target (out - in) is in units of flux / c_hat.
+		const double r = 1. / std::sqrt(3.);
+		const double Eg = E + (r * q - (s + r) * (out - in)) / (s * r);
+		if (Eg > 0.) {
+			return {Eg, {}};
+		}
+
+		// Strong outflow can require negative Eg at zero exterior flux. An
+		// inward streaming exterior state (speed 1) gives the same net current.
+		// 2*out - q = E <|mu|> <= E sqrt(<mu^2>) <= s*E, up to roundoff.
+		const double residual = std::max(0., s * E + q - 2. * out);
+		const double Eb = (residual + (1. - s) * out + (1. + s) * in) / (2. * s);
+		State state{Eb, {}};
+		state.flux[dir] = -sign * c * Eb;
+		return state;
+	}
+};
 
 // For manual BC setting in problem creator
 // Three parameter version - sets each dimension separately

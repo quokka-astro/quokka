@@ -20,6 +20,7 @@
 #include "AMReX.H" // IWYU pragma: keep
 #include "AMReX_Array.H"
 #include "AMReX_BLassert.H"
+#include "AMReX_Geometry.H"
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_REAL.H"
 
@@ -514,7 +515,7 @@ template <typename problem_t> class RadSystem : public HyperbolicSystem<problem_
 	template <FluxDir DIR>
 	static void ComputeFluxes(array_t &x1Flux_in, array_t &x1FluxDiffusive_in, amrex::Array4<const amrex::Real> const &x1LeftState_in,
 				  amrex::Array4<const amrex::Real> const &x1RightState_in, amrex::Box const &indexRange, arrayconst_t &consVar_in,
-				  amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, bool use_wavespeed_correction,
+				  amrex::Geometry const &geometry, bool use_wavespeed_correction,
 				  std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc = {}, int groupBegin = 0, int groupEnd = nGroups_);
 
 	//! Set the user-defined radiation source terms.
@@ -1528,9 +1529,14 @@ template <typename problem_t>
 template <FluxDir DIR>
 void RadSystem<problem_t>::ComputeFluxes(array_t &x1Flux_in, array_t &x1FluxDiffusive_in, amrex::Array4<const amrex::Real> const &x1LeftState_in,
 					 amrex::Array4<const amrex::Real> const &x1RightState_in, amrex::Box const &indexRange, arrayconst_t &consVar_in,
-					 amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, bool const use_wavespeed_correction,
+					 amrex::Geometry const &geometry, bool const use_wavespeed_correction,
 					 std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc, const int groupBegin, const int groupEnd)
 {
+	constexpr int dir = static_cast<int>(DIR);
+	const auto dx = geometry.CellSizeArray();
+	const int lo = geometry.Domain().smallEnd(dir);
+	const int hi = geometry.Domain().bigEnd(dir) + 1;
+	const bool periodic = geometry.isPeriodic(dir);
 	quokka::Array4View<const amrex::Real, DIR> x1LeftState(x1LeftState_in);
 	quokka::Array4View<const amrex::Real, DIR> x1RightState(x1RightState_in);
 	quokka::Array4View<amrex::Real, DIR> x1Flux(x1Flux_in);
@@ -1623,8 +1629,30 @@ void RadSystem<problem_t>::ComputeFluxes(array_t &x1Flux_in, array_t &x1FluxDiff
 
 			// ComputeRadPressure returns F_L_and_S_L or F_R_and_S_R
 			auto [F_L, S_L] = ComputeRadPressure<DIR>(erad_L, Fx_L, Fy_L, Fz_L, fx_L, fy_L, fz_L);
-			S_L *= -1.; // speed sign is -1
 			auto [F_R, S_R] = ComputeRadPressure<DIR>(erad_R, Fx_R, Fy_R, Fz_R, fx_R, fy_R, fz_R);
+			// Match the energy current after the first-order fallback, so it cannot
+			// overwrite the boundary. The reordered index i is normal to the face.
+			bool imposed = false;
+			if constexpr (requires { RadSystem_Traits<problem_t>::isotropicBoundary; }) {
+				constexpr auto bc = RadSystem_Traits<problem_t>::isotropicBoundary;
+				if (!periodic && (i == lo || i == hi) && bc.energy[g] > 0.) {
+					imposed = true;
+					const bool low = (i == lo);
+					const auto ext = low ? bc.exteriorState(g, dir, -1., erad_R, {Fx_R, Fy_R, Fz_R}, c_light_, S_R)
+							     : bc.exteriorState(g, dir, 1., erad_L, {Fx_L, Fy_L, Fz_L}, c_light_, S_L);
+					const auto &flux = ext.flux;
+					const double cE = c_light_ * ext.energy;
+					const auto pressure =
+					    ComputeRadPressure<DIR>(ext.energy, flux[0], flux[1], flux[2], flux[0] / cE, flux[1] / cE, flux[2] / cE);
+					(low ? erad_L : erad_R) = ext.energy;
+					(low ? Fx_L : Fx_R) = flux[0];
+					(low ? Fy_L : Fy_R) = flux[1];
+					(low ? Fz_L : Fz_R) = flux[2];
+					(low ? F_L : F_R) = pressure.F;
+					(low ? S_L : S_R) = pressure.S;
+				}
+			}
+			S_L *= -1.; // speed sign is -1
 
 			// correct for reduced speed of light
 			F_L[0] *= c_hat_ / c_light_;
@@ -1643,7 +1671,8 @@ void RadSystem<problem_t>::ComputeFluxes(array_t &x1Flux_in, array_t &x1FluxDiff
 			// Read more in https://github.com/quokka-astro/quokka/pull/582
 			// However, we let the user optionally apply it to reduce odd-even instability.
 			quokka::valarray<double, numRadVars_> epsilon = {1.0, 1.0, 1.0, 1.0};
-			if (use_wavespeed_correction) {
+			// The boundary inversion uses the unmodified HLL dissipation.
+			if (use_wavespeed_correction && !imposed) {
 				// no correction for odd zones
 				if ((i + j + k) % 2 == 0) {
 					const double S_corr = std::min(1.0, 1.0 / tau_cell[g]); // Skinner et al.
