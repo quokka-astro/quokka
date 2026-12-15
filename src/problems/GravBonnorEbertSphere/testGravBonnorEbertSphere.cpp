@@ -35,21 +35,20 @@
 #include "QuokkaSimulation.hpp"
 #include "hydro/hydro_system.hpp"
 
-struct BonnorEbertProblem {
-};
+struct BonnorEbertProblem {};
 
 constexpr double gamma_gas = 1.001; // isothermal to a thousandth of the relative density change
 constexpr int n_dust_groups = 2;
 constexpr int n_table = 16384; // the largest number of points in the Lane-Emden table
 
 // the parameters and the Lane-Emden table, set on the host before the simulation is built
-AMREX_GPU_MANAGED double xi_max = 5.0;		       // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-AMREX_GPU_MANAGED double contrast = 10.0;	       // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-AMREX_GPU_MANAGED double dust_to_gas = 0.0;	       // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-AMREX_GPU_MANAGED double t_stop = 1.0e-3;	       // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-AMREX_GPU_MANAGED double table_h = 0.0;		       // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-AMREX_GPU_MANAGED double table_psiR = 0.0;	       // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-AMREX_GPU_MANAGED int table_n = 0;		       // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+AMREX_GPU_MANAGED double xi_max = 5.0;				// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+AMREX_GPU_MANAGED double contrast = 10.0;			// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+AMREX_GPU_MANAGED double dust_to_gas = 0.0;			// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+AMREX_GPU_MANAGED double t_stop = 1.0e-3;			// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+AMREX_GPU_MANAGED double table_h = 0.0;				// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+AMREX_GPU_MANAGED double table_psiR = 0.0;			// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+AMREX_GPU_MANAGED int table_n = 0;				// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 AMREX_GPU_MANAGED amrex::GpuArray<double, n_table> table_psi{}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 template <> struct quokka::EOS_Traits<BonnorEbertProblem> {
@@ -233,7 +232,8 @@ auto measureSphere(QuokkaSimulation<BonnorEbertProblem> &sim) -> SphereMeasures
 	auto const result = amrex::ParReduce(
 	    amrex::TypeList<amrex::ReduceOpMax, amrex::ReduceOpMax, amrex::ReduceOpMax, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum>{},
 	    amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real>{}, state, amrex::IntVect(0),
-	    [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
+	    [=] AMREX_GPU_DEVICE(int bx, int i, int j,
+				 int k) noexcept -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
 		    const double x = prob_lo[0] + (i + 0.5) * dx[0] - 0.5 * (prob_lo[0] + prob_hi[0]);
 		    const double y = prob_lo[1] + (j + 0.5) * dx[1] - 0.5 * (prob_lo[1] + prob_hi[1]);
 		    const double z = prob_lo[2] + (k + 0.5) * dx[2] - 0.5 * (prob_lo[2] + prob_hi[2]);
@@ -280,7 +280,7 @@ auto problem_main() -> int
 	// Honghu.jl holds its sphere to 10% and 5% at 32^3 after one sound-crossing time. Quokka applies the gravitational
 	// kick once at the end of the step, a first-order split that lets the sphere drift further, so the default
 	// tolerances are wider.
-	double rho_c_tol = 0.15; // largest relative change of the central (total) density, and of the largest dust density
+	double rho_c_tol = 0.15;  // largest relative change of the central (total) density, and of the largest dust density
 	double radius_tol = 0.08; // largest relative change of the radius
 	pp.query("rho_c_tol", rho_c_tol);
 	pp.query("radius_tol", radius_tol);
