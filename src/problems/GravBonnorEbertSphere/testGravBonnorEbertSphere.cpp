@@ -269,7 +269,11 @@ auto measureSphere(QuokkaSimulation<BonnorEbertProblem> &sim) -> SphereMeasures
 
 	const double volume = n_dense * dx[0] * dx[1] * dx[2];
 	return SphereMeasures{
-	    .rho_c = rho_c, .radius = std::cbrt(3.0 * volume / (4.0 * M_PI)), .mean_mach = mach_sum / n_in, .rho_gas_max = rho_gas_max, .rho_dust_max = rho_dust_max,
+	    .rho_c = rho_c,
+	    .radius = std::cbrt(3.0 * volume / (4.0 * M_PI)),
+	    .mean_mach = mach_sum / n_in,
+	    .rho_gas_max = rho_gas_max,
+	    .rho_dust_max = rho_dust_max,
 	};
 }
 
