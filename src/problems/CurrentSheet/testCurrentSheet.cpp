@@ -7,10 +7,12 @@
 ///	  https://www.astro.princeton.edu/~jstone/Athena/tests/current-sheet/current-sheet.html
 ///
 
+#include <algorithm>
 #include <cmath>
 
 #include "AMReX_Array.H"
 #include "AMReX_Array4.H"
+#include "AMReX_ParmParse.H"
 #include "AMReX_REAL.H"
 
 #include "QuokkaSimulation.hpp"
@@ -43,6 +45,21 @@ constexpr double A = 0.1;
 constexpr double rho0 = 1.0;
 constexpr double P0 = 0.5 * beta;
 
+// optional low-density bands centred on x = 0 and x = +-0.5, half-way between the two sheets, in pressure balance
+// (same P and |B|). They raise v_A to v_A,0 / sqrt(rho_band) away from the reconnection sites, so that they, and not the
+// sheets, limit the time step. rho_band = 1 (default) leaves the standard problem unchanged.
+double rho_band = 1.0;	 // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+double band_width = 0.1; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables); full width of each band
+double band_edge = 0.01; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables); tanh width of the band edges
+
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto BandDensity(const double x, const double rho_b, const double width, const double edge) -> double
+{
+	// distance from the nearest band centre (0 or +-0.5)
+	const double d = std::min(std::abs(x), 0.5 - std::abs(x));
+	const double band = 0.5 * (1.0 + std::tanh((0.5 * width - d) / edge));
+	return rho0 - (rho0 - rho_b) * band;
+}
+
 template <> void QuokkaSimulation<CurrentSheet>::setInitialConditionsOnGrid(quokka::grid const &grid_elem)
 {
 	// extract grid information
@@ -51,16 +68,22 @@ template <> void QuokkaSimulation<CurrentSheet>::setInitialConditionsOnGrid(quok
 	const amrex::Array4<double> &state_cc = grid_elem.array_;
 	const amrex::Box &indexRange = grid_elem.indexRange_;
 
+	const double rho_b = rho_band;
+	const double width = band_width;
+	const double edge = band_edge;
+
 	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+		const double x = prob_lo[0] + ((i + 0.5) * dx[0]);
 		const double y = prob_lo[1] + ((j + 0.5) * dx[1]);
 		const double vx = A * std::sin(2.0 * M_PI * y);
+		const double rho = BandDensity(x, rho_b, width, edge);
 
-		const double Ekin = 0.5 * rho0 * (vx * vx);
+		const double Ekin = 0.5 * rho * (vx * vx);
 		const double Eint = P0 / (gamma_gas - 1.0);
 		const double Emag = 0.5;
 
-		state_cc(i, j, k, HydroSystem<CurrentSheet>::density_index) = rho0;
-		state_cc(i, j, k, HydroSystem<CurrentSheet>::x1Momentum_index) = rho0 * vx;
+		state_cc(i, j, k, HydroSystem<CurrentSheet>::density_index) = rho;
+		state_cc(i, j, k, HydroSystem<CurrentSheet>::x1Momentum_index) = rho * vx;
 		state_cc(i, j, k, HydroSystem<CurrentSheet>::x2Momentum_index) = 0;
 		state_cc(i, j, k, HydroSystem<CurrentSheet>::x3Momentum_index) = 0;
 		state_cc(i, j, k, HydroSystem<CurrentSheet>::internalEnergy_index) = Eint;
@@ -99,6 +122,14 @@ template <> void QuokkaSimulation<CurrentSheet>::setInitialConditionsOnGridFaceV
 
 auto problem_main() -> int
 {
+	{
+		amrex::ParmParse const pp("problem");
+		pp.query("rho_band", rho_band);
+		pp.query("band_width", band_width);
+		pp.query("band_edge", band_edge);
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rho_band > 0.0, "problem.rho_band must be > 0.");
+	}
+
 	const int nvars_fc = Physics_Indices<CurrentSheet>::nvarTotal_fc;
 	amrex::Vector<amrex::BCRec> BCs_fc(nvars_fc);
 	for (int icomp = 0; icomp < nvars_fc; ++icomp) {
