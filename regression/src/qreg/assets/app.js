@@ -12,13 +12,24 @@ document.querySelectorAll("table.sortable").forEach((table) => {
       const rows = Array.from(body.rows);
       const key = (r) => {
         const c = r.cells[idx];
-        const v = c.dataset.v !== undefined ? c.dataset.v : c.textContent.trim();
-        return th.dataset.sort === "num" ? (v === "" ? -Infinity : parseFloat(v)) : v.toLowerCase();
+        const v =
+            c.dataset.v !== undefined ? c.dataset.v : c.textContent.trim();
+        return th.dataset.sort === "num"
+                   ? (v === "" ? -Infinity : parseFloat(v))
+                   : v.toLowerCase();
       };
-      rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * (asc ? 1 : -1));
+      rows.sort((a, b) => (key(a) < key(b)   ? -1
+                           : key(a) > key(b) ? 1
+                                             : 0) *
+                          (asc ? 1 : -1));
       rows.forEach((r) => body.appendChild(r));
     };
     th.addEventListener("click", go);
-    th.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    th.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        go();
+      }
+    });
   });
 });
