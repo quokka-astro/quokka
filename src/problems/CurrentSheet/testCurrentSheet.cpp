@@ -56,8 +56,12 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto BandDensity(const double x, const 
 {
 	// distance from the nearest band centre (0 or +-0.5)
 	const double d = std::min(std::abs(x), 0.5 - std::abs(x));
+	if (rho_b == rho0) {
+		return rho0; // no bands: the standard problem, exactly
+	}
 	const double band = 0.5 * (1.0 + std::tanh((0.5 * width - d) / edge));
-	return rho0 - (rho0 - rho_b) * band;
+	// weighted sum rather than rho0 - (rho0 - rho_b) * band, which cancels to 0 for rho_b << rho0
+	return ((1.0 - band) * rho0) + (band * rho_b);
 }
 
 template <> void QuokkaSimulation<CurrentSheet>::setInitialConditionsOnGrid(quokka::grid const &grid_elem)
