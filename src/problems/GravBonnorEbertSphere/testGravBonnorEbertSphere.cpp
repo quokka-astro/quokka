@@ -95,10 +95,9 @@ struct LaneEmdenTable {
 	double psiR{};		 // psi(xi_max)
 };
 
-auto integrateLaneEmden(double xi_out, double kappa, double xi_end, double h_target) -> LaneEmdenTable
+auto integrateLaneEmden(double xi_out, double kappa, double xi_end, int n_inside) -> LaneEmdenTable
 {
-	const int n_inside = static_cast<int>(std::ceil(xi_out / h_target));
-	const double h = xi_out / n_inside;
+	const double h = xi_out / n_inside; // n_inside steps inside the sphere
 	const int nall = std::max(n_inside, static_cast<int>(std::ceil(xi_end / h))) + 1;
 
 	LaneEmdenTable t{.h = h, .psi = std::vector<double>(nall + 1, 0.0), .psiR = 0.0};
@@ -297,7 +296,7 @@ auto problem_main() -> int
 	int status = 0;
 
 	// the critical sphere: rho_c / rho_edge = 14.04 at xi = 6.451 (Bonnor 1956)
-	const double critical_contrast = std::exp(integrateLaneEmden(6.451, contrast, 6.451, 1.0e-3).psiR);
+	const double critical_contrast = std::exp(integrateLaneEmden(6.451, contrast, 6.451, 6451).psiR);
 	amrex::Print() << "Lane-Emden: rho_c/rho(R) at xi = 6.451 is " << critical_contrast << " (Bonnor 1956: 14.04)\n";
 	if (std::abs(critical_contrast / 14.04 - 1.0) > 1.0e-3) {
 		amrex::Print() << "FAIL: the Lane-Emden integration is wrong\n";
@@ -320,7 +319,9 @@ auto problem_main() -> int
 			reach = std::max(reach, half + 10.0 * (2.0 * half / n_cell[d]));
 		}
 		const double xi_end = std::numbers::sqrt3 * reach * std::sqrt(4.0 * M_PI);
-		const LaneEmdenTable t = integrateLaneEmden(xi_max, contrast, xi_end, std::max(1.0e-3, xi_end / (n_table - 4)));
+		// a step of 1e-3 in xi, coarser if needed for the table to fit: it holds at most xi_end / h + 3 points
+		const int n_inside = std::min(static_cast<int>(std::ceil(xi_max / 1.0e-3)), static_cast<int>(std::floor((n_table - 4) * xi_max / xi_end)));
+		const LaneEmdenTable t = integrateLaneEmden(xi_max, contrast, xi_end, n_inside);
 		AMREX_ALWAYS_ASSERT(static_cast<int>(t.psi.size()) <= n_table);
 		table_h = t.h;
 		table_psiR = t.psiR;
