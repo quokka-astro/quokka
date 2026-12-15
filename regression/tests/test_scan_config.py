@@ -43,6 +43,32 @@ class ScanConfigTest(unittest.TestCase):
         self.assertIn("per-test tolerances", html)
         self.assertNotIn("tolerance 1e-10", html)
 
+    def test_old_scan_config_with_private_keys_is_published_without_them(self):
+        """Scans saved before the public/private split kept the raw site config."""
+        sdir = self.cfg.paths.scans / "6d1808d-62b5c76"
+        sdir.mkdir(parents=True)
+        (sdir / "report.json").write_text(json.dumps(scan_rep()))
+        (sdir / "config.toml").write_text(
+            '# old raw config\nroot = "/site/root"\n[tests."X-GPU"]\nrel_tol = 2e-3\n'
+            '[github]\nrepo = "o/r"\ntoken_file = "/site/secrets/github.token"\n'
+            '[pages]\nrepo_dir = "/site/web-new"\nbase_url = "https://x"\n')
+        out = self.d / "site"
+        report.publish_local(self.cfg, out=out, log=lambda *a: None)
+        pub = (next((out / "scans").iterdir()) / "config.toml.txt").read_text()
+        for private in ("/site/", "root", "token_file", "repo_dir"):
+            self.assertNotIn(private, pub)
+        for public in ('rel_tol = 0.002', 'repo = "o/r"', 'base_url = "https://x"'):
+            self.assertIn(public, pub)
+
+    def test_unparsable_scan_config_is_not_published(self):
+        sdir = self.cfg.paths.scans / "6d1808d-62b5c76"
+        sdir.mkdir(parents=True)
+        (sdir / "report.json").write_text(json.dumps(scan_rep()))
+        (sdir / "config.toml").write_text('root = "/site/root"\nthis is not toml\n')
+        out = self.d / "site"
+        report.publish_local(self.cfg, out=out, log=lambda *a: None)
+        self.assertFalse((next((out / "scans").iterdir()) / "config.toml.txt").exists())
+
     def test_scan_page_without_config_has_no_link(self):
         with tempfile.TemporaryDirectory() as d:
             html = report.render_scan(scan_rep(), Path(d)).read_text()

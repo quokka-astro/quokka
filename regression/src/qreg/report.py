@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import math
 import shutil
+import tomllib
 from html import escape
 from pathlib import Path
 
-from . import compare, tags
+from . import compare, config, tags
 from .config import Config
 
 ASSETS = Path(__file__).parent / "assets"
@@ -430,6 +431,27 @@ def render_nightly(summaries: list[dict], out: Path, legacy_url: str = "../index
     return out / "index.html"
 
 
+def _publish_scan_config(src: Path, dst: Path) -> None:
+    """Publish a scan's saved config as .txt (browsers display it instead of downloading it).
+    Scans saved before the public/private split kept the raw site config: publish those
+    regenerated without the private keys (comments are lost), and nothing if it doesn't parse."""
+    dst.unlink(missing_ok=True)
+    if not src.is_file():
+        return
+    text = src.read_text()
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return
+
+    def has(d, path):
+        return path[0] in d and (len(path) == 1 or (isinstance(d[path[0]], dict) and has(d[path[0]], path[1:])))
+
+    if any(has(data, k) for k in config.PRIVATE_KEYS):
+        text = config.public_toml(data)
+    dst.write_text(text)
+
+
 def publish_local(cfg: Config, out: Path | None = None, log=print) -> Path:
     """Render all run summaries into the Pages clone (web/<subdir>) or web-preview/<subdir>."""
     from .nightly import load_summaries
@@ -459,8 +481,7 @@ def publish_local(cfg: Config, out: Path | None = None, log=print) -> Path:
         dst = out / "scans" / slug
         dst.mkdir(parents=True, exist_ok=True)
         (dst / "config.toml").unlink(missing_ok=True)     # served as application/toml: browsers download it
-        if (rj.parent / "config.toml").is_file():
-            shutil.copy(rj.parent / "config.toml", dst / "config.toml.txt")
+        _publish_scan_config(rj.parent / "config.toml", dst / "config.toml.txt")
         render_scan(rep, dst, repo, filename="index.html", home="../../index.html", markdown=False)
         scans.append({"label": scan_label(rep), "href": f"scans/{slug}/index.html", "breaks": len(rep["breaks"]),
                       "commits_total": rep["commits_total"], "commits_evaluated": rep["commits_evaluated"],
