@@ -950,9 +950,10 @@ void HydroSystem<problem_t>::PredictStep(amrex::MultiFab const &consVarOld_mf, a
 		for (int n = 0; n < nvars; ++n) {
 			consVarNew[bx](i, j, k, n) = consVarOld[bx](i, j, k, n) + dt * rhs[bx](i, j, k, n);
 		}
-		if (use_boris) {
-			// Boris correction: the fluxes update (rho + rhoA) u and E + rhoA u^2 / 2, with rhoA frozen during the step.
-			// Convert the old state to these variables, add the fluxes, and convert back with the new density.
+		// Boris correction: the fluxes update (rho + rhoA) u and E + rhoA u^2 / 2, with rhoA frozen during the step.
+		// Convert the old state to these variables, add the fluxes, and convert back with the new density.
+		// A cell with rhoA = 0 keeps the plain update above, so it is bit-identical to a run without the correction.
+		if (use_boris && rhoA_arrs[bx](i, j, k) > 0.0) {
 			const double rhoA = rhoA_arrs[bx](i, j, k);
 			const double rho_old = consVarOld[bx](i, j, k, density_index);
 			const double rho_new = consVarNew[bx](i, j, k, density_index);
@@ -1387,6 +1388,9 @@ void HydroSystem<problem_t>::ConvertBorisVariables(amrex::MultiFab &consVar_mf, 
 
 	amrex::ParallelFor(consVar_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 		const double rhoA = rhoA_arrs[bx](i, j, k);
+		if (rhoA == 0.0) {
+			return; // nothing to convert; skipping avoids the rounding of rho * (m / rho)
+		}
 		const double rho = consVar[bx](i, j, k, density_index);
 		double v_sq = 0.0;
 		for (int n = x1Momentum_index; n <= x3Momentum_index; ++n) {
