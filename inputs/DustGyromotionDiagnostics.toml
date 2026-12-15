@@ -24,7 +24,3 @@ suppress_output = 1
 
 plotfile_interval = -1
 checkpoint_interval = -1
-max_timesteps = 4
-
-[problem]
-write_csv = 1
