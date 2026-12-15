@@ -2547,7 +2547,9 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 				borisInertia_.resize(lev + 1);
 				borisSTarget_.resize(lev + 1);
 			}
-			borisInertia_[lev].define(grids[lev], dmap[lev], 1, nghost_cc_);
+			// move-assign a fresh MultiFab: FabArray::define is documented only for a default-constructed FabArray, and
+			// borisInertia_[lev] still holds the previous step's (ghost-filled) inertia here
+			borisInertia_[lev] = amrex::MultiFab(grids[lev], dmap[lev], 1, nghost_cc_);
 			auto const dx = geom[lev].CellSizeArray();
 			const amrex::Real dx_min = std::min({AMREX_D_DECL(dx[0], dx[1], dx[2])});
 			borisSTarget_[lev] = borisParams_.safety * cflNumber_ * dx_min / dt_lev;
