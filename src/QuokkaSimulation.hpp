@@ -267,6 +267,12 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	// cosmological members
 	quokka::cosmology::CosmologyParams cosmologyParams_;
 	quokka::cosmology::ScaleFactorTable scaleFactorTable_;
+
+	/// TEMPORARY (moving from legacy RK to lookup table, check time consistency):
+	/// max |a_now_ - a_table(t)| / a_table over all Strang half steps; will be removed
+	amrex::Real scaleFactorShadowMaxRelDiff_ = 0.0;
+	int scaleFactorShadowCount_ = 0;
+
 	amrex::Real a_now_ = 1.0;
 	amrex::Real comovingMeanDensity_ = 0.0;
 	amrex::Real cosmologyDtLimit_ = Physics_Traits<problem_t>::cosmology_dt_limit;
@@ -1621,6 +1627,12 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
 			amrex::Real a_end = quokka::cosmology::applyCosmologyHalfStep<problem_t>(state, a_now_, dt, cosmologyParams_);
 			a_now_ = a_end;
+
+			// shadow check: forward is called with time = start of the half step, reverse with time = end of the step
+			const amrex::Real t_end = (Order == SourceOrder::forward) ? time + dt : time;
+			const amrex::Real a_table = scaleFactorTable_.ScaleFactorAt(t_end);
+			scaleFactorShadowMaxRelDiff_ = std::max(scaleFactorShadowMaxRelDiff_, std::abs(a_now_ - a_table) / a_table);
+			++scaleFactorShadowCount_;
 			// N.B.: a_end as intermediate for not touching the member a_now_, since
 			// AMR still to be implemented for cosmology!
 		}

@@ -8,15 +8,18 @@
 /// undergoing just the cosmological expansion.
 ///
 
+#include <array>
+#include <cmath>
+#include <format>
+#include <tuple>
+
 #include "QuokkaSimulation.hpp"
 #include "cosmology/Cosmology.hpp"
 #include "hydro/hydro_system.hpp"
 #include "physics_info.hpp"
-#include <array>
-#include <cmath>
-#include <tuple>
 
-struct ExpansionProblem {};
+struct ExpansionProblem {
+};
 
 template <> struct quokka::EOS_Traits<ExpansionProblem> {
 	static constexpr amrex::Real gamma = 5.0 / 3.0;
@@ -186,6 +189,8 @@ auto problem_main() -> int
 	const amrex::Real a_f = sim.a_now_; // final simulation scale factor (read AFTER evolve, otherwise it would still be the initial value)
 	const amrex::Real a_rel_err = std::abs(a_f - a_final) / a_final;
 	amrex::Print() << "  Final a = " << a_f << "\n";
+	amrex::Print() << std::format("  shadow check: max |a_now - a_table| / a_table = {:.3e} over {} evaluations\n", sim.scaleFactorShadowMaxRelDiff_,
+				      sim.scaleFactorShadowCount_);
 	amrex::Print() << "  a_final relative error (a_sim_fin - a_fin) / a_fin  = " << a_rel_err << "\n";
 
 	// Relative L1 error of every component against computeReferenceSolution().
