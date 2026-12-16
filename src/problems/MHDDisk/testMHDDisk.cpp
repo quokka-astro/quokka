@@ -39,7 +39,6 @@ constexpr double alpha_profile = 2.0;
 constexpr double beta_profile = 0.5;
 constexpr double q_flatten = 0.7;
 constexpr double rho_transition = 1.0e-28;
-constexpr double target_beta_seed = 1.0e3;
 constexpr double axis_fallback_cells = 1.0;
 constexpr double turb_target_Mach = 0.5;
 
@@ -811,6 +810,10 @@ template <> void QuokkaSimulation<MHDGalaxy>::preCalculateInitialConditions()
 	// pressure is rho cs_eq^2 with cs_eq^2 = cs^2 (1 + 1 / (gamma beta)), which replaces cs^2 in the vertical
 	// structure and the radial pressure term. Tension is neglected. Note the random A_phi seed is not
 	// B ~ sqrt(rho), so this matches its actual magnetic pressure only on average.
+	// target plasma beta of the seed field at the disk midplane (R = Rd, z = 0); sets the seed amplitude below
+	double target_beta_seed = 1.0e3;
+	pp.query("target_beta_seed", target_beta_seed);
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(target_beta_seed > 0.0, "mhd_galaxy.target_beta_seed must be > 0");
 	int magnetic_pressure_balance = 0;
 	pp.query("magnetic_pressure_balance", magnetic_pressure_balance);
 	userData_.cs_eq = userData_.cs_disk;

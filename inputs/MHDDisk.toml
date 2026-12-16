@@ -68,6 +68,7 @@ mhd_galaxy.refine_Hcyl_shrink_per_level_kpc = 0.05  # make refined height this m
 
 mhd.project_initial_b_field = true
 mhd.update_initial_b_energy = true
+mhd_galaxy.target_beta_seed = 1.0e3       # seed-field plasma beta at the disk midplane (R = Rd, z = 0); sets the seed amplitude (default 1e3)
 
 # compile fieldgen_mpi/ then run e.g.:
 #   ./fieldgen3 v.bin 256 2 64 -1.66667 1
