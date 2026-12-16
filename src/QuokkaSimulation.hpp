@@ -620,11 +620,36 @@ template <typename problem_t> void AMRSimulation<problem_t>::initializeSimulatio
 		}
 	}
 
+	// physics modules and models compiled into this executable
+	YAML::Node physics = simulationMetadata_["physics"];
+	physics["unit_system"] = amrex::getEnumNameString(Physics_Traits<problem_t>::unit_system);
+	physics["hydro"] = Physics_Traits<problem_t>::is_hydro_enabled;
+	physics["mhd"] = Physics_Traits<problem_t>::is_mhd_enabled;
+	physics["radiation"] = Physics_Traits<problem_t>::is_radiation_enabled;
+	if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
+		physics["radiation_groups"] = Physics_Traits<problem_t>::nGroups;
+	}
+	physics["dust"] = Physics_Traits<problem_t>::is_dust_enabled;
+	if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
+		physics["dust_groups"] = Physics_Traits<problem_t>::nDustGroups;
+		physics["dust_gsd"] = Physics_Traits<problem_t>::is_dust_gsd_enabled;
+	}
+	physics["self_gravity"] = Physics_Traits<problem_t>::is_self_gravity_enabled;
+	physics["mass_scalars"] = Physics_Traits<problem_t>::numMassScalars;
+	physics["passive_scalars"] = Physics_Traits<problem_t>::numPassiveScalars;
+	physics["resistivity_model"] = amrex::getEnumNameString(Physics_Traits<problem_t>::resistivity_model);
+	physics["viscosity_model"] = amrex::getEnumNameString(Physics_Traits<problem_t>::viscosity_model);
+	physics["conduction_model"] = amrex::getEnumNameString(Physics_Traits<problem_t>::conduction_model);
+	if constexpr (Physics_Traits<problem_t>::conduction_model != ConductionModel::none) {
+		physics["conduction_geometry"] = amrex::getEnumNameString(Physics_Traits<problem_t>::conduction_geometry);
+	}
+
 	// equation of state; gamma is written for the backends whose pressure is a gamma law
 	using eos_backend_t = typename quokka::detail::EOSBackendHelper<problem_t>::type;
 	if constexpr (std::is_same_v<eos_backend_t, quokka::EOSIdeal<problem_t>>) {
 		simulationMetadata_["eos"]["backend"] = "ideal";
 		simulationMetadata_["eos"]["gamma"] = quokka::EOS_Traits<problem_t>::gamma;
+		simulationMetadata_["eos"]["mean_molecular_weight"] = quokka::EOS_Traits<problem_t>::mean_molecular_weight;
 		if constexpr (quokka::EOS_Traits<problem_t>::gamma == 1.0) {
 			simulationMetadata_["eos"]["cs_isothermal"] = quokka::EOS_Traits<problem_t>::cs_isothermal;
 		}
