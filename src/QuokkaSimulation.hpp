@@ -631,13 +631,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::initializeSimulatio
 	} else if constexpr (std::is_same_v<eos_backend_t, quokka::EOSTabulated<problem_t>>) {
 		simulationMetadata_["eos"]["backend"] = "tabulated";
 		simulationMetadata_["eos"]["gamma"] = quokka::EOS_Traits<problem_t>::gamma;
-	}
-#if defined(CHEMISTRY) || defined(PHOTOCHEMISTRY)
-	else if constexpr (std::is_same_v<eos_backend_t, quokka::EOSMicrophysics<problem_t>>) {
-		simulationMetadata_["eos"]["backend"] = "microphysics";
-	}
-#endif
-	else {
+	} else if constexpr (std::is_same_v<eos_backend_t, quokka::EOSMultigamma<problem_t>>) {
+		simulationMetadata_["eos"]["backend"] = "multigamma";
+	} else {
 		static_assert(!std::is_same_v<eos_backend_t, eos_backend_t>, "add the EOS metadata for this EOS backend");
 	}
 }
