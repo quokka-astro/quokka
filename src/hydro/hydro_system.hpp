@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <type_traits>
 
 // library headers
 #include "AMReX.H"
@@ -41,6 +42,8 @@
 template <typename problem_t> struct HydroSystem_Traits {
 	// if true, reconstruct e_int instead of pressure
 	static constexpr bool reconstruct_eint = true;
+	// Optional for specializations. Limit supersonic PPM shear when reconstructing pressure.
+	static constexpr bool use_ppm_shear_limiter = false;
 };
 
 // Helper for dependent static_assert that always evaluates to false
@@ -186,11 +189,11 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	static void SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> &faceVar_mf);
 
 	template <RiemannSolver RIEMANN, FluxDir DIR>
-	static void ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::MultiFab &x1FaceVel_mf, amrex::MultiFab const &x1LeftState_mf,
-				  amrex::MultiFab const &x1RightState_mf, amrex::MultiFab const &leftState_bfield_mf,
-				  amrex::MultiFab const &rightState_bfield_mf, amrex::MultiFab const &primVar_mf, amrex::Real K_visc,
-				  amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::Real shearViscosity, amrex::Real bulkViscosity,
-				  amrex::MultiFab *x1FSpds_mf = nullptr, amrex::MultiFab const *x1ConsVar_fc_mf = nullptr, int nghost_vel = 2);
+	static void
+	ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::MultiFab &x1FaceVel_mf, amrex::MultiFab const &x1LeftState_mf, amrex::MultiFab const &x1RightState_mf,
+		      amrex::MultiFab const &leftState_bfield_mf, amrex::MultiFab const &rightState_bfield_mf, amrex::MultiFab const &primVar_mf,
+		      amrex::Real K_visc, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::Real shearViscosity, amrex::Real bulkViscosity,
+		      amrex::MultiFab *x1FSpds_mf = nullptr, amrex::MultiFab const *x1ConsVar_fc_mf = nullptr, int nghost_vel = 2, bool isPPM = false);
 
 	template <FluxDir DIR>
 	AMREX_GPU_DEVICE static auto ComputeViscousFlux(quokka::Array4View<const amrex::Real, DIR> const &q, int i, int j, int k, int velN_index,
@@ -214,6 +217,70 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	static constexpr auto is_eos_isothermal() -> bool { return (gamma_ == 1.0); }
 
 	static constexpr bool reconstruct_eint = HydroSystem_Traits<problem_t>::reconstruct_eint;
+
+      private:
+	// EOSTabulated delegates pressure and internal energy to EOSIdeal. Networks can
+	// use the same pressure law only when every species has the specified gamma.
+	static constexpr auto HasConstantGamma() -> bool
+	{
+		using EOS = ::quokka::EOS<problem_t>;
+		if constexpr (std::is_same_v<EOS, ::quokka::EOSMultigamma<problem_t>>) {
+			using Network = typename EOS::Network;
+			constexpr auto speciesGamma = Network::SpeciesGamma();
+			for (int n = 0; n < Network::NumSpec; ++n) {
+				if (speciesGamma.arr[n] != gamma_) {
+					return false;
+				}
+			}
+			return true;
+		}
+		return std::is_same_v<EOS, ::quokka::EOSIdeal<problem_t>> || std::is_same_v<EOS, ::quokka::EOSTabulated<problem_t>>;
+	}
+
+	// Existing specializations can omit the opt-in flag.
+	static constexpr auto UsePPMShearLimiter() -> bool
+	{
+		if constexpr (requires { HydroSystem_Traits<problem_t>::use_ppm_shear_limiter; }) {
+			return HydroSystem_Traits<problem_t>::use_ppm_shear_limiter;
+		}
+		return false;
+	}
+
+	// With the Simpson endpoint weight 1/6, the residual U_cell - U_face / 6
+	// must have enough internal energy to represent unresolved shear. For a
+	// gamma-law gas, even ignoring normal shear this requires
+	// (6 - rho_f/rho_c)(6 P_c - P_f) >= 3 (gamma - 1) rho_f |delta v_t|^2.
+	// This one-sided sensor does not guarantee positivity after the full update.
+	AMREX_GPU_DEVICE static void LimitPPMShear(quokka::HydroState<nscalars_, nmscalars_> &face, double rho, double pressure, double v, double w)
+	{
+		double const dv = face.v - v;
+		double const dw = face.w - w;
+		double const residualPressure = 6.0 * pressure - face.P;
+		double const residualDensity = 6.0 * rho - face.rho;
+		double const budget = residualDensity * residualPressure;
+		double const shear = 3.0 * (gamma_ - 1.0) * face.rho * rho * (dv * dv + dw * dw);
+		if (residualDensity > 0.0 && residualPressure > 0.0 && shear > budget) {
+			// Reduce the transverse excursion and any positive density excursion together.
+			// At fixed pressure both changes reduce the unresolved kinetic energy.
+			double const theta = budget / shear;
+			face.v = v + theta * dv;
+			face.w = w + theta * dw;
+			if (face.rho > rho) {
+				double const newDensity = rho + theta * (face.rho - rho);
+				double const factor = newDensity / face.rho;
+				face.rho = newDensity;
+				for (int n = 0; n < nscalars_; ++n) {
+					face.scalar[n] *= factor;
+					if (n < nmscalars_) {
+						face.massScalar[n] = face.scalar[n];
+					}
+				}
+				face.cs = ::quokka::EOS<problem_t>::ComputeSoundSpeed(face.rho, face.P, face.massScalar);
+			}
+			double const kinetic = 0.5 * face.rho * (face.u * face.u + face.v * face.v + face.w * face.w);
+			face.E = ::quokka::EOS<problem_t>::ComputeEintFromPres(face.rho, face.P, face.massScalar) + kinetic;
+		}
+	}
 };
 
 template <typename problem_t>
@@ -1333,7 +1400,7 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 					   amrex::MultiFab const &x1RightState_mf, amrex::MultiFab const &x1LeftState_bfield_mf,
 					   amrex::MultiFab const &x1RightState_bfield_mf, amrex::MultiFab const &primVar_mf, const amrex::Real K_visc,
 					   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, const amrex::Real shearViscosity, const amrex::Real bulkViscosity,
-					   amrex::MultiFab *x1FSpds_mf, amrex::MultiFab const *x1ConsVar_fc_mf, const int nghost_vel)
+					   amrex::MultiFab *x1FSpds_mf, amrex::MultiFab const *x1ConsVar_fc_mf, const int nghost_vel, const bool isPPM)
 {
 
 	// By convention, the interfaces are defined on the left edge of each
@@ -1376,6 +1443,7 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 		[[maybe_unused]] auto const dx_captured = dx;
 		[[maybe_unused]] amrex::Real const shearViscosity_captured = shearViscosity;
 		[[maybe_unused]] amrex::Real const bulkViscosity_captured = bulkViscosity;
+		[[maybe_unused]] bool const isPPM_captured = isPPM;
 
 		quokka::Array4View<const amrex::Real, DIR> x1LeftState(x1LeftState_in[bx]);
 		quokka::Array4View<const amrex::Real, DIR> x1RightState(x1RightState_in[bx]);
@@ -1590,6 +1658,17 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 
 		if constexpr (RIEMANN == RiemannSolver::HLLC) {
 			static_assert(!Physics_Traits<problem_t>::is_mhd_enabled, "Cannot use HLLC solver for MHD problems!");
+			if constexpr (UsePPMShearLimiter() && gamma_ > 1.0 && !reconstruct_eint && HasConstantGamma()) {
+				// Test each outward, supersonic reconstructed state before computing the shared flux.
+				if (isPPM_captured && sL.u > sL.cs) {
+					LimitPPMShear(sL, q(i - 1, j, k, primDensity_index), q(i - 1, j, k, pressure_index), q(i - 1, j, k, velV_index),
+						      q(i - 1, j, k, velW_index));
+				}
+				if (isPPM_captured && sR.u < -sR.cs) {
+					LimitPPMShear(sR, q(i, j, k, primDensity_index), q(i, j, k, pressure_index), q(i, j, k, velV_index),
+						      q(i, j, k, velW_index));
+				}
+			}
 			F_canonical = quokka::Riemann::HLLC<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, du, dw);
 		} else if constexpr (RIEMANN == RiemannSolver::LLF) {
 			F_canonical = quokka::Riemann::LLF<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR);
@@ -1682,12 +1761,12 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 			// compute face-centered normal velocity
 			double v_norm = 0.0;
 			if (F[density_index] >= 0.) {
-				if (rho_R > 0.) {
-					v_norm = F[density_index] / rho_R;
+				if (sR.rho > 0.) {
+					v_norm = F[density_index] / sR.rho;
 				}
 			} else {
-				if (rho_L > 0.) {
-					v_norm = F[density_index] / rho_L;
+				if (sL.rho > 0.) {
+					v_norm = F[density_index] / sL.rho;
 				}
 			}
 			x1FaceVel(i, j, k) = v_norm;
