@@ -172,7 +172,7 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	template <typename DensityFloorFunc>
 	static void EnforceLimits(amrex::Real densityFloor, amrex::Real dustDensityFloor, amrex::Real tempFloor, amrex::MultiFab &state_mf,
 				  std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
-				  DensityFloorFunc const &density_floor_func);
+				  DensityFloorFunc const &density_floor_func, amrex::Real alfvenSpeedMax = 0.0, bool floorPreserveEint = false);
 
 	static void AddInternalEnergyPdV(amrex::MultiFab &rhs_mf, amrex::MultiFab const &consVar_mf,
 					 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
@@ -1022,7 +1022,8 @@ template <typename problem_t>
 template <typename DensityFloorFunc>
 void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex::Real const dustDensityFloor, amrex::Real const tempFloor,
 					   amrex::MultiFab &state_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf,
-					   amrex::Geometry const &geom, DensityFloorFunc const &density_floor_func)
+					   amrex::Geometry const &geom, DensityFloorFunc const &density_floor_func, amrex::Real const alfvenSpeedMax,
+					   bool const floorPreserveEint)
 {
 	auto state = state_mf.arrays();
 	auto const &state_fc_x0 = state_fc_mf[0].const_arrays();
@@ -1050,7 +1051,28 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 
 		amrex::Real localDensityFloor = density_floor_func(x, y, z, densityFloor);
 
-		// Enforce density floor (do not adjust energies here!!)
+		// Optional Alfven-speed floor: raise rho so that v_A = |B|/sqrt(rho) <= alfvenSpeedMax
+		// (Heaviside-Lorentz units, as in ComputeCellSignalSpeed). Keeps strongly magnetised,
+		// evacuated cells (e.g. SN bubbles) from setting the timestep. Disabled when <= 0.
+		if (Physics_Traits<problem_t>::is_mhd_enabled && alfvenSpeedMax > 0.0) { // not 'if constexpr' (CUDA lambda limitation)
+			constexpr int mhd_idx = Physics_Indices<problem_t>::mhdFirstIndex;
+			amrex::Real const bx_cc = 0.5 * (state_fc_x0[bx](i, j, k, mhd_idx) + state_fc_x0[bx](i + 1, j, k, mhd_idx));
+			amrex::Real b_sq = bx_cc * bx_cc;
+#if AMREX_SPACEDIM >= 2
+			amrex::Real const by_cc = 0.5 * (state_fc_x1[bx](i, j, k, mhd_idx) + state_fc_x1[bx](i, j + 1, k, mhd_idx));
+			b_sq += by_cc * by_cc;
+#endif
+#if AMREX_SPACEDIM == 3
+			amrex::Real const bz_cc = 0.5 * (state_fc_x2[bx](i, j, k, mhd_idx) + state_fc_x2[bx](i, j, k + 1, mhd_idx));
+			b_sq += bz_cc * bz_cc;
+#endif
+			localDensityFloor = std::max(localDensityFloor, b_sq / (alfvenSpeedMax * alfvenSpeedMax));
+		}
+
+		// Enforce density floor. By default the energies are not adjusted here, so total energy is conserved and the kinetic energy
+		// lost by raising rho at fixed momentum, 0.5 p^2 (1/rho - 1/rho_new), becomes internal energy. A fast cell far below the floor
+		// is then heated by 0.5 v^2 (rho_new/rho - 1) per unit mass. With floorPreserveEint that kinetic energy is removed from E instead,
+		// so the cell's internal energy (and the auxiliary internal energy, which is not touched) stays the same.
 		amrex::Real rho_new = NAN;
 		{
 			amrex::Real const rho = state[bx](i, j, k, density_index);
@@ -1058,6 +1080,12 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 
 			if (rho < localDensityFloor) {
 				rho_new = localDensityFloor;
+				if (floorPreserveEint && rho > 0.0) {
+					amrex::Real const px = state[bx](i, j, k, x1Momentum_index);
+					amrex::Real const py = state[bx](i, j, k, x2Momentum_index);
+					amrex::Real const pz = state[bx](i, j, k, x3Momentum_index);
+					state[bx](i, j, k, energy_index) -= 0.5 * (px * px + py * py + pz * pz) * (1.0 / rho - 1.0 / rho_new);
+				}
 				state[bx](i, j, k, density_index) = rho_new;
 
 				if (nscalars_ > 0) {
