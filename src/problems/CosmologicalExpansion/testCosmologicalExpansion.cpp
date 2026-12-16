@@ -18,8 +18,7 @@
 #include "hydro/hydro_system.hpp"
 #include "physics_info.hpp"
 
-struct ExpansionProblem {
-};
+struct ExpansionProblem {};
 
 template <> struct quokka::EOS_Traits<ExpansionProblem> {
 	static constexpr amrex::Real gamma = 5.0 / 3.0;
