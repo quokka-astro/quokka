@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace quokka
 {
@@ -167,7 +168,7 @@ template <int N> struct IsotropicRadiationBoundary {
 
 		// Invert the frozen-Eddington HLL energy flux for an isotropic exterior
 		// state. The target (out - in) is in units of flux / c_hat.
-		const double r = 1. / std::sqrt(3.);
+		constexpr double r = std::numbers::inv_sqrt3;
 		const double Eg = E + (r * q - (s + r) * (out - in)) / (s * r);
 		if (Eg > 0.) {
 			return {Eg, {}};

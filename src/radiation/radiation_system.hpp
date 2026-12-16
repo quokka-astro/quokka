@@ -1554,6 +1554,9 @@ void RadSystem<problem_t>::ComputeFluxes(array_t &x1Flux_in, array_t &x1FluxDiff
 	// interface-centered kernel
 	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i_in, int j_in, int k_in) {
 		auto [i, j, k] = quokka::reorderMultiIndex<DIR>(i_in, j_in, k_in);
+		// NVCC requires the geometry captures to occur outside the if constexpr below.
+		const bool low = (i == lo);
+		[[maybe_unused]] const bool onBoundary = !periodic && (low || i == hi);
 
 		amrex::GpuArray<double, nGroups_ + 1> radBoundaries_g_copy{};
 		for (int g = 0; g < nGroups_ + 1; ++g) {
@@ -1635,11 +1638,11 @@ void RadSystem<problem_t>::ComputeFluxes(array_t &x1Flux_in, array_t &x1FluxDiff
 			bool imposed = false;
 			if constexpr (requires { RadSystem_Traits<problem_t>::isotropicBoundary; }) {
 				constexpr auto bc = RadSystem_Traits<problem_t>::isotropicBoundary;
-				if (!periodic && (i == lo || i == hi) && bc.energy[g] > 0.) {
+				if (onBoundary && bc.energy[g] > 0.) {
 					imposed = true;
-					const bool low = (i == lo);
-					const auto ext = low ? bc.exteriorState(g, dir, -1., erad_R, {Fx_R, Fy_R, Fz_R}, c_light_, S_R)
-							     : bc.exteriorState(g, dir, 1., erad_L, {Fx_L, Fy_L, Fz_L}, c_light_, S_L);
+					constexpr int normal = static_cast<int>(DIR);
+					const auto ext = low ? bc.exteriorState(g, normal, -1., erad_R, {Fx_R, Fy_R, Fz_R}, c_light_, S_R)
+							     : bc.exteriorState(g, normal, 1., erad_L, {Fx_L, Fy_L, Fz_L}, c_light_, S_L);
 					const auto &flux = ext.flux;
 					const double cE = c_light_ * ext.energy;
 					const auto pressure =
