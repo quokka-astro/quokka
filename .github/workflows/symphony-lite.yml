@@ -4,7 +4,7 @@ name: 🎻 symphony-lite GPU
 # NVIDIA RTX PRO 6000 on magpie (cuda), through the symphony-lite Spur cluster.
 # Each job runs in a rootless container with no network except an HTTPS proxy.
 #
-# Two suites, as Azure's quick and full pipelines:
+# Two suites:
 # - quick, on every push to a pull request: builds and tests only the problems
 #   the PR changes under src/problems/, and nothing if it changes none.
 # - full: the whole 3D suite, in the merge queue, and on request: comment
@@ -83,7 +83,7 @@ jobs:
             echo "Full suite on \`${GITHUB_REF_NAME}\` @ ${SHA:0:12}." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          # Files changed against development, as Azure's quick pipelines see them.
+          # Files changed against development.
           if [ "$EVENT" = pull_request ]; then
             files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
           else
