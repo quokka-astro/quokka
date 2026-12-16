@@ -1,0 +1,144 @@
+# Quick-turnaround variant of MHDDisk.toml for a laptop (~8 MPI ranks):
+# EQUILIBRIUM + SN-FIX variant: identical to MHDDisk_laptopR8.toml (equilibrium ICs, rotation on cylinders, measured gas pull)
+# but built with the SN overlapping-kernel momentum fix, with R8gonly's output cadence. Completes the 2x2 with R8, R8legacy,
+# R8legacysnfix and R8gonly (velocity clamp off, as in those runs).
+#   mpirun -n 8 ./build/src/problems/MHDDisk/MHDDisk inputs/MHDDisk_laptopR8_snfix.toml
+# Differences from MHDDisk.toml: smaller boxes for load balance, max_level = 1,
+# ~10% of the run length, much less frequent output, and separate output names
+# (laptop_*) so production outputs are not overwritten.
+# *****************************************************************
+# Problem size and geometry
+# *****************************************************************
+# Box is [-20 kpc, 20 kpc] x [-20 kpc, 20 kpc] x [-20 kpc, 20 kpc]
+geometry.prob_lo     = [-6.1713551629827348e22, -6.1713551629827348e22, -6.1713551629827348e22]
+geometry.prob_hi     = [ 6.1713551629827348e22,  6.1713551629827348e22,  6.1713551629827348e22]
+geometry.is_periodic = [0, 0, 0]
+amr.v = 1
+# *****************************************************************
+# Resolution and refinement
+# *****************************************************************
+# 64^3 base (625 pc) + 4 levels: 312, 156, 78, 39 pc. The coarse base keeps the mostly empty CGM cheap;
+# with 128^3 + 3 levels, level 0 alone was ~60% of the work per step.
+amr.n_cell = [64, 64, 64]
+# Blocking factor per level [0, 1, 2, 3, 4] (box granularity in x/y: 5, 2.5, 2.5, 1.25, 0.625 kpc).
+# Keep >= 16 on levels >= 2: 8-cell-wide level-2 boxes made B blow up to ~1e41 G in the coarser level
+# above the level-2 patch on the first step (FOFC then fails with NaNs).
+amr.blocking_factor_x = [8, 8, 16, 16, 16]
+amr.blocking_factor_y = [8, 8, 16, 16, 16]
+amr.blocking_factor_z = [8, 8, 16, 16, 16]
+amr.max_grid_size   = 32
+amr.n_error_buf     = 2
+amr.max_level       = 5      # 0 for a smoke test
+amr.grid_eff        = 1.0    # boxes cover exactly the (symmetric) tags; < 1 lets the clustering pad each quadrant differently, giving an asymmetric level layout
+regrid_interval     = -1
+do_reflux           = 1
+do_subcycle         = 0
+plotfile_prefix = "tests/plt/laptopR8snfix_plt"
+checkpoint_prefix = "tests/chk/laptopR8snfix_chk"
+statistics_file = "tests/laptopR8snfix_stats.txt"
+statistics_interval = 50
+density_floor = 1.0e-29
+# floor is base_density_floor at the midplane (fills SN holes in the disk) with a Gaussian falloff in |z|
+# (h = 0.3 kpc), so it drops below the CGM density (3.5e-32) above |z| ~ 0.7 kpc and leaves the hot halo alone;
+# 1e-32 minimum everywhere (coords scaled by 1e-22 cm; 0.0925703 = 0.3 kpc)
+density_floor_expr = "z1=z*1.0e-22; h=0.0925703; base_density_floor * exp(-(z1/h)*(z1/h)) + 1.0e-32"
+#restartfile = "tests/chk/laptopR8snfix_chk0001000"
+# *****************************************************************
+# Time integration
+# *****************************************************************
+cfl                 = 0.3
+max_timesteps       = 100000000
+stop_time           = 8.8956e15  # 282 Myr = 3 t_rot
+# *****************************************************************
+# Output
+# *****************************************************************
+checkpoint_interval = 3000
+plottime_interval   = 2.9652e14  # 9.4 Myr, 10 plotfiles per rotation (halved to save disk; slices keep 0.94 Myr)
+derived_vars        = ["gpot", "pressure", "radius_sph", "radial_velocity", "circular_velocity", "mach", "plasma_beta", "divB", "Bphi"]
+# *****************************************************************
+# Problem parameters (Table 1, Q1_M29)
+# *****************************************************************
+mhd_galaxy.Rc_kpc      = 2.0   # gravitational binding inner cutoff spherical radius
+mhd_galaxy.Rd_kpc      = 3.0   # galactic disk characteristic radius
+mhd_galaxy.Rmax_kpc    = 8.0   # Maximum radius for enforcing Toomre condition
+mhd_galaxy.Rcutoff_kpc = 1e100 # hard cutoff for galactic disk
+mhd_galaxy.Q_mean      = 0.96  # target Tomre condition
+mhd_galaxy.Mc          = 28.6  # orbital speed, in mach (set either Mc or vc)
+#mhd_galaxy.vc_kms     = 200   # orbital speed, in km/s (set either Mc or vc)
+#mhd_galaxy.T_disk     = 3.5e3 # temperature of the disk (set either T or cs)
+mhd_galaxy.cs_disk_kms = 7.0   # sound speed of disk, in km/s (set either T or cs)
+mhd_galaxy.T_cgm       = 1e7   # temperature of the surrounding background medium (set either T or cs)
+#mhd_galaxy.cs_cgm_kms = 3.7e2 # sound speed of surrounding medium, in km/s (set either T or cs)
+mhd_galaxy.sn_jeans_J  = 4.0   # Jeans trigger rho_J = 4.0e-22 at 19.5 pc (R < 1 kpc), 9.9e-23 at 39 pc (R < 8 kpc): the threshold scales as 1/dx^2
+mhd_galaxy.sn_start_time_myr = 3.0 # no SN feedback before this time (Myr); lets the initial disk settle
+mhd_galaxy.star_formation_efficiency = 0.5 # fraction of stellar mass that remains as a compact remnant
+mhd_galaxy.sn_momentum = 1.0e8 # SN bubble enhancement estimate, in M_sun * km/s
+mhd_galaxy.sn_mass_per_event_msun = 100.0
+mhd_galaxy.sn_cluster_momentum_exponent = 0.0 # exponent for scaling momentum injection with cluster mass
+mhd_galaxy.subtract_disk_gravity = 1
+
+mhd_galaxy.refine_Rcyl_kpc = 9.0        # refine cylinder of this radius (level 0 tags), shrinking per level; unused when refine_Rcyl_per_level_kpc is set
+mhd_galaxy.refine_Rcyl_per_level_kpc = [11.0, 10.0, 9.0, 8.0, 1.0]  # tag radius on levels 0..4 -> level 1..5 (312/156/78/39/19.5 pc) inside R < 11/10/9/8/1 kpc
+mhd_galaxy.refine_Rcyl_inner_kpc = 0.0  # ... this inner radius
+mhd_galaxy.refine_Hcyl_kpc = 1.0        # ... and this height; unused when refine_Hcyl_per_level_kpc is set
+mhd_galaxy.refine_Hcyl_per_level_kpc = [1.0, 0.85, 0.7, 0.42, 0.21]  # tag half-height on levels 0..4; each finer level (tags + 2-cell buffer) must fit in one block in z (2.5/2.5/1.25/0.625/0.3125 kpc for levels 1..5), otherwise every coarser level doubles in height
+mhd_galaxy.refine_Rcyl_shrink_per_level_kpc = 1.0   # make refined outer radius this much smaller per amr level, capped at 30% initial
+mhd_galaxy.refine_Hcyl_shrink_per_level_kpc = 0.085 # make refined height this much shorter per amr level, capped at 30% initial
+
+mhd.project_initial_b_field = true
+mhd.update_initial_b_energy = true
+mhd_galaxy.magnetic_pressure_balance = 1  # include seed-field magnetic pressure (uniform beta) in the initial equilibrium
+mhd_galaxy.seed_field_disk_taper_decades = 2.0  # confine the seed field to the disk: A_phi tapers to 0 at the disk/CGM boundary (rho = 1e-28) over this many decades of density; 0 = field fills the CGM too (v_A ~ 2e4 km/s there sets dt ~ 8e9 s at the start)
+mhd_galaxy.vertical_equilibrium_solve = 1  # solve the vertical equilibrium so each column holds Sigma(R), and subtract the pull of that disk; 0 = legacy sech^2 x halo profile (14-37% light) + Freeman pull
+mhd_galaxy.rotation_on_cylinders = 1  # disk rotates at the midplane v_phi(R) at every height (isothermal disk in hydrostatic balance, Wang et al. 2010), and the gas pull is subtracted at the midplane; 0 = v_phi = halo v_c(R, z), 1-4 km/s too slow at |z| = 200-400 pc
+# Measured gas self-gravity g_R(R,|z|) from a t = 0 snapshot of this setup, replacing the analytic thin-disk pull
+# (agrees with it to 0.5% at the midplane; also captures the weaker pull above the plane). Regenerate after changing
+# the disk, grid or refinement: run with max_timesteps=0, then
+#   python src/problems/MHDDisk/measure_gas_pull.py tests/plt/<t0 plotfile> -o tests/input/gas_pull_laptop.txt
+mhd_galaxy.gas_pull_file = "tests/input/gas_pull_laptopR8.txt"  # measured for the equilibrium setup (as R8)
+
+# Turbulence: a 6 kpc periodic tile repeated over the domain, with power only at 200 - 50 pc
+# (15.6 pc tile cells). Generated in tests/input/tile6kpc_384/ with:
+#   mpirun -n 2 ../../../src/problems/MHDDisk/fieldgen_mpi/fieldgen3 v.bin 384 30 120 -1.66667 1
+# (wavelength = turb_box / k, so k = 30..120 <-> 200..50 pc). Every MPI rank loads the full cube
+# until the initial conditions are set (3 x 432 MB at 384^3; startup peak ~18 GB on 8 ranks), so a
+# 512^3 cube (3 GB per rank, ~32 GB peak) is too big for a laptop.
+# These scales are resolved only on the 19.5 pc (R < 7 kpc) and 39 pc levels; coarser levels average most of it away.
+# turb_rescale_to_grid measures the power lost to subcell averaging per level at startup and boosts the
+# turbulence to restore the requested Mach number.
+mhd_galaxy.turb_rescale_to_grid = 1
+mhd_galaxy.turb_max_boost = 2.0  # cap: levels >= 156 pc average away nearly all of the 50-200 pc power (full offset x7-11), so boosting them would only amplify grid noise
+# Previous tiles: tests/input/tile20kpc_384/ (turb_box_kpc = 20, k 10-192 = 2 kpc - 104 pc),
+# tests/input/tile20kpc/ (20 kpc, 256^3, 2 kpc - 156 pc), tests/input/tile8kpc/ (8 kpc, 62-200 pc)
+# and tests/input/tile2kpc/ (2 kpc, visibly repeating).
+# Set turb_box_kpc = 0 (and use the whole-domain cube, see MHDDisk.toml) for the old behaviour.
+mhd_galaxy.turb_box_kpc = 6.0
+mhd_galaxy.turb_vx_file = "tests/input/tile6kpc_384/v.bin.1"
+mhd_galaxy.turb_vy_file = "tests/input/tile6kpc_384/v.bin.2"
+mhd_galaxy.turb_vz_file = "tests/input/tile6kpc_384/v.bin.3"
+mhd_galaxy.turb_seed_file = "tests/input/tile6kpc_384/seed_1.txt"
+mhd_galaxy.aphi_meta_file = "tests/input/Aphi_2d_meta_R7.txt"
+mhd_galaxy.aphi_data_file = "tests/input/Aphi_2d_Aphi_R7.bin"
+
+
+quokka.diagnostics = ["slice_z", "slice_x", "proj_z"]
+
+quokka.proj_z.type = "ProjectionPlot"
+quokka.proj_z.file = "tests/projz/laptopR8snfix_plt"
+quokka.proj_z.time_int = 1.4826e14  # 4.7My,  20 plotfiles per rotation
+quokka.proj_z.normal = 2
+quokka.proj_z.field_names = ["Bphi", "gasDensity", "x-BField", "y-BField", "z-BField", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum"]
+
+quokka.slice_z.type = "DiagFramePlane"
+quokka.slice_z.file = "tests/slicez/laptopR8snfix_plt"
+quokka.slice_z.normal = 2
+quokka.slice_z.center = 0.0
+quokka.slice_z.time_int = 2.9652e13  # 0.94My, 100 plotfiles per rotation
+quokka.slice_z.field_names = ["Bphi", "x-BField", "y-BField", "z-BField", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "plasma_beta", "gasDensity"]
+
+quokka.slice_x.type = "DiagFramePlane"
+quokka.slice_x.file = "tests/slicex/laptopR8snfix_plt"
+quokka.slice_x.normal = 0
+quokka.slice_x.center = 0.0
+quokka.slice_x.time_int = 2.9652e13  # 0.94My, 100 plotfiles per rotation
+quokka.slice_x.field_names = ["Bphi", "x-BField", "y-BField", "z-BField", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "plasma_beta"]
