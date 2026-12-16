@@ -1419,7 +1419,7 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 		if ((enableTurbulence_ == 1) && (time < turbulenceStopTime_)) {
 			auto const &cellSizes = geom[lev].CellSizeArray();
 			auto const &probLo = geom[lev].ProbLoArray();
-			td->applyDriving(state, time, dt, cellSizes, probLo);
+			td->applyDriving(state, time, dt, cellSizes, probLo, rhoA);
 		}
 	};
 
