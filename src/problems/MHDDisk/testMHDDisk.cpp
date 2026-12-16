@@ -2501,6 +2501,14 @@ template <> auto QuokkaSimulation<MHDGalaxy>::ComputeStatistics() -> std::map<st
 	stats["eq_vphi_mean"] = eq_sums[4] * eq_inv_mass / km_s;	     // km/s
 	stats["eq_z_rms"] = std::sqrt(eq_sums[5] * eq_inv_mass) / C::parsec; // pc, vertical thickness
 	stats["eq_R_mean"] = eq_sums[6] * eq_inv_mass / (1.0e3 * C::parsec); // kpc, radial redistribution
+
+	// Cumulative floor accounting since the start of this run (resets on restart). Named total_* so the columns sort after the
+	// existing ones (sn_*) and do not shift their positions in the stats file.
+	stats["total_floor_cells_cumulative"] = floorCellsCumulative_;		       // cell-updates raised to the density floor
+	stats["total_floor_mass_added_msun"] = floorMassAddedCumulative_ / C::M_solar; // Msun
+	stats["total_floor_ke_removed_erg"] = floorEnergyRemovedCumulative_;	       // erg, floor_preserve_eint = 1
+	stats["total_floor_ke_to_heat_erg"] = floorKineticToHeatCumulative_;	       // erg, floor_preserve_eint = 0
+	stats["total_temp_floor_energy_added_erg"] = tempFloorEnergyAddedCumulative_;  // erg
 	return stats;
 }
 

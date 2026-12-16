@@ -135,6 +135,13 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	using AMRSimulation<problem_t>::densityFloor_;
 	using AMRSimulation<problem_t>::dustDensityFloor_;
 	using AMRSimulation<problem_t>::tempFloor_;
+	using AMRSimulation<problem_t>::alfvenSpeedMax_;
+	using AMRSimulation<problem_t>::floorPreserveEint_;
+	using AMRSimulation<problem_t>::floorCellsCumulative_;
+	using AMRSimulation<problem_t>::floorMassAddedCumulative_;
+	using AMRSimulation<problem_t>::floorEnergyRemovedCumulative_;
+	using AMRSimulation<problem_t>::floorKineticToHeatCumulative_;
+	using AMRSimulation<problem_t>::tempFloorEnergyAddedCumulative_;
 
 	using AMRSimulation<problem_t>::max_level;
 	using AMRSimulation<problem_t>::n_error_buf;
@@ -2087,16 +2094,40 @@ template <typename problem_t>
 void QuokkaSimulation<problem_t>::ApplyHydroStateFixup(amrex::MultiFab &state_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc, int lev)
 {
 	// Apply the hydro floors after any operator-split state update before the next operator consumes the state.
+	typename HydroSystem<problem_t>::FloorAccounting floors{};
 	if (this->useDensityFloorParser_) {
 		auto const density_floor_parser = this->densityFloorParserExe_.value();
 		auto const density_floor_func = [=] AMREX_GPU_HOST_DEVICE(amrex::Real x, amrex::Real y, amrex::Real z,
 									  amrex::Real base_density_floor) -> amrex::Real {
 			return density_floor_parser(x, y, z, base_density_floor);
 		};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		floors = HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func,
+							       alfvenSpeedMax_, floorPreserveEint_ != 0);
 	} else {
 		auto const density_floor_func = QuokkaDensityFloorFunctor<problem_t>{};
-		HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func);
+		floors = HydroSystem<problem_t>::EnforceLimits(densityFloor_, dustDensityFloor_, tempFloor_, state_cc, state_fc, geom[lev], density_floor_func,
+							       alfvenSpeedMax_, floorPreserveEint_ != 0);
+	}
+
+	// Floor accounting (non-conservation), see HydroSystem::FloorAccounting. Totals over all ranks, so identical on every rank.
+	this->floorCellsCumulative_ += floors.cellsFloored;
+	this->floorMassAddedCumulative_ += floors.massAdded;
+	if (floorPreserveEint_ != 0) {
+		this->floorEnergyRemovedCumulative_ += floors.kineticEnergyLost;
+	} else {
+		this->floorKineticToHeatCumulative_ += floors.kineticEnergyLost;
+	}
+	this->tempFloorEnergyAddedCumulative_ += floors.tempFloorEnergyAdded;
+	if (floors.cellsFloored > 0.0) {
+		amrex::Print() << std::format("...[level {}] density floor raised {:.0f} cells: mass added {:.3e} g (cumulative {:.3e} g), kinetic energy {} "
+					      "{:.3e} erg (cumulative {:.3e} erg)\n",
+					      lev, floors.cellsFloored, floors.massAdded, this->floorMassAddedCumulative_,
+					      floorPreserveEint_ != 0 ? "removed from E" : "turned into heat", floors.kineticEnergyLost,
+					      floorPreserveEint_ != 0 ? this->floorEnergyRemovedCumulative_ : this->floorKineticToHeatCumulative_);
+	}
+	if (floors.tempFloorEnergyAdded != 0.0) {
+		amrex::Print() << std::format("...[level {}] temperature floor added {:.3e} erg (cumulative {:.3e} erg)\n", lev, floors.tempFloorEnergyAdded,
+					      this->tempFloorEnergyAddedCumulative_);
 	}
 
 	if (useDualEnergy_ == 1) {

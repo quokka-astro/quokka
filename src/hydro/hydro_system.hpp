@@ -167,10 +167,20 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 
 	AMREX_GPU_DEVICE static auto GetGradFixedPotential(amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> posvec) -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>;
 
+	/// Totals of what EnforceLimits changed in one call, summed over all cells and MPI ranks (code units: g and erg in CGS).
+	struct FloorAccounting {
+		amrex::Real cellsFloored = 0.0;		// cells whose density was raised to the (density or Alfven-speed) floor
+		amrex::Real massAdded = 0.0;		// mass added by the density floor
+		amrex::Real kineticEnergyLost = 0.0;	// kinetic energy lost by raising rho at fixed momentum, 0.5 p^2 (1/rho - 1/rho_new):
+							// removed from E if floorPreserveEint, else turned into internal energy (E unchanged)
+		amrex::Real tempFloorEnergyAdded = 0.0; // total energy added by the temperature floor
+	};
+
 	template <typename DensityFloorFunc>
-	static void EnforceLimits(amrex::Real densityFloor, amrex::Real dustDensityFloor, amrex::Real tempFloor, amrex::MultiFab &state_mf,
+	static auto EnforceLimits(amrex::Real densityFloor, amrex::Real dustDensityFloor, amrex::Real tempFloor, amrex::MultiFab &state_mf,
 				  std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
-				  DensityFloorFunc const &density_floor_func);
+				  DensityFloorFunc const &density_floor_func, amrex::Real alfvenSpeedMax = 0.0, bool floorPreserveEint = false)
+	    -> FloorAccounting;
 
 	static void AddInternalEnergyPdV(amrex::MultiFab &rhs_mf, amrex::MultiFab const &consVar_mf,
 					 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
@@ -1018,9 +1028,10 @@ void HydroSystem<problem_t>::FlattenShocks(amrex::MultiFab const &q_mf, amrex::M
 // floors and ceilings which can be set in the param file
 template <typename problem_t>
 template <typename DensityFloorFunc>
-void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex::Real const dustDensityFloor, amrex::Real const tempFloor,
+auto HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex::Real const dustDensityFloor, amrex::Real const tempFloor,
 					   amrex::MultiFab &state_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf,
-					   amrex::Geometry const &geom, DensityFloorFunc const &density_floor_func)
+					   amrex::Geometry const &geom, DensityFloorFunc const &density_floor_func, amrex::Real const alfvenSpeedMax,
+					   bool const floorPreserveEint) -> FloorAccounting
 {
 	auto state = state_mf.arrays();
 	auto const &state_fc_x0 = state_fc_mf[0].const_arrays();
@@ -1033,129 +1044,177 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 	auto const prob_lo = geom.ProbLoArray();
 	auto const dx = geom.CellSizeArray();
 
-	amrex::ParallelFor(state_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
-		amrex::Real const x = prob_lo[0] + (static_cast<amrex::Real>(i) + static_cast<amrex::Real>(0.5)) * dx[0];
+	amrex::Real const cellVolume = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
+
+	auto const totals = amrex::ParReduce(
+	    amrex::TypeList<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum>{},
+	    amrex::TypeList<amrex::Real, amrex::Real, amrex::Real, amrex::Real>{}, state_mf, amrex::IntVect(0),
+	    [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
+		    amrex::Real cellFloored = 0.0;
+		    amrex::Real dMass = 0.0;
+		    amrex::Real dKin = 0.0;
+		    amrex::Real dEtemp = 0.0;
+		    amrex::Real const x = prob_lo[0] + (static_cast<amrex::Real>(i) + static_cast<amrex::Real>(0.5)) * dx[0];
 #if (AMREX_SPACEDIM >= 2)
-		amrex::Real const y = prob_lo[1] + (static_cast<amrex::Real>(j) + static_cast<amrex::Real>(0.5)) * dx[1];
+		    amrex::Real const y = prob_lo[1] + (static_cast<amrex::Real>(j) + static_cast<amrex::Real>(0.5)) * dx[1];
 #else
-		amrex::Real const y = 0.0;
+		    amrex::Real const y = 0.0;
 #endif
 #if (AMREX_SPACEDIM == 3)
-		amrex::Real const z = prob_lo[2] + (static_cast<amrex::Real>(k) + static_cast<amrex::Real>(0.5)) * dx[2];
+		    amrex::Real const z = prob_lo[2] + (static_cast<amrex::Real>(k) + static_cast<amrex::Real>(0.5)) * dx[2];
 #else
-		amrex::Real const z = 0.0;
+		    amrex::Real const z = 0.0;
 #endif
 
-		amrex::Real localDensityFloor = density_floor_func(x, y, z, densityFloor);
+		    amrex::Real localDensityFloor = density_floor_func(x, y, z, densityFloor);
 
-		// Enforce density floor (do not adjust energies here!!)
-		amrex::Real rho_new = NAN;
-		{
-			amrex::Real const rho = state[bx](i, j, k, density_index);
-			rho_new = rho;
-
-			if (rho < localDensityFloor) {
-				rho_new = localDensityFloor;
-				state[bx](i, j, k, density_index) = rho_new;
-
-				if (nscalars_ > 0) {
-					for (int n = 0; n < nscalars_; ++n) {
-						if (rho_new == 0.0) {
-							state[bx](i, j, k, scalar0_index + n) = 0.0;
-						} else {
-							state[bx](i, j, k, scalar0_index + n) *= rho / rho_new;
-						}
-					}
-				}
-			}
-		}
-
-		// Enforce mass scalars floor
-		if (nmscalars_ > 0) {
-			amrex::Real sp_sum = 0.0;
-			for (int idx = 0; idx < nmscalars_; ++idx) {
-				if (state[bx](i, j, k, scalar0_index + idx) < 0.0) {
-					state[bx](i, j, k, scalar0_index + idx) = network_rp::small_x * rho_new;
-				}
-				// get sum to renormalize
-				sp_sum += state[bx](i, j, k, scalar0_index + idx);
-			}
-
-			if ((sp_sum > std::numeric_limits<amrex::Real>::min()) && (rho_new > std::numeric_limits<amrex::Real>::min())) {
-				sp_sum /= rho_new; // get mass fractions
-				for (int idx = 0; idx < nmscalars_; ++idx) {
-					// renormalize
-					state[bx](i, j, k, scalar0_index + idx) /= sp_sum;
-				}
-			}
-		}
-
-		// Enforce dust density floor
-		amrex::Real const dust_floor = dustDensityFloor;
-		if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
-			for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
-				amrex::Real dust_rho = state[bx](i, j, k, dustDensity_index + g * numDustVars_);
-				if (dust_rho < dust_floor) {
-					state[bx](i, j, k, dustDensity_index + g * numDustVars_) = dust_floor;
-				}
-			}
-		}
-
-		// Enforce temperature floor
-		if ((rho_new > std::numeric_limits<amrex::Real>::min()) && !HydroSystem<problem_t>::is_eos_isothermal()) {
-			amrex::Real const vx1 = state[bx](i, j, k, x1Momentum_index) / rho_new;
-			amrex::Real const vx2 = state[bx](i, j, k, x2Momentum_index) / rho_new;
-			amrex::Real const vx3 = state[bx](i, j, k, x3Momentum_index) / rho_new;
-			amrex::Real const Ekin = 0.5 * rho_new * (vx1 * vx1 + vx2 * vx2 + vx3 * vx3);
-
-			// Enforce temperature floor (for total energy)
-			// First-capture face-centered arrays before any constexpr-if context for CUDA.
-			std::remove_cv_t<std::remove_reference_t<decltype(state_fc_x0[bx])>> state_fc_x0_ref{};
+		    // Optional Alfven-speed floor: raise rho so that v_A = |B|/sqrt(rho) <= alfvenSpeedMax
+		    // (Heaviside-Lorentz units, as in ComputeCellSignalSpeed). Keeps strongly magnetised,
+		    // evacuated cells (e.g. SN bubbles) from setting the timestep. Disabled when <= 0.
+		    if (Physics_Traits<problem_t>::is_mhd_enabled && alfvenSpeedMax > 0.0) { // not 'if constexpr' (CUDA lambda limitation)
+			    constexpr int mhd_idx = Physics_Indices<problem_t>::mhdFirstIndex;
+			    amrex::Real const bx_cc = 0.5 * (state_fc_x0[bx](i, j, k, mhd_idx) + state_fc_x0[bx](i + 1, j, k, mhd_idx));
+			    amrex::Real b_sq = bx_cc * bx_cc;
 #if AMREX_SPACEDIM >= 2
-			std::remove_cv_t<std::remove_reference_t<decltype(state_fc_x1[bx])>> state_fc_x1_ref{};
+			    amrex::Real const by_cc = 0.5 * (state_fc_x1[bx](i, j, k, mhd_idx) + state_fc_x1[bx](i, j + 1, k, mhd_idx));
+			    b_sq += by_cc * by_cc;
 #endif
 #if AMREX_SPACEDIM == 3
-			std::remove_cv_t<std::remove_reference_t<decltype(state_fc_x2[bx])>> state_fc_x2_ref{};
+			    amrex::Real const bz_cc = 0.5 * (state_fc_x2[bx](i, j, k, mhd_idx) + state_fc_x2[bx](i, j, k + 1, mhd_idx));
+			    b_sq += bz_cc * bz_cc;
 #endif
-			if (Physics_Traits<problem_t>::is_mhd_enabled) {
-				state_fc_x0_ref = state_fc_x0[bx];
+			    localDensityFloor = std::max(localDensityFloor, b_sq / (alfvenSpeedMax * alfvenSpeedMax));
+		    }
+
+		    // Enforce density floor. By default the energies are not adjusted here, so total energy is conserved and the kinetic energy
+		    // lost by raising rho at fixed momentum, 0.5 p^2 (1/rho - 1/rho_new), becomes internal energy. A fast cell far below the floor
+		    // is then heated by 0.5 v^2 (rho_new/rho - 1) per unit mass. With floorPreserveEint that kinetic energy is removed from E instead,
+		    // so the cell's internal energy (and the auxiliary internal energy, which is not touched) stays the same.
+		    amrex::Real rho_new = NAN;
+		    {
+			    amrex::Real const rho = state[bx](i, j, k, density_index);
+			    rho_new = rho;
+
+			    if (rho < localDensityFloor) {
+				    rho_new = localDensityFloor;
+				    cellFloored = 1.0;
+				    dMass = (rho_new - rho) * cellVolume;
+				    if (rho > 0.0) {
+					    amrex::Real const px = state[bx](i, j, k, x1Momentum_index);
+					    amrex::Real const py = state[bx](i, j, k, x2Momentum_index);
+					    amrex::Real const pz = state[bx](i, j, k, x3Momentum_index);
+					    amrex::Real const dEkin = 0.5 * (px * px + py * py + pz * pz) * (1.0 / rho - 1.0 / rho_new);
+					    dKin = dEkin * cellVolume;
+					    if (floorPreserveEint) {
+						    state[bx](i, j, k, energy_index) -= dEkin;
+					    }
+				    }
+				    state[bx](i, j, k, density_index) = rho_new;
+
+				    if (nscalars_ > 0) {
+					    for (int n = 0; n < nscalars_; ++n) {
+						    if (rho_new == 0.0) {
+							    state[bx](i, j, k, scalar0_index + n) = 0.0;
+						    } else {
+							    state[bx](i, j, k, scalar0_index + n) *= rho / rho_new;
+						    }
+					    }
+				    }
+			    }
+		    }
+
+		    // Enforce mass scalars floor
+		    if (nmscalars_ > 0) {
+			    amrex::Real sp_sum = 0.0;
+			    for (int idx = 0; idx < nmscalars_; ++idx) {
+				    if (state[bx](i, j, k, scalar0_index + idx) < 0.0) {
+					    state[bx](i, j, k, scalar0_index + idx) = network_rp::small_x * rho_new;
+				    }
+				    // get sum to renormalize
+				    sp_sum += state[bx](i, j, k, scalar0_index + idx);
+			    }
+
+			    if ((sp_sum > std::numeric_limits<amrex::Real>::min()) && (rho_new > std::numeric_limits<amrex::Real>::min())) {
+				    sp_sum /= rho_new; // get mass fractions
+				    for (int idx = 0; idx < nmscalars_; ++idx) {
+					    // renormalize
+					    state[bx](i, j, k, scalar0_index + idx) /= sp_sum;
+				    }
+			    }
+		    }
+
+		    // Enforce dust density floor
+		    amrex::Real const dust_floor = dustDensityFloor;
+		    if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
+			    for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
+				    amrex::Real dust_rho = state[bx](i, j, k, dustDensity_index + g * numDustVars_);
+				    if (dust_rho < dust_floor) {
+					    state[bx](i, j, k, dustDensity_index + g * numDustVars_) = dust_floor;
+				    }
+			    }
+		    }
+
+		    // Enforce temperature floor
+		    if ((rho_new > std::numeric_limits<amrex::Real>::min()) && !HydroSystem<problem_t>::is_eos_isothermal()) {
+			    amrex::Real const vx1 = state[bx](i, j, k, x1Momentum_index) / rho_new;
+			    amrex::Real const vx2 = state[bx](i, j, k, x2Momentum_index) / rho_new;
+			    amrex::Real const vx3 = state[bx](i, j, k, x3Momentum_index) / rho_new;
+			    amrex::Real const Ekin = 0.5 * rho_new * (vx1 * vx1 + vx2 * vx2 + vx3 * vx3);
+
+			    // Enforce temperature floor (for total energy)
+			    // First-capture face-centered arrays before any constexpr-if context for CUDA.
+			    std::remove_cv_t<std::remove_reference_t<decltype(state_fc_x0[bx])>> state_fc_x0_ref{};
 #if AMREX_SPACEDIM >= 2
-				state_fc_x1_ref = state_fc_x1[bx];
+			    std::remove_cv_t<std::remove_reference_t<decltype(state_fc_x1[bx])>> state_fc_x1_ref{};
 #endif
 #if AMREX_SPACEDIM == 3
-				state_fc_x2_ref = state_fc_x2[bx];
+			    std::remove_cv_t<std::remove_reference_t<decltype(state_fc_x2[bx])>> state_fc_x2_ref{};
 #endif
-			}
-			std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> state_fc{};
-			state_fc[0] = state_fc_x0_ref;
+			    if (Physics_Traits<problem_t>::is_mhd_enabled) {
+				    state_fc_x0_ref = state_fc_x0[bx];
 #if AMREX_SPACEDIM >= 2
-			state_fc[1] = state_fc_x1_ref;
+				    state_fc_x1_ref = state_fc_x1[bx];
 #endif
 #if AMREX_SPACEDIM == 3
-			state_fc[2] = state_fc_x2_ref;
+				    state_fc_x2_ref = state_fc_x2[bx];
+#endif
+			    }
+			    std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> state_fc{};
+			    state_fc[0] = state_fc_x0_ref;
+#if AMREX_SPACEDIM >= 2
+			    state_fc[1] = state_fc_x1_ref;
+#endif
+#if AMREX_SPACEDIM == 3
+			    state_fc[2] = state_fc_x2_ref;
 #endif
 
-			amrex::Real const Emag = ComputeMagneticEnergy(i, j, k, &state_fc);
-			amrex::Real const Eint = ComputeInternalEnergy(state[bx], i, j, k, &state_fc);
-			amrex::GpuArray<Real, nmscalars_> const massScalars = RadSystem<problem_t>::ComputeMassScalars(state[bx], i, j, k);
-			amrex::Real const primTemp = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho_new, Eint, massScalars);
+			    amrex::Real const Emag = ComputeMagneticEnergy(i, j, k, &state_fc);
+			    amrex::Real const Eint = ComputeInternalEnergy(state[bx], i, j, k, &state_fc);
+			    amrex::GpuArray<Real, nmscalars_> const massScalars = RadSystem<problem_t>::ComputeMassScalars(state[bx], i, j, k);
+			    amrex::Real const primTemp = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho_new, Eint, massScalars);
 
-			if (primTemp < tempFloor) {
-				amrex::Real const prim_eint = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_new, tempFloor, massScalars);
-				state[bx](i, j, k, energy_index) = Ekin + Emag + prim_eint;
-			}
+			    if (primTemp < tempFloor) {
+				    amrex::Real const prim_eint = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_new, tempFloor, massScalars);
+				    dEtemp = (prim_eint - Eint) * cellVolume;
+				    state[bx](i, j, k, energy_index) = Ekin + Emag + prim_eint;
+			    }
 
-			// Enforce temperature floor (for auxiliary internal energy)
-			amrex::Real const auxEint = state[bx](i, j, k, internalEnergy_index);
-			amrex::Real const auxTemp = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho_new, auxEint, massScalars);
+			    // Enforce temperature floor (for auxiliary internal energy)
+			    amrex::Real const auxEint = state[bx](i, j, k, internalEnergy_index);
+			    amrex::Real const auxTemp = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho_new, auxEint, massScalars);
 
-			if (auxTemp < tempFloor) {
-				amrex::Real const new_Eint = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_new, tempFloor, massScalars);
-				state[bx](i, j, k, internalEnergy_index) = new_Eint;
-				// total energy should NOT be updated here
-			}
-		}
-	});
+			    if (auxTemp < tempFloor) {
+				    amrex::Real const new_Eint = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_new, tempFloor, massScalars);
+				    state[bx](i, j, k, internalEnergy_index) = new_Eint;
+				    // total energy should NOT be updated here
+			    }
+		    }
+		    return {cellFloored, dMass, dKin, dEtemp};
+	    });
+
+	amrex::Real buf[4] = {amrex::get<0>(totals), amrex::get<1>(totals), amrex::get<2>(totals), amrex::get<3>(totals)};
+	amrex::ParallelDescriptor::ReduceRealSum(buf, 4);
+	return FloorAccounting{buf[0], buf[1], buf[2], buf[3]};
 }
 
 template <typename problem_t>

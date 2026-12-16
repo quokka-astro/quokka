@@ -242,6 +242,19 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// rescales temperature by Physics_Traits::unit_temperature. Such problems should set
 	// temperature_floor explicitly.
 	amrex::Real tempFloor_ = (Physics_Traits<problem_t>::unit_system == UnitSystem::CGS) ? 2.7 : 0.0; // K (CGS only)
+	// Alfven-speed density floor: rho >= B^2 / alfvenSpeedMax_^2 (Heaviside-Lorentz units), so that evacuated but magnetised cells
+	// cannot set the timestep through v_A. Mass is added at fixed momentum by the ordinary floor. <= 0 disables (the default).
+	amrex::Real alfvenSpeedMax_ = 0.0;
+	// If 1, the density floor removes the kinetic energy lost when it raises rho at fixed momentum from E, keeping the cell's internal
+	// energy fixed (not energy-conserving). 0 (the default) leaves E unchanged, which conserves energy but turns that kinetic energy into heat.
+	int floorPreserveEint_ = 0;
+	// Cumulative floor accounting since the start of this run (not checkpointed, so it restarts from 0 on a restart), summed over levels
+	// and substeps; see HydroSystem::FloorAccounting. Code units (g, erg in CGS).
+	amrex::Real floorCellsCumulative_ = 0.0;	   // cell-updates raised to the density floor
+	amrex::Real floorMassAddedCumulative_ = 0.0;	   // mass added by the density floor
+	amrex::Real floorEnergyRemovedCumulative_ = 0.0;   // kinetic energy removed from E by the floor (floor_preserve_eint = 1)
+	amrex::Real floorKineticToHeatCumulative_ = 0.0;   // kinetic energy turned into heat by the floor (floor_preserve_eint = 0)
+	amrex::Real tempFloorEnergyAddedCumulative_ = 0.0; // total energy added by the temperature floor
 	bool useDensityFloorParser_ = false;
 	std::string densityFloorExpr_;
 	std::optional<amrex::Parser> densityFloorParser_;
@@ -1043,6 +1056,12 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 
 	// read temperature floor in K
 	pp.query("temperature_floor", tempFloor_);
+
+	// read the Alfven-speed cap for the density floor [code velocity units; cm/s in CGS] (<= 0 disables)
+	pp.query("alfven_speed_max", alfvenSpeedMax_);
+
+	// keep the internal energy of cells raised by the density floor fixed (0 = off, the default)
+	pp.query("floor_preserve_eint", floorPreserveEint_);
 
 	// optional density floor expression (variables: x, y, z, base_density_floor)
 	densityFloorExpr_.clear();
