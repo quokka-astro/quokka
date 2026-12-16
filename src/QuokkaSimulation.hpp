@@ -1272,8 +1272,8 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::computeTimestepA
 						 scaleFactorTable_.TimeMax(), this->stopTime_));
 		}
 
-		const amrex::Real a = a_now_;
-		const amrex::Real H = quokka::cosmology::HubbleFactor(a, cosmologyParams_) * cosmologyParams_.H0;
+		// dt limit from H(a(t)) at the level time: depends only on t (restart-reproducible, scale factor member would not have a reproducible history)
+		const amrex::Real H = scaleFactorTable_.HubbleAt(tNew_[lev]);
 		if (H > 0) {
 			dt_loc.value = std::min(dt_loc.value, cosmologyDtLimit_ / H);
 		}
