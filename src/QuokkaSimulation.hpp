@@ -749,8 +749,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::ParmParse const hpp("photochemistry");
 		hpp.query("max_density_allowed", max_density_allowed);
 		hpp.query("min_density_allowed", min_density_allowed); // don't do photochemistry in cells with densities below the minimum density specified
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enablePhotoChemistry_ == 0 || borisParams_.mode == quokka::boris::Mode::none,
-						 "The Boris correction cannot be used with photoionization (photochemistry.enabled = 1).");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(borisParams_.mode == quokka::boris::Mode::none,
+						 "The Boris correction cannot be used with photochemistry (Microphysics_Traits::photochemistry).");
 	}
 
 	// set cooling runtime parameters
