@@ -3,7 +3,9 @@ import dataclasses
 import enum
 import json
 import pathlib
+import sys
 
+from pr_dashboard import board_mirror
 from pr_dashboard import github_api
 from pr_dashboard import load_labels
 from pr_dashboard import pr_commands
@@ -60,6 +62,81 @@ def label_pr(
         )
 
 
+def print_label_changes(
+    *,
+    pr_number: int,
+    update_plan: pr_context.UpdatePlan,
+) -> None:
+    change_parts = []
+    if len(update_plan.label_names_to_add) > 0:
+        change_parts.append(f"add {', '.join(update_plan.label_names_to_add)}")
+    if len(update_plan.label_names_to_remove) > 0:
+        change_parts.append(f"remove {', '.join(update_plan.label_names_to_remove)}")
+    print(f"#{pr_number}: {'; '.join(change_parts)}")
+
+
+def label_one_open_pr(
+    *,
+    repo: str,
+    pr_number: int,
+    configured_labels: pr_labels.ConfiguredLabels,
+    dry_run: bool,
+) -> bool:
+    pull_request = github_api.get_pull_request(
+        repo=repo,
+        pr_number=pr_number,
+    )
+    update_plan_from_pr = pr_labels.plan_update_from_pr(
+        configured_labels=configured_labels,
+        pull_request=pull_request,
+    )
+    labels_change = ((len(update_plan_from_pr.label_names_to_add) > 0)
+                     or (len(update_plan_from_pr.label_names_to_remove) > 0))
+    if not labels_change:
+        return False
+    print_label_changes(
+        pr_number=pr_number,
+        update_plan=update_plan_from_pr,
+    )
+    if not dry_run:
+        github_api.apply_update_plan(
+            repo=repo,
+            pr_number=pr_number,
+            comment_id=None,
+            update_plan=update_plan_from_pr,
+        )
+    return True
+
+
+def label_open_prs(
+    *,
+    repo: str,
+    dry_run: bool,
+) -> None:
+    configured_labels = load_labels.load_configured_labels(LABELS_TOML_PATH)
+    pr_numbers = github_api.get_open_pull_request_numbers(repo)
+    num_changes = 0
+    failed_pr_numbers = []
+    for pr_number in pr_numbers:
+        try:
+            labels_changed = label_one_open_pr(
+                repo=repo,
+                pr_number=pr_number,
+                configured_labels=configured_labels,
+                dry_run=dry_run,
+            )
+        except RuntimeError as error:
+            print(f"#{pr_number}: could not be labelled: {error}", file=sys.stderr)
+            failed_pr_numbers.append(pr_number)
+            continue
+        if labels_changed:
+            num_changes += 1
+    print(f"{num_changes} of {len(pr_numbers)} open PRs had their labels changed")
+    if len(failed_pr_numbers) > 0:
+        failed_pr_text = ", ".join(f"#{_pr_number}" for _pr_number in failed_pr_numbers)
+        raise RuntimeError(f"Could not label {failed_pr_text}.")
+
+
 def run_command_from_comment(
     *,
     repo: str,
@@ -87,12 +164,17 @@ def run_command_from_comment(
         repo=repo,
         pr_number=pr_number,
     )
+    pull_request_readiness = github_api.get_pull_request_readiness(
+        repo=repo,
+        pr_number=pr_number,
+    )
     open_milestones = github_api.get_open_milestones(repo)
     closed_milestones = github_api.get_closed_milestones(repo)
     configured_labels = load_labels.load_configured_labels(LABELS_TOML_PATH)
     update_plan_from_comment = pr_commands.plan_update_from_comment(
         configured_labels=configured_labels,
         pull_request=pull_request,
+        pull_request_readiness=pull_request_readiness,
         comment=comment,
         open_milestones=open_milestones,
         closed_milestones=closed_milestones,
@@ -104,6 +186,50 @@ def run_command_from_comment(
         comment_id=comment.comment_id,
         update_plan=update_plan_from_comment,
     )
+
+
+def print_board_change(
+    board_change: board_mirror.BoardChange,
+) -> None:
+    change_parts = []
+    if board_change.status_to_set is not None:
+        change_parts.append(f"Status -> {board_change.status_to_set}")
+    if board_change.review_by_date_changes:
+        change_parts.append(f"Review by date -> {board_change.review_by_date_to_set}")
+    print(f"#{board_change.pr_number}: {'; '.join(change_parts)}")
+
+
+def mirror_to_board(
+    *,
+    repo: str,
+    project_number: int,
+    dry_run: bool,
+) -> None:
+    owner = repo.split("/")[0]
+    board = github_api.get_board(
+        owner=owner,
+        project_number=project_number,
+    )
+    activities = github_api.get_open_pull_request_activities(
+        repo=repo,
+        project_id=board.project_id,
+    )
+    num_changes = 0
+    for activity in activities:
+        if activity.board_item is None:
+            print(f"#{activity.pr_number}: not on the board, so skipped")
+            continue
+        board_change = board_mirror.plan_board_change(activity)
+        if board_change is None:
+            continue
+        print_board_change(board_change)
+        num_changes += 1
+        if not dry_run:
+            github_api.apply_board_change(
+                board=board,
+                board_change=board_change,
+            )
+    print(f"{num_changes} of {len(activities)} open PRs changed on the board")
 
 
 def get_label_update_action(
@@ -182,6 +308,22 @@ def add_label_pr_parser(
     )
 
 
+def add_label_open_prs_parser(
+    action_parsers: argparse._SubParsersAction,
+) -> None:
+    label_open_prs_parser = action_parsers.add_parser("label-open-prs")
+    label_open_prs_parser.add_argument(
+        "--repo",
+        type=str,
+        required=True,
+    )
+    label_open_prs_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+    )
+
+
 def add_run_command_parser(
     action_parsers: argparse._SubParsersAction,
 ) -> None:
@@ -214,6 +356,27 @@ def add_update_label_definitions_parser(
     )
 
 
+def add_mirror_to_board_parser(
+    action_parsers: argparse._SubParsersAction,
+) -> None:
+    mirror_to_board_parser = action_parsers.add_parser("mirror-to-board")
+    mirror_to_board_parser.add_argument(
+        "--repo",
+        type=str,
+        required=True,
+    )
+    mirror_to_board_parser.add_argument(
+        "--project-number",
+        type=int,
+        required=True,
+    )
+    mirror_to_board_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+    )
+
+
 ##
 ## === PROGRAM MAIN
 ##
@@ -226,13 +389,20 @@ def main() -> None:
         required=True,
     )
     add_label_pr_parser(action_parsers)
+    add_label_open_prs_parser(action_parsers)
     add_run_command_parser(action_parsers)
     add_update_label_definitions_parser(action_parsers)
+    add_mirror_to_board_parser(action_parsers)
     parsed_args = parser.parse_args()
     if parsed_args.action == "label-pr":
         label_pr(
             repo=parsed_args.repo,
             pr_number=parsed_args.pr,
+            dry_run=parsed_args.dry_run,
+        )
+    elif parsed_args.action == "label-open-prs":
+        label_open_prs(
+            repo=parsed_args.repo,
             dry_run=parsed_args.dry_run,
         )
     elif parsed_args.action == "run-command":
@@ -243,6 +413,12 @@ def main() -> None:
     elif parsed_args.action == "update-label-definitions":
         update_label_definitions(
             repo=parsed_args.repo,
+            dry_run=parsed_args.dry_run,
+        )
+    elif parsed_args.action == "mirror-to-board":
+        mirror_to_board(
+            repo=parsed_args.repo,
+            project_number=parsed_args.project_number,
             dry_run=parsed_args.dry_run,
         )
     else:

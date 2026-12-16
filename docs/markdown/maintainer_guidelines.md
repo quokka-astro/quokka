@@ -44,7 +44,7 @@ For quick definitions of terms used throughout this guide, see the [Glossary](gl
     - Provide:
         - **Unit/algorithm test:** checks a single function or kernel. Currently, there are no unit tests in Quokka.
         - **Physics test:** a small simulation test problem that runs in a few minutes. All tests in Quokka are currently physics tests.
-        - **CI coverage:** our GitHub Actions matrix drives `canary run` against curated `ctest` lists on Linux/gcc (Release + ASAN), macOS/AppleClang, and ARM64 (Debug, Release, HWASan) plus two MHD-focused suites. Wire new problems into those lists (or `regression/quokka-tests.ini` for longer inputs) so they execute automatically. The GitHub Actions `hip` job is compile-only; runtime HIP coverage comes from `/azp run` on the Azure Pipelines self-hosted AMD GPUs. The Azure Pipelines CI also tests the CUDA backend on an NVIDIA GPU. Note any additional backend-specific manual validation you perform.
+        - **CI coverage:** our GitHub Actions matrix drives `canary run` against curated `ctest` lists on Linux/gcc (Release + ASAN), macOS/AppleClang, and ARM64 (Debug, Release, HWASan) plus two MHD-focused suites. Wire new problems into those lists (or `regression/quokka-tests.ini` for longer inputs) so they execute automatically. The GitHub Actions `hip` job is compile-only; symphony-lite runs HIP and CUDA tests on AMD and NVIDIA GPUs, respectively. Note any additional backend-specific manual validation you perform.
 
 4. **Document numerical expectations in code/comments.**
    State valid input ranges, units, absolute/relative tolerances, conditioning notes (sensitivity to small input changes), **staggering** (cell-centered vs. face-centered), and the required number of **ghost cells** for correctness.
@@ -127,7 +127,7 @@ For quick definitions of terms used throughout this guide, see the [Glossary](gl
     - `hip`: ROCm/clang toolchain compile of the full codebase (GitHub Actions build-only sanity check).
     - Static analysis & lint: `clang-tidy-review` (with follow-up comment job) and `codespell`.
     - Docs & metadata: `docs` (mdBook build), `mdBook validation`, `dependency-review`, `codeql`, and `scorecard`.
-    - **Azure Pipelines (self-hosted GPUs):** manual `/azp run` trigger by a maintainer launches CUDA and HIP runtime tests on secured NVIDIA/AMD runners; required for accelerator-sensitive changes.
+    - **symphony-lite (self-hosted GPUs):** for accelerator-sensitive changes, run the full CUDA and HIP suite. On same-repository PRs, maintainers can trigger it with `/symphony-lite run`.
     - **Nightly regression suite:** runs the `regression/` harness against reference plotfiles on a separate pipeline; failures mean the gold data and code outputs diverged and need investigation.
     - Most jobs go through `check_changes.yml`; docs-only or workflow-only PRs will auto-skip compute-heavy runs, so double-check locally if you bypass CI by rebasing after review.
 
