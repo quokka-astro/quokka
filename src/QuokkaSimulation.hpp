@@ -851,6 +851,10 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 				amrex::Abort("turbulence.vdisp_weighting must be 'volume' or 'mass', got '" + vdispWeighting + "'");
 			}
 			td = std::make_unique<quokka::turbulence::turbulentDriving<problem_t>>(turbParams_, removeMeanFlow_ == 1, weighting);
+			if (const auto it = turbParams_.find("ampl_auto_adjust"); (it != turbParams_.end()) && (it->second == "1")) {
+				amrex::Print() << "TurbulentDriving: ampl_auto_adjust drives the " << vdispWeighting
+					       << "-weighted velocity dispersion towards target_vdisp (turbulence.vdisp_weighting).\n";
+			}
 		}
 	}
 

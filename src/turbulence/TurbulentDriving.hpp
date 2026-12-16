@@ -89,10 +89,13 @@ template <typename problem_t> class turbulentDriving
 
 		if (updated_forcing_pattern) {
 			const VelocityMoments velocity_moments = quokka::turbulence::calculate_dispersion<problem_t>(state);
-			// the auto-adjusted amplitude drives this dispersion towards target_vdisp; the volume-weighted
-			// dispersion is the default, as in TurbGen's FLASH reference implementation and the
-			// classical density-PDF literature, because the mass-weighted dispersion is biased low
-			// in supersonic turbulence (dense post-shock gas is slow), which overdrives the flow
+			// the auto-adjusted amplitude drives this dispersion towards target_vdisp. The default is the
+			// volume-weighted second moment, as in TurbGen's FLASH reference implementation and the
+			// classical density-PDF literature, because the mass-weighted dispersion is biased low in
+			// supersonic turbulence (dense post-shock gas is slow), which overdrives the flow. FLASH
+			// subtracts the mass-weighted mean, sqrt(<v^2>_V - <v>_M^2); here the volume-weighted mean
+			// is subtracted instead, so the dispersion is Galilean invariant when a bulk flow is present
+			// (remove_mean_flow = 0). The two agree when the mean flow is removed, as FLASH always does.
 			velocity_dispersion =
 			    (dispersion_weighting == DispersionWeighting::volume) ? velocity_moments.volume_dispersion : velocity_moments.dispersion;
 			tg.check_for_update(time, velocity_dispersion.data());
