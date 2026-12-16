@@ -250,6 +250,13 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// If 1, the density floor removes the kinetic energy lost when it raises rho at fixed momentum from E, keeping the cell's internal
 	// energy fixed (not energy-conserving). 0 (the default) leaves E unchanged, which conserves energy but turns that kinetic energy into heat.
 	int floorPreserveEint_ = 0;
+	// Cumulative floor accounting since the start of this run (not checkpointed, so it restarts from 0 on a restart), summed over levels
+	// and substeps; see HydroSystem::FloorAccounting. Code units (g, erg in CGS).
+	amrex::Real floorCellsCumulative_ = 0.0;	   // cell-updates raised to the density floor
+	amrex::Real floorMassAddedCumulative_ = 0.0;	   // mass added by the density floor
+	amrex::Real floorEnergyRemovedCumulative_ = 0.0;   // kinetic energy removed from E by the floor (floor_preserve_eint = 1)
+	amrex::Real floorKineticToHeatCumulative_ = 0.0;   // kinetic energy turned into heat by the floor (floor_preserve_eint = 0)
+	amrex::Real tempFloorEnergyAddedCumulative_ = 0.0; // total energy added by the temperature floor
 	bool useDensityFloorParser_ = false;
 	std::string densityFloorExpr_;
 	std::optional<amrex::Parser> densityFloorParser_;
