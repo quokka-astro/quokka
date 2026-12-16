@@ -140,16 +140,16 @@ template <typename problem_t> class turbulentDriving
 			auto const &ax = forcing.const_array(mf);
 			auto const rhoA_arr = use_boris ? rhoA->const_array(mf) : amrex::Array4<const amrex::Real>{};
 
-			reduce_op.eval(bx, reduce_data,
-				       [=] AMREX_GPU_DEVICE(int i, int j, int k)
-					   -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
-					       const amrex::Real rho = data(i, j, k, HydroSystem<problem_t>::density_index);
-					       // weight of the impulse the gas actually gets (rho without the Boris correction)
-					       const amrex::Real w = use_boris ? rho * rho / (rho + rhoA_arr(i, j, k)) : rho;
+			reduce_op.eval(
+			    bx, reduce_data,
+			    [=] AMREX_GPU_DEVICE(int i, int j, int k) -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
+				    const amrex::Real rho = data(i, j, k, HydroSystem<problem_t>::density_index);
+				    // weight of the impulse the gas actually gets (rho without the Boris correction)
+				    const amrex::Real w = use_boris ? rho * rho / (rho + rhoA_arr(i, j, k)) : rho;
 
-					       return {rho, w, w * ax(i, j, k, 0), (AMREX_SPACEDIM > 1) ? w * ax(i, j, k, 1) : 0.0,
-						       (AMREX_SPACEDIM > 2) ? w * ax(i, j, k, 2) : 0.0};
-				       });
+				    return {rho, w, w * ax(i, j, k, 0), (AMREX_SPACEDIM > 1) ? w * ax(i, j, k, 1) : 0.0,
+					    (AMREX_SPACEDIM > 2) ? w * ax(i, j, k, 2) : 0.0};
+			    });
 		}
 
 		const auto [sum_rho, sum_w, sum_wax, sum_way, sum_waz] = reduce_data.value();
