@@ -1,0 +1,60 @@
+# qreg public defaults: tolerances and run settings, shared by every deployment.
+# A deployment's private site config (<root>/config.toml, see config.example.toml) is merged over
+# this file, table by table: it sets the paths and secret files, and may override anything here.
+
+[tolerance]
+rel = 1e-10          # yellow if 0 < max relative error <= rel; red above
+# abs = 1e-12        # optional: also require max absolute error <= abs
+
+[select]
+include = []         # empty = all tests in regression/quokka-tests.ini
+exclude = []
+
+# Per-test overrides beat the ini's tolerance keys. A difference within a test's tolerance
+# is yellow (nightly) / "same" (scan); beyond it is red / a break to inspect.
+#   rel_tol / abs_tol                    grid variables (fcompare)
+#   particle_rel_tol / particle_abs_tol  particle data (particle_compare)
+#   var_rel_tol = { "<glob>" = tol }     per variable, by name; first match wins over the above
+[tests."DiskGalaxy-GPU"]
+# Not bitwise reproducible on GPUs (atomics in particle deposition). Run-to-run noise seen in
+# scan #2484..#2497: hydro/MHD <= ~1e-4, particles <= ~0.2%. #2470 shifted it by 1.1e-3 / 1.03%.
+rel_tol = 2e-3                             # hydro/MHD grid fields
+particle_rel_tol = 5e-3                    # particle data
+var_rel_tol = { "particle.*" = 5e-3 }      # particle-deposited grid fields
+
+[fcompare]
+rebuild = false      # true: rebuild fcompare/particle_compare from amrex/ every run
+
+[branches]
+quokka = "development"
+
+[run]
+num_jobs = 16
+timeout_s = 7200     # per test
+
+[gpu]
+free_mem_mb = 6000
+poll_s = 60
+max_wait_s = 14400
+
+[retention]
+archive_days = 30    # replaced benchmarks
+runs_days = 7        # not enforced yet: runs/ is never pruned (plotfiles are removed after compare+promote)
+pages_days = 180     # per-run pages on GitHub Pages
+
+[github]
+repo = "quokka-astro/quokka"
+
+[pages]
+# Dashboard: the quokka-astro/regression-testing-results-new repo, site at its root (subdir = "").
+# Deployed by that repo's .github/workflows/pages.yml (static upload, no Jekyll). The local clone
+# to push is the site config's [pages] repo_dir.
+base_url = "https://quokka-astro.github.io/regression-testing-results-new"
+subdir = ""
+legacy_index = "https://quokka-astro.github.io/regression-testing-results/"
+
+[agent]
+# Informational: nightly.sh runs the agent on red/black with a 30-min limit (--no-agent to skip).
+enabled = true
+trigger = ["red", "black"]
+timeout_min = 30
