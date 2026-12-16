@@ -267,12 +267,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	// cosmological members
 	quokka::cosmology::CosmologyParams cosmologyParams_;
 	quokka::cosmology::ScaleFactorTable scaleFactorTable_;
-
-	/// TEMPORARY (moving from legacy RK to lookup table, check time consistency):
-	/// max |a_now_ - a_table(t)| / a_table over all Strang half steps; will be removed
-	amrex::Real scaleFactorShadowMaxRelDiff_ = 0.0;
-	int scaleFactorShadowCount_ = 0;
-
 	amrex::Real a_now_ = 1.0;
 	amrex::Real comovingMeanDensity_ = 0.0;
 	amrex::Real cosmologyDtLimit_ = Physics_Traits<problem_t>::cosmology_dt_limit;
@@ -293,12 +287,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		return 1.0;
 	}
 
-	// Integrate a from t_n to t_n+dt/2 and store the result in a_half_.
-	// Called once per coarse step, BEFORE timeStepWithSubcycling modifies a_now_.
+	// a_half_ = a(t_n + dt/2) from the table; tNew_[0] = t_n here (called before timeStepWithSubcycling)
 	void particleCosmologyComputeHalfStep(amrex::Real dt) override
 	{
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			a_half_ = quokka::cosmology::evolveScaleFactor(a_now_, 0.5 * dt, cosmologyParams_);
+			a_half_ = scaleFactorTable_.ScaleFactorAt(tNew_[0] + 0.5 * dt);
 		}
 	}
 
@@ -1273,6 +1266,12 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::computeTimestepA
 	auto dt_loc = AMRSimulation<problem_t>::computeTimestepAtLevel(lev);
 
 	if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
+		// the table must cover the whole declared run: fail at the first step, not when t reaches t_max
+		if (this->stopTime_ > scaleFactorTable_.TimeMax()) {
+			amrex::Abort(std::format("ScaleFactorTable ends at t = {:.6e} s, before stop_time = {:.6e} s: increase cosmology.a_max.",
+						 scaleFactorTable_.TimeMax(), this->stopTime_));
+		}
+
 		const amrex::Real a = a_now_;
 		const amrex::Real H = quokka::cosmology::HubbleFactor(a, cosmologyParams_) * cosmologyParams_.H0;
 		if (H > 0) {
@@ -1625,16 +1624,12 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	// cosmology: Strang splitting for a_half and consequently hydro Hubble drag and adiabatic cooling
 	auto const applyCosmology = [&]() {
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			amrex::Real a_end = quokka::cosmology::applyCosmologyHalfStep<problem_t>(state, a_now_, dt, cosmologyParams_);
-			a_now_ = a_end;
-
-			// shadow check: forward is called with time = start of the half step, reverse with time = end of the step
+			// a(t) from the table at the end of this half step: forward is called with time = start of the half step, reverse with time = end of the step
 			const amrex::Real t_end = (Order == SourceOrder::forward) ? time + dt : time;
-			const amrex::Real a_table = scaleFactorTable_.ScaleFactorAt(t_end);
-			scaleFactorShadowMaxRelDiff_ = std::max(scaleFactorShadowMaxRelDiff_, std::abs(a_now_ - a_table) / a_table);
-			++scaleFactorShadowCount_;
-			// N.B.: a_end as intermediate for not touching the member a_now_, since
-			// AMR still to be implemented for cosmology!
+			const amrex::Real a_end = scaleFactorTable_.ScaleFactorAt(t_end);
+			// a_now_ holds the table value at the end of the previous half step: the expansion factors telescope exactly
+			quokka::cosmology::applyCosmologicalSourceTerms<problem_t>(state, a_now_, a_end);
+			a_now_ = a_end;
 		}
 	};
 

@@ -212,26 +212,6 @@ template <typename problem_t> void applyCosmologicalSourceTerms(amrex::MultiFab 
 	amrex::Gpu::streamSynchronize(); // wait for the GPU kernel to finish before returning
 }
 
-/// @brief Perform one half-step of the Strang-split cosmological source term update
-///
-/// This is the entry point called from QuokkaSimulation::addStrangSplitSourcesWithBuiltin().
-/// The Strang splitting scheme ensures second-order accuracy by calling this function
-/// twice per full timestep (once with 0.5*dt_lev before the hydro advance, once after).
-/// Each call evolves a_now_ by dt_half and applies the corresponding analytic source terms.
-///
-/// \param state    Cell-centred conserved state MultiFab (modified in place)
-/// \param a_begin  Scale factor at the start of this half-step
-/// \param dt_half  Duration of the half-step (= 0.5 * dt_lev, provided by Strang splitting)
-/// \param cosmo    Cosmology parameters
-/// \return         New scale factor at the end of the half-step
-template <typename problem_t>
-auto applyCosmologyHalfStep(amrex::MultiFab &state, amrex::Real a_begin, amrex::Real dt_half, CosmologyParams const &cosmo) -> amrex::Real
-{
-	const amrex::Real a_end = evolveScaleFactor(a_begin, dt_half, cosmo);
-	applyCosmologicalSourceTerms<problem_t>(state, a_begin, a_end);
-	return a_end;
-}
-
 /// @brief Print cosmological parameters to standard output (MPI rank 0 only)
 ///
 /// The conversion from H0 [s^-1] to [km/s/Mpc] uses:

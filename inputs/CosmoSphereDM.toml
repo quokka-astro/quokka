@@ -32,6 +32,8 @@ temperature_floor = 0              # avoid interfaces with internal energy
 # Cosmology
 # *****************************************************************
 cosmology.hubble_constant = 0.7
+cosmology.a_max           = 1.1 # table coverage: a(10 Gyr) = 1.05 (EdS, H0 = 70)
+
 #cosmology.omega_m         = 0.30966       # LCDM
 #cosmology.omega_r         = 9.13896e-05  
 #cosmology.omega_lambda    = 0.68885

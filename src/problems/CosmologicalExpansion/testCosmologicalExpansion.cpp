@@ -10,7 +10,6 @@
 
 #include <array>
 #include <cmath>
-#include <format>
 #include <tuple>
 
 #include "QuokkaSimulation.hpp"
@@ -188,8 +187,6 @@ auto problem_main() -> int
 	const amrex::Real a_f = sim.a_now_; // final simulation scale factor (read AFTER evolve, otherwise it would still be the initial value)
 	const amrex::Real a_rel_err = std::abs(a_f - a_final) / a_final;
 	amrex::Print() << "  Final a = " << a_f << "\n";
-	amrex::Print() << std::format("  shadow check: max |a_now - a_table| / a_table = {:.3e} over {} evaluations\n", sim.scaleFactorShadowMaxRelDiff_,
-				      sim.scaleFactorShadowCount_);
 	amrex::Print() << "  a_final relative error (a_sim_fin - a_fin) / a_fin  = " << a_rel_err << "\n";
 
 	// Relative L1 error of every component against computeReferenceSolution().
@@ -211,10 +208,10 @@ auto problem_main() -> int
 					   {.name = "momentum y", .idx = momy_idx, .tol = 1e-10},      // reference run: 3.0e-15
 					   {.name = "momentum z", .idx = momz_idx, .tol = 1e-10}}};    // reference run: 3.0e-15
 
-	const amrex::Real tol_fried = 1e-8;	    // = rtol of evolveScaleFactor; measured 5.4e-10
-	const bool a_ok = (a_rel_err <= tol_fried); // false also when a_rel_err is NaN
-	amrex::Print() << "  scale factor a(t_f): relative error = " << a_rel_err << " (tol " << tol_fried << ") " << (a_ok ? "PASS" : "FAIL") << "\n";
+	const amrex::Real tol_a = 1e-12;	    // ScaleFactorTable (dlna = 1e-3): ~1e-14; the legacy RK gave 5.4e-10
+	const bool a_ok = (a_rel_err <= tol_a); // false also when a_rel_err is NaN
 	bool passed = a_ok;
+	amrex::Print() << "  scale factor a(t_f): relative error = " << a_rel_err << " (tol " << tol_a << ") " << (a_ok ? "PASS" : "FAIL") << "\n";
 	for (const auto &c : checks) {		       // range-based for on the elements of checks
 		const amrex::Real err = rel_L1(c.idx); // call the lambda that captures the relative error via its index
 		const bool ok = (err <= c.tol);	       // false also when err is NaN
