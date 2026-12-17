@@ -33,7 +33,7 @@ constexpr double mu = 2.33 * C::m_p;  // mean molecular weight
 constexpr double gamma_ = 5. / 3.;
 constexpr double CV = 1. / (gamma_ - 1.) / mu * C::k_B;
 constexpr double cs = gcem::sqrt(gamma_ * C::k_B * T0 / mu);
-constexpr double B0 = 9.14e-6;	      // negligible field so that cf ~ cs (beta >> 1)
+constexpr double B0 = 10.0e-6;	      // negligible field so that cf ~ cs (beta >> 1)
 double rho0 = 1.0e-8 * C::m_p; // NOLINT ambient density [g cm^-3], overridden by problem.rho0
 // Radiation energy floor must be a compile-time constant, so it uses the default rho0.
 constexpr double Erad_floor_ = 1.0e-30 * CV * (1.0e-8 * C::m_p) * T0;
@@ -111,29 +111,50 @@ template <> void QuokkaSimulation<ParticleStar>::setInitialConditionsOnGrid(quok
 	const double jeans_density = quokka::ParticleUtils::computeJeansDensity(cs, base_dx[0]);
 	const double Emag = 0.5 * B0 * B0;
 
-	const double rho_peak  = 6.0 * jeans_density;
+	const double rho_peak  = 11.5 * jeans_density;
 	const double rho_floor = 0.5 * jeans_density;
-	const double a_core    = 2.0 * base_dx[0];    // flat core = 2 BASE cells
+	const double a_core    = 8.0 * base_dx[0];    // flat core = 2 BASE cells
 	const double power     = 1.0;
-
+	double xp1 = 0.0 - 2.0e18;
+        double yp1 = 0.0 - 2.0e18;
+	double zp1 = 0.0;
+	double xp2 = 0.0 + 2.0e18;
+        double yp2 = 0.0 - 2.0e18;
+	double zp2 = 0.0;
+	double xp3 = 0.0 - 2.0e18;
+        double yp3 = 0.0 + 2.0e18;
+	double zp3 = 0.0;
+	double xp4 = 0.0 + 2.0e18;
+        double yp4 = 0.0 + 2.0e18;
+	double zp4 = 0.0;
+	const double Erad0 = 7.5657e-15 * pow(T0,4);
 	const double r_floor = a_core * std::sqrt(std::pow(rho_peak / rho_floor, 2.0 / power) - 1.0);
-	const double xp = 0.0;
-	const double yp = 0.0;
-	const double zp = 0.0;
-
-	const double Erad0 = 1.0e-30 * CV * rho0 * T0;
 
 	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
 		const double x = prob_lo[0] + (i * dx[0]);   // LOCAL dx
 		const double y = prob_lo[1] + (j * dx[1]);
 		const double z = prob_lo[2] + (k * dx[2]);
 
-		const double dxp = x - xp;
-		const double dyp = y - yp;
-		const double dzp = z - zp;
-		const double r2  = dxp * dxp + dyp * dyp + dzp * dzp;
+		const double dxp1 = x - xp1;
+		const double dyp1 = y - yp1;
+		const double dzp1 = z - zp1;
+		const double dxp2 = x - xp2;
+		const double dyp2 = y - yp2;
+		const double dzp2 = z - zp2;
+		const double dxp3 = x - xp3;
+		const double dyp3 = y - yp3;
+		const double dzp3 = z - zp3;
+		const double dxp4 = x - xp4;
+		const double dyp4 = y - yp4;
+		const double dzp4 = z - zp4;
+		const double r2_1  = dxp1 * dxp1 + dyp1 * dyp1 + dzp1 * dzp1;
+		const double r2_2  = dxp2 * dxp2 + dyp2 * dyp2 + dzp2 * dzp2;
+		const double r2_3  = dxp3 * dxp3 + dyp3 * dyp3 + dzp3 * dzp3;
+		const double r2_4  = dxp4 * dxp4 + dyp4 * dyp4 + dzp4 * dzp4;
 
 		double rho;
+		double r2 = amrex::min(amrex::min(r2_1,r2_2),amrex::min(r2_3,r2_4));
+
 		if (r2 <= r_floor * r_floor) {
 			rho = rho_peak * std::pow(1.0 + r2 / (a_core * a_core), -power / 2.0);
 		} else {
@@ -151,7 +172,7 @@ template <> void QuokkaSimulation<ParticleStar>::setInitialConditionsOnGrid(quok
 		state_cc(i, j, k, HydroSystem<ParticleStar>::x3Momentum_index) = 0.0;
 		state_cc(i, j, k, HydroSystem<ParticleStar>::energy_index) = rho_e + Emag;
 		state_cc(i, j, k, HydroSystem<ParticleStar>::internalEnergy_index) = rho_e;
-	});
+	  });
 }
 
 template <> void QuokkaSimulation<ParticleStar>::setInitialConditionsOnGridFaceVars(quokka::grid const &grid_elem)
@@ -159,7 +180,7 @@ template <> void QuokkaSimulation<ParticleStar>::setInitialConditionsOnGridFaceV
 	const amrex::Array4<double> &state_fc = grid_elem.array_;
 	const amrex::Box &indexRange = grid_elem.indexRange_;
 	const quokka::direction dir = grid_elem.dir_;
-	const double B_val = (dir == quokka::direction::x) ? B0 : 0.0;
+	const double B_val = (dir == quokka::direction::z) ? B0 : 0.0;
 
 	amrex::ParallelFor(indexRange,
 			   [=] AMREX_GPU_DEVICE(int i, int j, int k) { state_fc(i, j, k, Physics_Indices<ParticleStar>::mhdFirstIndex) = B_val; });
