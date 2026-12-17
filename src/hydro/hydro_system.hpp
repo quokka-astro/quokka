@@ -1309,8 +1309,8 @@ void HydroSystem<problem_t>::SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::
 		amrex::Real const Eint_cons = Etot - Ekin - Emag;
 
 		// Li et al. sync method
-		// replace Eint with Eint_cons == (Etot - Ekin) if (Eint_cons / E) > eta
-		if (Eint_cons > eta * Etot) {
+		// Below the threshold, keep positive conserved internal energy if the auxiliary value is nonpositive.
+		if ((Eint_cons > eta * Etot) || (Eint_cons > 0.0 && Eint_aux <= 0.0)) {
 			consVar[bx](i, j, k, internalEnergy_index) = Eint_cons;
 		} else { // non-conservative sync
 			consVar[bx](i, j, k, internalEnergy_index) = Eint_aux;
