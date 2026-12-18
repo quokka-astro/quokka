@@ -1624,7 +1624,8 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 	// cosmology: Strang splitting for a_half and consequently hydro Hubble drag and adiabatic cooling
 	auto const applyCosmology = [&]() {
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			// a(t) from the table at the end of this half step: forward is called with time = start of the half step, reverse with time = end of the step
+			// a(t) from the table at the end of this half step: forward is called with time = start of the half step, reverse with time = end of
+			// the step
 			const amrex::Real t_end = (Order == SourceOrder::forward) ? time + dt : time;
 			const amrex::Real a_end = scaleFactorTable_.ScaleFactorAt(t_end);
 			// a_now_ holds the table value at the end of the previous half step: the expansion factors telescope exactly

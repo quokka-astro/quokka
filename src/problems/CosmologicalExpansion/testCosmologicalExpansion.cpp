@@ -208,7 +208,7 @@ auto problem_main() -> int
 					   {.name = "momentum y", .idx = momy_idx, .tol = 1e-10},      // reference run: 3.0e-15
 					   {.name = "momentum z", .idx = momz_idx, .tol = 1e-10}}};    // reference run: 3.0e-15
 
-	const amrex::Real tol_a = 1e-12;	    // ScaleFactorTable (dlna = 1e-3): ~1e-14; the legacy RK gave 5.4e-10
+	const amrex::Real tol_a = 1e-12;	// ScaleFactorTable (dlna = 1e-3): ~1e-14; the legacy RK gave 5.4e-10
 	const bool a_ok = (a_rel_err <= tol_a); // false also when a_rel_err is NaN
 	bool passed = a_ok;
 	amrex::Print() << "  scale factor a(t_f): relative error = " << a_rel_err << " (tol " << tol_a << ") " << (a_ok ? "PASS" : "FAIL") << "\n";
