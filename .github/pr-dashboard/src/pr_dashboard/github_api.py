@@ -275,6 +275,16 @@ def get_pull_request_readiness(
     )
 
 
+def get_open_pull_request_numbers(
+    repo: str,
+) -> tuple[int, ...]:
+    pr_pages = _read_from_github(
+        endpoint=f"repos/{repo}/pulls?state=open&per_page=100",
+        paginate=True,
+    )
+    return tuple(_pr_data["number"] for _pr_page in pr_pages for _pr_data in _pr_page)
+
+
 def get_user(
     *,
     repo: str,

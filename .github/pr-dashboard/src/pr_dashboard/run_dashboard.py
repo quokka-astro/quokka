@@ -3,6 +3,7 @@ import dataclasses
 import enum
 import json
 import pathlib
+import sys
 
 from pr_dashboard import board_mirror
 from pr_dashboard import github_api
@@ -59,6 +60,81 @@ def label_pr(
             comment_id=None,
             update_plan=update_plan_from_pr,
         )
+
+
+def print_label_changes(
+    *,
+    pr_number: int,
+    update_plan: pr_context.UpdatePlan,
+) -> None:
+    change_parts = []
+    if len(update_plan.label_names_to_add) > 0:
+        change_parts.append(f"add {', '.join(update_plan.label_names_to_add)}")
+    if len(update_plan.label_names_to_remove) > 0:
+        change_parts.append(f"remove {', '.join(update_plan.label_names_to_remove)}")
+    print(f"#{pr_number}: {'; '.join(change_parts)}")
+
+
+def label_one_open_pr(
+    *,
+    repo: str,
+    pr_number: int,
+    configured_labels: pr_labels.ConfiguredLabels,
+    dry_run: bool,
+) -> bool:
+    pull_request = github_api.get_pull_request(
+        repo=repo,
+        pr_number=pr_number,
+    )
+    update_plan_from_pr = pr_labels.plan_update_from_pr(
+        configured_labels=configured_labels,
+        pull_request=pull_request,
+    )
+    labels_change = ((len(update_plan_from_pr.label_names_to_add) > 0)
+                     or (len(update_plan_from_pr.label_names_to_remove) > 0))
+    if not labels_change:
+        return False
+    print_label_changes(
+        pr_number=pr_number,
+        update_plan=update_plan_from_pr,
+    )
+    if not dry_run:
+        github_api.apply_update_plan(
+            repo=repo,
+            pr_number=pr_number,
+            comment_id=None,
+            update_plan=update_plan_from_pr,
+        )
+    return True
+
+
+def label_open_prs(
+    *,
+    repo: str,
+    dry_run: bool,
+) -> None:
+    configured_labels = load_labels.load_configured_labels(LABELS_TOML_PATH)
+    pr_numbers = github_api.get_open_pull_request_numbers(repo)
+    num_changes = 0
+    failed_pr_numbers = []
+    for pr_number in pr_numbers:
+        try:
+            labels_changed = label_one_open_pr(
+                repo=repo,
+                pr_number=pr_number,
+                configured_labels=configured_labels,
+                dry_run=dry_run,
+            )
+        except RuntimeError as error:
+            print(f"#{pr_number}: could not be labelled: {error}", file=sys.stderr)
+            failed_pr_numbers.append(pr_number)
+            continue
+        if labels_changed:
+            num_changes += 1
+    print(f"{num_changes} of {len(pr_numbers)} open PRs had their labels changed")
+    if len(failed_pr_numbers) > 0:
+        failed_pr_text = ", ".join(f"#{_pr_number}" for _pr_number in failed_pr_numbers)
+        raise RuntimeError(f"Could not label {failed_pr_text}.")
 
 
 def run_command_from_comment(
@@ -232,6 +308,22 @@ def add_label_pr_parser(
     )
 
 
+def add_label_open_prs_parser(
+    action_parsers: argparse._SubParsersAction,
+) -> None:
+    label_open_prs_parser = action_parsers.add_parser("label-open-prs")
+    label_open_prs_parser.add_argument(
+        "--repo",
+        type=str,
+        required=True,
+    )
+    label_open_prs_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+    )
+
+
 def add_run_command_parser(
     action_parsers: argparse._SubParsersAction,
 ) -> None:
@@ -297,6 +389,7 @@ def main() -> None:
         required=True,
     )
     add_label_pr_parser(action_parsers)
+    add_label_open_prs_parser(action_parsers)
     add_run_command_parser(action_parsers)
     add_update_label_definitions_parser(action_parsers)
     add_mirror_to_board_parser(action_parsers)
@@ -305,6 +398,11 @@ def main() -> None:
         label_pr(
             repo=parsed_args.repo,
             pr_number=parsed_args.pr,
+            dry_run=parsed_args.dry_run,
+        )
+    elif parsed_args.action == "label-open-prs":
+        label_open_prs(
+            repo=parsed_args.repo,
             dry_run=parsed_args.dry_run,
         )
     elif parsed_args.action == "run-command":

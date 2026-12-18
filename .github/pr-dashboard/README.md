@@ -9,14 +9,14 @@ These tools keep the labels on Quokka PRs in step with what each PR changes, and
 | `labels.toml` | The labels the tools manage, and the rules for giving them to PRs |
 | `src/pr_dashboard/` | The code; see [its README](src/pr_dashboard/README.md) for what each module holds |
 | `tests/` | Offline tests; they never contact GitHub |
-| `../workflows/pr-dashboard-*.yml` | The five GitHub Actions workflows that run the code |
+| `../workflows/pr-dashboard-*.yml` | The four GitHub Actions workflows that run the code |
 
 ## How a Run Works
 
 Every run follows the same steps:
 
 1. A GitHub event starts one of the workflows.
-2. The workflow runs one action of `run_dashboard.py`, with every input given explicitly on the command line.
+2. The workflow runs an action of `run_dashboard.py`, with every input given explicitly on the command line.
 3. The code reads what it needs from GitHub and decides what should change, as an `UpdatePlan`: labels to add or remove, assignees, a milestone, a reply, a reaction.
 4. `apply_update_plan` writes that plan to GitHub.
 
@@ -24,11 +24,10 @@ Deciding and writing are kept apart, so every decision can be tested offline and
 
 | Workflow | Runs when | Action |
 |---|---|---|
-| `pr-dashboard-label-pr.yml` | A PR is opened, reopened or marked ready for review, or pushed to while out of draft | `label-pr`: sets the scope and size labels |
+| `pr-dashboard-update-open-prs.yml` | Every 15 minutes, or someone starts it from the Actions tab | `mirror-to-board`: sets each open PR's Status and Review by date on the board; then `label-open-prs`: sets each open PR's scope and size labels |
 | `pr-dashboard-run-command.yml` | A comment containing `/` is posted on a PR | `run-command`: runs a command, or explains why it was not run |
 | `pr-dashboard-update-label-definitions.yml` | `labels.toml` changes on `development`, or someone starts it from the Actions tab | `update-label-definitions`: creates and updates the label names, colours and descriptions on GitHub |
 | `pr-dashboard-tests.yml` | Any PR is opened or updated | Runs the offline tests |
-| `pr-dashboard-mirror-to-board.yml` | Every 15 minutes, or someone starts it from the Actions tab | `mirror-to-board`: sets each open PR's Status and Review by date on the board |
 
 ## The Board
 
@@ -58,7 +57,7 @@ Edit `labels.toml`. Each category sets a prefix, and each label holds only its v
 - A changed file that matches no scope gives the PR the `scope/undefined` label, so a missing pattern shows up on the PR.
 - A file that should have no scope goes in `unlabelled_path_patterns`. It gives the PR no scope label, and does not count as unmapped.
 
-After the change merges into `development`, the label workflow creates any new labels and updates colours and descriptions. A PR that is already open keeps its old labels until it is labelled again, on its next push or with `/recompute-labels`.
+After the change merges into `development`, the label workflow creates any new labels and updates colours and descriptions, and within 15 minutes every open PR is labelled again with the new rules.
 
 ## Running the Tests
 
@@ -76,6 +75,8 @@ The actions can be run from a local checkout with a `gh` login. `--dry-run` prin
 
 ```bash
 PYTHONPATH=.github/pr-dashboard/src python3 -m pr_dashboard.run_dashboard label-pr --repo quokka-astro/quokka --pr <number> --dry-run
+PYTHONPATH=.github/pr-dashboard/src python3 -m pr_dashboard.run_dashboard label-open-prs --repo quokka-astro/quokka --dry-run
+PYTHONPATH=.github/pr-dashboard/src python3 -m pr_dashboard.run_dashboard mirror-to-board --repo quokka-astro/quokka --project-number 4 --dry-run
 PYTHONPATH=.github/pr-dashboard/src python3 -m pr_dashboard.run_dashboard update-label-definitions --repo quokka-astro/quokka --dry-run
 ```
 
@@ -102,4 +103,4 @@ Decisions I made along the way, and why.
 ### Running the Code
 
 - **The tools only use what GitHub already tracks,** rather than keeping their own records. Each run reads the PR from GitHub and writes its changes back as labels, assignees, milestones, reactions and replies.
-- **The labels workflow uses `pull_request_target`,** rather than `pull_request`, so it can label PRs from forks. It is safe because it checks out only these tools from the base branch and never runs code from the PR.
+- **Labels and the board are updated every 15 minutes,** rather than on each PR event, so PRs from forks are covered too. A `pull_request` run from a fork gets no secrets, and GitHub blocks `pull_request_target` on public repositories by default. A PR's labels can take up to 15 minutes to appear; `/recompute-labels` sets them at once.
