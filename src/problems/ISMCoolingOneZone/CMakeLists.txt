@@ -54,3 +54,13 @@ set_tests_properties(ISMCoolingNoTable PROPERTIES PASS_REGULAR_EXPRESSION "ism_c
 add_test(NAME ISMCoolingNoMetalsMolecular COMMAND ${MOLECULAR_JOB_NAME} ../inputs/ISMCoolingNoG0.toml ${QuokkaTestParams} "G0_external=\"1.0\"" network.ism_metallicity=0
 	 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
 set_tests_properties(ISMCoolingNoMetalsMolecular PROPERTIES PASS_REGULAR_EXPRESSION "network.ism_metallicity = 0 must be > 0")
+# a positive CMB temperature below 1 K, and a zero taper temperature or shielding length, are rejected at startup
+add_test(NAME ISMCoolingLowCMB COMMAND ${JOB_NAME} ../inputs/ISMCoolingNoG0.toml ${QuokkaTestParams} "G0_external=\"1.0\"" network.cmb_temperature=0.5
+	 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+set_tests_properties(ISMCoolingLowCMB PROPERTIES PASS_REGULAR_EXPRESSION "network.cmb_temperature = 0.5 must be 0")
+add_test(NAME ISMCoolingNoTaperMolecular COMMAND ${MOLECULAR_JOB_NAME} ../inputs/ISMCoolingNoG0.toml ${QuokkaTestParams} "G0_external=\"1.0\""
+	 network.molecular_temperature=0 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+set_tests_properties(ISMCoolingNoTaperMolecular PROPERTIES PASS_REGULAR_EXPRESSION "network.molecular_temperature = 0 must be > 0")
+add_test(NAME ISMCoolingNoShieldingMolecular COMMAND ${MOLECULAR_JOB_NAME} ../inputs/ISMCoolingNoG0.toml ${QuokkaTestParams} "G0_external=\"1.0\""
+	 network.shielding_length_max=0 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+set_tests_properties(ISMCoolingNoShieldingMolecular PROPERTIES PASS_REGULAR_EXPRESSION "network.shielding_length_max = 0 must be > 0")

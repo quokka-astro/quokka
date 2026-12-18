@@ -37,6 +37,12 @@ SYMPY_VERSION="1.14.0"
 CONFIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NETWORKS_DIR="$(cd "${CONFIG_DIR}/.." && pwd)"
 
+# Check every tool before the first output is written, so that a missing one cannot leave one network regenerated and the other not
+if ! command -v clang-format >/dev/null 2>&1; then
+	echo "error: clang-format is not on PATH; it formats the generated network.hpp" >&2
+	exit 1
+fi
+
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "${TMPDIR}"' EXIT
 

@@ -51,8 +51,9 @@ using Network = Microphysics_Traits<ISMCoolingSlab>::Network;
 using amrex::literals::operator""_rt;
 
 constexpr double c_hat = C::c_light;
-constexpr double Erad_floor_ = 1.0e-60; // erg cm^-3
-constexpr double Erad_dark_ = 1.0e-100; // erg cm^-3, the start of slab.dark_cell (E_r must be > 0 for the transport)
+constexpr double Erad_floor_ = 1.0e-60;	    // erg cm^-3
+constexpr double Erad_dark_ = 1.0e-100;	    // erg cm^-3, the start of slab.dark_cell (E_r must be > 0 for the transport)
+constexpr double flux_ion_default_ = 1.0e3; // photons cm^-2 s^-1, slab.flux_ion when the inputs do not set it
 
 template <> struct quokka::EOS_Traits<ISMCoolingSlab> {
 	static constexpr double mean_molecular_weight = 1.0;
@@ -104,7 +105,7 @@ template <> void QuokkaSimulation<ISMCoolingSlab>::preCalculateInitialConditions
 	userData_.temperature = 1.0e4;
 	userData_.n_H = 1.0_rt;
 	userData_.n_HI_init = 1.0e-12_rt;
-	userData_.flux_ion = 1.0e3_rt;
+	userData_.flux_ion = flux_ion_default_;
 	pp.query("temperature", userData_.temperature);
 	pp.query("n_H", userData_.n_H);
 	pp.query("n_HI_init", userData_.n_HI_init);
@@ -133,7 +134,7 @@ void RadSystem<ISMCoolingSlab>::AddRadSource(array_t &radEnergy, array_t &reduce
 {
 	// The beam enters at x = prob_lo, through the first cell, moving in +x.
 	amrex::ParmParse const pp("slab");
-	amrex::Real flux_ion = 0.0_rt;
+	amrex::Real flux_ion = flux_ion_default_;
 	pp.query("flux_ion", flux_ion);
 
 	const amrex::Real eps_ion = RadSystem<ISMCoolingSlab>::GetChemBandQuanta(0);

@@ -32,7 +32,7 @@ Two inputs are required, and the code aborts at startup, naming the parameter, i
 
 ## 2. Two regimes
 
-At the start of every hydro step, on each level, every cell with \\(\rho\ge\\) `photochemistry.min_density_allowed` is labelled **hot** if its temperature is at least \\(T\_{\rm th}=2\times10^4\\) K, and **cold** otherwise. The label is fixed for the whole hydro step.
+On each level, after the hydro update of the step and before its radiation substeps, every cell with \\(\rho\ge\\) `photochemistry.min_density_allowed` is labelled **hot** if its temperature is at least \\(T\_{\rm th}=2\times10^4\\) K, and **cold** otherwise. The label is fixed for the whole hydro step.
 
 - **Cold cells** run the photochemistry burn in every radiation substep: hydrogen ionization and recombination, the LyC photons, and the cooling and heating terms of Sects. 3–6, integrated implicitly with the Rosenbrock integrator.
 - **Hot cells** are made fully ionized and cooled once per hydro step with a tabulated rate (Sect. 7). They skip the burn in every substep.
@@ -282,12 +282,12 @@ Gas–grain cooling is not part of the network: it matters only near \\(n\_{\rm 
 |---|---|---|
 | `G0_external` | required | FUV field \\(G\_0\\) in Habing units, an AMReX parser expression of `x`, `y`, `z`, `time` and `dt`, evaluated at the cell centre |
 | `ism_cooling.hot_gas_table` | required | path of the hot-gas table, a resampled \\((\rho, e\_{\rm int})\\) table without photoelectric heating |
-| `network.ism_metallicity` | `1.0` | \\(Z'\\) of the cold-cell rates; not checked against the hot-gas table; must be \\(>0\\) with the molecular network |
+| `network.ism_metallicity` | `1.0` | \\(Z'\\) of the cold-cell rates and of the photoelectric heating of hot cells; not checked against the hot-gas table; must be \\(>0\\) with the molecular network |
 | `network.cr_ionization_rate_HI` | `1.78e-18` | \\(\zeta\_{\rm HI}\\) (\\(\mathrm{s}^{-1}\\)) |
 | `network.dust_kappa` | `0.0` | \\(\kappa\_d\\) for LyC photons (\\(\mathrm{cm}^2\ \mathrm{g}^{-1}\\)) |
-| `network.cmb_temperature` | `2.725` | \\(T\_{\rm CMB}\\) (K); 0 turns the CMB floor off |
-| `network.shielding_length_max` | `3.086e20` | \\(L\_{\max}\\) (cm), 100 pc; molecular network only |
-| `network.molecular_temperature` | `3000` | \\(T\_{\rm mol}\\) of the warm-gas taper (K); molecular network only |
+| `network.cmb_temperature` | `2.725` | \\(T\_{\rm CMB}\\) (K); 0 turns the CMB floor off, otherwise it must be \\(\geq 1\\) K |
+| `network.shielding_length_max` | `3.086e20` | \\(L\_{\max}\\) (cm), 100 pc, must be \\(>0\\); molecular network only |
+| `network.molecular_temperature` | `3000` | \\(T\_{\rm mol}\\) of the warm-gas taper (K), must be \\(>0\\); molecular network only |
 | `network.lya_cooling_switch`, `nebular_cooling_switch`, `fine_structure_cooling_switch`, `grain_recombination_cooling_switch`, `pe_heating_switch`, `cr_heating_switch` | `1` | turn single ISM terms off |
 | `network.energy_switch` | `1` | 0 freezes the internal energy (burn and hot-cell step) |
 | `network.recombination_switch`, `recombination_temperature_dependent`, `collisional_ionization_switch`, `photoheating_switch`, `recombination_cooling_switch`, `ion_ff_cooling_switch` | `1` | as in the other photochemistry networks |

@@ -1320,12 +1320,29 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readISMCoolingPa
 	}
 
 	using Network = typename Microphysics_Traits<problem_t>::Network;
+	const auto &params = Network::Parameters();
 	if constexpr (requires { Network::needs_positive_metallicity; }) {
-		if (!(Network::Parameters().ism_metallicity > 0.0)) {
+		if (!(params.ism_metallicity > 0.0)) {
 			amrex::Abort(
 			    std::format("network.ism_metallicity = {} must be > 0 with the molecular ISM network: its CO estimate divides by the metallicity. "
 					"For metal-free gas use the atomic network (ThermophotochemistryISM).",
-					Network::Parameters().ism_metallicity));
+					params.ism_metallicity));
+		}
+	}
+	// The cold-cell rates evaluate the CMB floor at max(T_CMB, 1 K), so a positive T_CMB below 1 K would not match the hot-cell floor.
+	if (!(params.cmb_temperature == 0.0 || params.cmb_temperature >= 1.0)) {
+		amrex::Abort(std::format("network.cmb_temperature = {} must be 0 (no CMB floor) or >= 1 K.", params.cmb_temperature));
+	}
+	if constexpr (requires { params.molecular_temperature; }) {
+		if (!(params.molecular_temperature > 0.0)) {
+			amrex::Abort(std::format("network.molecular_temperature = {} must be > 0: the warm-gas taper of the H2 fraction divides by it.",
+						 params.molecular_temperature));
+		}
+	}
+	if constexpr (requires { params.shielding_length_max; }) {
+		if (!(params.shielding_length_max > 0.0)) {
+			amrex::Abort(std::format("network.shielding_length_max = {} must be > 0: the velocity gradient of the CO cooling divides by it.",
+						 params.shielding_length_max));
 		}
 	}
 
