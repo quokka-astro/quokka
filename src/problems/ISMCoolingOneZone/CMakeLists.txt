@@ -35,6 +35,13 @@ if(AMReX_SPACEDIM EQUAL 1)
   add_test(NAME ISMCoolingCrossThreshold COMMAND ${JOB_NAME} ../inputs/ISMCoolingCrossThreshold.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
   # a dense hot cell with G0 = 0 and t_cool << dt: the hot-cell step must stop cooling at the floor instead of aborting
   add_test(NAME ISMCoolingHotCellNoG0 COMMAND ${JOB_NAME} ../inputs/ISMCoolingHotCellNoG0.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+  # the same cell with T_CMB = 20 K, above the table's 10 K: its EOS temperature must not end below T_CMB (the fully ionized cell has more
+  # particles than the table's gas, so the table clamp alone leaves it near 11 K)
+  add_test(NAME ISMCoolingHotCellCMB COMMAND ${JOB_NAME} ../inputs/ISMCoolingHotCellNoG0.toml ${QuokkaTestParams} network.cmb_temperature=20 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+  # the same cell at n_H = 1e4 cm^-3 with G0 = 1, whose heating is below the table cooling at the floor: the step must settle at the floor
+  # instead of aborting (with only the table term clamped, the rate jumps there and the step runs out of substeps)
+  add_test(NAME ISMCoolingHotCellG0 COMMAND ${JOB_NAME} ../inputs/ISMCoolingHotCellNoG0.toml ${QuokkaTestParams} "G0_external=\"1.0\"" ism_test.n_H=1e4
+	   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
 endif()
 
 # the startup of the photochemistry cooling path aborts, naming the parameter, without G0_external, without the table path and with a table of
@@ -43,3 +50,7 @@ add_test(NAME ISMCoolingNoG0 COMMAND ${JOB_NAME} ../inputs/ISMCoolingNoG0.toml $
 add_test(NAME ISMCoolingNoTable COMMAND ${JOB_NAME} ../inputs/ISMCoolingNoTable.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
 set_tests_properties(ISMCoolingNoG0 PROPERTIES PASS_REGULAR_EXPRESSION "G0_external is not set")
 set_tests_properties(ISMCoolingNoTable PROPERTIES PASS_REGULAR_EXPRESSION "ism_cooling.hot_gas_table is not set")
+# the molecular network needs Z' > 0 (its CO estimate divides by it)
+add_test(NAME ISMCoolingNoMetalsMolecular COMMAND ${MOLECULAR_JOB_NAME} ../inputs/ISMCoolingNoG0.toml ${QuokkaTestParams} "G0_external=\"1.0\"" network.ism_metallicity=0
+	 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+set_tests_properties(ISMCoolingNoMetalsMolecular PROPERTIES PASS_REGULAR_EXPRESSION "network.ism_metallicity = 0 must be > 0")

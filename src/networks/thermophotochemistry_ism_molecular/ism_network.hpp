@@ -25,6 +25,8 @@ namespace quokka::networks
 struct ThermophotochemistryISMMolecular : ThermophotochemistryISMMolecularGenerated {
 	/// the ISM cooling paths of Quokka (hot-cell step, G0, Grackle table) run with this network, and its burn carries G0
 	static constexpr bool ism_cooling = true;
+	/// the CO estimate divides by Z' (n_CO,crit ~ Z'^-1.4), so network.ism_metallicity must be > 0; startup checks this
+	static constexpr bool needs_positive_metallicity = true;
 };
 
 } // namespace quokka::networks

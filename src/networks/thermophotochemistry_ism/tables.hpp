@@ -76,6 +76,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto co_cooling_interp(amrex::Real T, a
 								0.742,	1.15,  1.47,  1.95, 2.50, 2.75, 3.98, 4.57, 4.73, 4.52, 3.84, //
 								0.242,	0.652, 0.966, 1.45, 2.00, 2.25, 3.48, 4.07, 4.24, 4.03, 3.35, //
 								-0.258, 0.152, 0.466, 0.95, 1.50, 1.75, 2.98, 3.57, 3.74, 3.53, 2.85};
+	// tabulated data: 0.434 and 0.435 are table entries, not approximations of log10(e)
+	// NOLINTBEGIN(modernize-use-std-numbers)
 	constexpr amrex::GpuArray<amrex::Real, nN * nT> alphaco{0.439, 0.409, 0.392, 0.370, 0.361, 0.357, 0.385, 0.437, 0.428, 0.354, 0.322, //
 								0.436, 0.407, 0.391, 0.368, 0.359, 0.356, 0.385, 0.437, 0.427, 0.354, 0.322, //
 								0.428, 0.401, 0.385, 0.364, 0.356, 0.352, 0.383, 0.436, 0.427, 0.352, 0.320, //
@@ -87,6 +89,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto co_cooling_interp(amrex::Real T, a
 								0.555, 0.503, 0.473, 0.440, 0.423, 0.414, 0.418, 0.446, 0.404, 0.335, 0.289, //
 								0.582, 0.528, 0.499, 0.469, 0.457, 0.451, 0.470, 0.487, 0.432, 0.364, 0.310, //
 								0.596, 0.546, 0.519, 0.492, 0.483, 0.479, 0.510, 0.516, 0.448, 0.372, 0.313};
+	// NOLINTEND(modernize-use-std-numbers)
 
 	const amrex::Real facT = std::pow(1.0 - std::exp(-T), 1.0e3);
 	const amrex::Real logN = std::log10(NCOeff * 1.0e5 + 1.0e13); // cm^-2 (km/s)^-1, floored for a small N_CO,eff

@@ -1319,6 +1319,16 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readISMCoolingPa
 			     "x, y, z, time and dt, e.g. G0_external = \"1.0\".");
 	}
 
+	using Network = typename Microphysics_Traits<problem_t>::Network;
+	if constexpr (requires { Network::needs_positive_metallicity; }) {
+		if (!(Network::Parameters().ism_metallicity > 0.0)) {
+			amrex::Abort(
+			    std::format("network.ism_metallicity = {} must be > 0 with the molecular ISM network: its CO estimate divides by the metallicity. "
+					"For metal-free gas use the atomic network (ThermophotochemistryISM).",
+					Network::Parameters().ism_metallicity));
+		}
+	}
+
 	amrex::ParmParse const pp("ism_cooling");
 	std::string hotTablePath;
 	pp.query("hot_gas_table", hotTablePath);

@@ -128,14 +128,16 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto HotGasTableDensity(amrex::Real nH,
 /// cooling switched off, at T_table): the photoelectric heating on n_e^max with n_HI = 0 and n_H+ = n_H, and the cosmic-ray heating, proportional
 /// to the neutral H, which is zero; H2 and CO, proportional to it too, are absent. Each heating term is off if its network switch
 /// (pe_heating_switch, cr_heating_switch) is 0, as in cold cells. The table must not include photoelectric heating (include_pe = 0), which the
-/// network adds. At or below T_cool_min, or at the bottom of the table's e_int range, the table term can only heat (net cooling is set to zero), so
-/// that cooling cannot drive T below T_cool_min: without a heating source a cell with t_cool << dt would otherwise reach E_int = 0.
+/// network adds. At or below T_cool_min, or at the bottom of the table's e_int range, the net rate (table term plus heating) can only heat (net
+/// cooling is set to zero), so that cooling cannot drive T below T_cool_min: without a heating source a cell with t_cool << dt would otherwise reach
+/// E_int = 0. Clamping the sum, not the table term alone, makes T_cool_min absorbing where the table cooling exceeds the heating: otherwise the rate
+/// jumps from heating below T_cool_min to net cooling above it, and the step size collapses at the jump.
 template <typename problem_t> struct HotGasCoolingRHS {
-	amrex::Real rho;					  ///< gas density [g cm^-3]
-	amrex::Real table_rho;					  ///< density at which the table is read (HotGasTableDensity) [g cm^-3]
+	amrex::Real rho{};					  ///< gas density [g cm^-3]
+	amrex::Real table_rho{};				  ///< density at which the table is read (HotGasTableDensity) [g cm^-3]
 	NumberDensities<problem_t> xn;				  ///< species number densities, fully ionized [cm^-3]
-	amrex::Real G0;						  ///< FUV field [Habing units]
-	amrex::Real T_cool_min;					  ///< no net cooling at or below this temperature [K]: max(temperature_floor, T_CMB)
+	amrex::Real G0{};					  ///< FUV field [Habing units]
+	amrex::Real T_cool_min{};				  ///< no net cooling at or below this temperature [K]: max(temperature_floor, T_CMB)
 	typename ISMNetwork<problem_t>::Params heating_params;	  ///< the network's parameters, with its cooling off (HeatingOnlyParams)
 	quokka::ResampledCooling::resampledGpuConstTables tables; ///< the resampled cooling table, without photoelectric heating
 
@@ -159,7 +161,8 @@ template <typename problem_t> struct HotGasCoolingRHS {
 		const bool no_net_cooling = (T <= T_cool_min) || (Eint <= table_rho * tables.eint_min);
 		const HotGasHeatingState<problem_t> gas{.xn = xn, .T = T, .G0 = G0, .rho = rho};
 		const amrex::Real heating = ISMNetwork<problem_t>::heating_cooling_rate(gas, heating_params);
-		return (no_net_cooling ? amrex::max(Edot_table, 0.0) : Edot_table) + heating;
+		const amrex::Real net = Edot_table + heating;
+		return no_net_cooling ? amrex::max(net, 0.0) : net;
 	}
 
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto operator()(amrex::Real /*t*/, quokka::valarray<amrex::Real, 1> &y,
@@ -210,10 +213,11 @@ void BuildHotMask(amrex::MultiFab const &state, std::array<amrex::MultiFab const
 ///  2. integrate dE_int/dt = Edot_table + G_PE + G_CR over dt_hydro at fixed density with rk_adaptive_integrate (HotGasCoolingRHS), the table
 ///     rate applying also below the threshold, but with no net cooling at or below max(tempFloor, T_CMB) in table temperature. Each heating term
 ///     is gated by its network switch. If network.energy_switch is 0, the integration is skipped and E_int is left unchanged;
-///  3. clamp E_int to the energy at tempFloor (if tempFloor > 0) in the photochemistry EOS, the temperature the floor bounds elsewhere. This energy
-///     is above the table's energy at tempFloor (the cold gas of the table is neutral, with fewer particles than the fully ionized cell).
-/// The change of E_int is added to the internal and total gas energy. Aborts, printing the cell, if the integration does not finish in
-/// maxStepsODEIntegrate steps: the step runs after hydro, so there is no retry. Prints the number of hot cells and their average and maximum
+///  3. clamp E_int to the energy at max(tempFloor, T_CMB) (if > 0) in the photochemistry EOS, the temperature the floor bounds elsewhere. The
+///     fully ionized cell has more particles than the table's gas at the same table temperature, so the table clamp of step 2 alone would leave
+///     the EOS temperature below T_CMB.
+/// The change of E_int is added to the internal and total gas energy. Aborts, printing the cell, if the integration fails (rk_adaptive_integrate
+/// reports more than maxStepsODEIntegrate steps): the step runs after hydro, so there is no retry. Prints the number of hot cells and their average and maximum
 /// substeps, if there are hot cells.
 /// \param G0Rate The FUV field G0 [Habing units] per cell, clamped to >= 0.
 /// \param tables The resampled (rho, e_int) cooling table (ism_cooling.hot_gas_table), without photoelectric heating.
@@ -279,13 +283,13 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 								      .T_cool_min = T_cool_min,
 								      .heating_params = heating_params,
 								      .tables = tables};
-			const amrex::Real Eint_floor = (tempFloor > 0.0) ? rhs.InternalEnergy(tempFloor) : 0.0;
+			const amrex::Real Eint_floor = (T_cool_min > 0.0) ? rhs.InternalEnergy(T_cool_min) : 0.0;
 			quokka::valarray<amrex::Real, 1> y = {Eint};
 			quokka::valarray<amrex::Real, 1> const abstol = {reltol_floor * amrex::max(Eint_floor, std::numeric_limits<amrex::Real>::min())};
 			int nsteps = 0;
 			rk_adaptive_integrate(rhs, 0, y, dt_hydro, rtol, abstol, nsteps);
 			nsubsteps(i, j, k) = nsteps;
-			if (nsteps >= maxStepsODEIntegrate) {
+			if (nsteps > maxStepsODEIntegrate) {
 				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
 				printf("ComputeHotGasCooling: max substeps exceeded! rho = %.17e, n_H = %.17e, Eint = %.17e, T = %.17e, G0 = %.17e, dt = "
 				       "%.17e\n", // NOLINT
@@ -293,8 +297,8 @@ void ComputeHotGasCooling(amrex::MultiFab &state, std::array<amrex::MultiFab con
 				amrex::Abort("ComputeHotGasCooling: the hot-cell cooling integration failed.");
 			}
 
-			// 3. temperature floor
-			const amrex::Real Eint_new = (tempFloor > 0.0) ? amrex::max(y[0], Eint_floor) : y[0];
+			// 3. temperature floor, max(tempFloor, T_CMB), in the photochemistry EOS
+			const amrex::Real Eint_new = (T_cool_min > 0.0) ? amrex::max(y[0], Eint_floor) : y[0];
 			const amrex::Real dEint = Eint_new - Eint;
 			s(i, j, k, RadSystem<problem_t>::gasInternalEnergy_index) += dEint;
 			s(i, j, k, RadSystem<problem_t>::gasEnergy_index) += dEint;

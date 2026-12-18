@@ -832,9 +832,10 @@ auto RunHotCellNoG0Mode() -> int
 	for (size_t i = 0; i < final_gas.T.size(); ++i) {
 		const Real T = final_gas.T[i];
 		std::cout << "  " << std::setw(4) << i << "   " << std::setprecision(10) << T << '\n';
-		// the hot-cell step stops cooling at max(temperature_floor, table T_min, T_CMB)
+		// the hot-cell step stops cooling at max(temperature_floor, table T_min, T_CMB); a cell held at the floor gets T back from E_int to roundoff
 		const Real T_cmb = Network::Parameters().cmb_temperature;
-		if (!std::isfinite(T) || !(T >= T_floor) || !(T >= T_cmb) || !(T < T_th)) {
+		constexpr Real roundoff = 1.0 - 1.0e-10;
+		if (!std::isfinite(T) || !(T >= roundoff * T_floor) || !(T >= roundoff * T_cmb) || !(T < T_th)) {
 			std::cout << "    T is not finite, below temperature_floor or T_CMB, or not cooled below T_th\n";
 			++failures;
 		}

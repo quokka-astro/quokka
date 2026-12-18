@@ -225,7 +225,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void rk_adaptive_integrate(F const &rhs
 	}
 
 	if (!success) {
-		steps_taken = maxStepsODEIntegrate;
+		// one more than the most steps of a successful integration, so that steps_taken > maxStepsODEIntegrate means failure
+		steps_taken = maxStepsODEIntegrate + 1;
 	}
 }
 
