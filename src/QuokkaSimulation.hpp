@@ -4324,13 +4324,16 @@ void QuokkaSimulation<problem_t>::WriteSingleLevelPlotfileSimplified(const std::
 template <typename problem_t> void QuokkaSimulation<problem_t>::WritePlotFile()
 {
 	if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
+		// state of the whole simulation at the output time (all levels are synchronized here)
+		const amrex::Real a = scaleFactorTable_.ScaleFactorAt(tNew_[0]);
 		// Calculate the current dimensionless factors E(a) and H(a)
-		const amrex::Real E_a = quokka::cosmology::HubbleFactor(a_now_, cosmologyParams_);
+		// E(a) from the parameters: H/H0 would divide by zero for a static table (H0 = 0)
+		const amrex::Real E_a = quokka::cosmology::HubbleFactor(a, cosmologyParams_);
 		const amrex::Real H_cgs = cosmologyParams_.H0 * E_a;
 		const amrex::Real H_km_s_Mpc = H_cgs * (C::parsec * 1.0e6) / 1.0e5; // convert to (km/s) / Mpc
 		const amrex::Real E2 = E_a * E_a;
-		const amrex::Real a2 = a_now_ * a_now_;
-		const amrex::Real a3 = a2 * a_now_;
+		const amrex::Real a2 = a * a;
+		const amrex::Real a3 = a2 * a;
 		const amrex::Real a4 = a2 * a2;
 
 		// Scale the densities according to the cosmic epoch
@@ -4342,8 +4345,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::WritePlotFile()
 		const amrex::Real Omega_k_a = (1.0 - cosmologyParams_.Omega_m - cosmologyParams_.Omega_r - cosmologyParams_.Omega_L) / (a2 * E2);
 
 		// update dynamic cosmological state for this output
-		this->simulationMetadata_["cosmology"]["a"] = a_now_;
-		this->simulationMetadata_["cosmology"]["z"] = (1.0 / a_now_) - 1.0;
+		this->simulationMetadata_["cosmology"]["a"] = a;
+		this->simulationMetadata_["cosmology"]["z"] = (1.0 / a) - 1.0;
 		this->simulationMetadata_["cosmology"]["H_cgs"] = H_cgs;
 		this->simulationMetadata_["cosmology"]["H_km_s_Mpc"] = H_km_s_Mpc;
 		this->simulationMetadata_["cosmology"]["Omega_m_current"] = Omega_m_a;
