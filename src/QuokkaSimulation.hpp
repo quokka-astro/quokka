@@ -77,6 +77,7 @@ namespace filesystem = experimental::filesystem;
 #include "microphysics/microphysics_traits.hpp"
 #include "physics_info.hpp"
 #include "physics_numVars.hpp"
+#include "radiation/photochemistry_hot_gas.hpp"
 #include "radiation/radiation_system.hpp"
 #include "simulation.hpp"
 #include "turbulence/TurbulentDriving.hpp"
@@ -93,6 +94,11 @@ template <typename problem_t>
 auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, amrex::Real dt,
 			   amrex::Real max_density_allowed, amrex::Real min_density_allowed, amrex::MultiFab &dustHeatingSource,
 			   amrex::MultiFab &radEnergySource) -> bool;
+template <typename problem_t>
+auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const *, AMREX_SPACEDIM> const &fc_mfs, amrex::Real dt,
+			   amrex::Real max_density_allowed, amrex::Real min_density_allowed, amrex::MultiFab &dustHeatingSource,
+			   amrex::MultiFab &radEnergySource, quokka::ResampledCooling::ExternalHeatingRate const &G0Rate, amrex::iMultiFab const *hotMask)
+    -> bool;
 } // namespace quokka::photochemistry
 
 // Simulation class should be initialized only once per program (i.e., is a singleton)
@@ -186,6 +192,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	Real min_density_allowed = std::numeric_limits<amrex::Real>::min();
 
 	quokka::ResampledCooling::resampled_tables resampledTables_;
+	quokka::ResampledCooling::resampled_tables hotGasTables_; ///< the (rho, e_int) cooling table of the ISM hot-gas step (ism_cooling.hot_gas_table)
 	std::string coolingTableType_;
 	std::string coolingTableFilename_;
 
@@ -286,6 +293,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		defineDefaultPlotfileVariables();
 		// read in runtime parameters
 		readParmParse();
+		if constexpr (ism_cooling_enabled_v<problem_t>) {
+			readISMCoolingParameters();
+		}
 		if constexpr (Physics_Traits<problem_t>::resistivity_model != ResistivityModel::none) {
 			const bool resistivity_active =
 			    (Physics_Traits<problem_t>::resistivity_model == ResistivityModel::problem_defined) || (mhdResistivity_ != 0.0);
@@ -435,6 +445,11 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	auto computePhotoelectricHeatingRate(Real current_time) -> amrex::Real;
 	[[nodiscard]] auto makeExternalHeatingRate(int lev, Real current_time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
+	/// The FUV field G0 [Habing units] of the `G0_external` parser, to be evaluated per cell. Evaluates to zero if G0_external is not set.
+	[[nodiscard]] auto makeG0Rate(int lev, Real time, Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate;
+	/// For an ISM cooling network: read `ism_cooling.hot_gas_table` and check G0_external. Aborts, naming the parameter, if G0_external or the
+	/// table path is not set, or if the table includes photoelectric heating.
+	void readISMCoolingParameters();
 
 	auto isCflViolated(int lev, amrex::Real time, amrex::Real dt_actual) -> bool;
 
@@ -1302,6 +1317,65 @@ auto QuokkaSimulation<problem_t>::makeExternalHeatingRate(int lev, amrex::Real c
 	}
 
 	return {this->heatingRateExternalParserExe_.value(), geom[lev].ProbLoArray(), geom[lev].CellSizeArray(), current_time, dt};
+}
+
+template <typename problem_t>
+auto QuokkaSimulation<problem_t>::makeG0Rate(int lev, amrex::Real time, amrex::Real dt) const -> quokka::ResampledCooling::ExternalHeatingRate
+{
+	if (!this->useG0ExternalParser_) {
+		return {};
+	}
+
+	return {this->G0ExternalParserExe_.value(), geom[lev].ProbLoArray(), geom[lev].CellSizeArray(), time, dt};
+}
+
+template <typename problem_t> void QuokkaSimulation<problem_t>::readISMCoolingParameters()
+{
+	if (!this->useG0ExternalParser_) {
+		amrex::Abort("G0_external is not set. The ISM photochemistry cooling needs the FUV field G0 in Habing units, as an expression of "
+			     "x, y, z, time and dt, e.g. G0_external = \"1.0\".");
+	}
+
+	using Network = typename Microphysics_Traits<problem_t>::Network;
+	const auto &params = Network::Parameters();
+	if constexpr (requires { Network::needs_positive_metallicity; }) {
+		if (!(params.ism_metallicity > 0.0)) {
+			amrex::Abort(
+			    std::format("network.ism_metallicity = {} must be > 0 with the molecular ISM network: its CO estimate divides by the metallicity. "
+					"For metal-free gas use the atomic network (ThermophotochemistryISM).",
+					params.ism_metallicity));
+		}
+	}
+	// The cold-cell rates evaluate the CMB floor at max(T_CMB, 1 K), so a positive T_CMB below 1 K would not match the hot-cell floor.
+	if (!(params.cmb_temperature == 0.0 || params.cmb_temperature >= 1.0)) {
+		amrex::Abort(std::format("network.cmb_temperature = {} must be 0 (no CMB floor) or >= 1 K.", params.cmb_temperature));
+	}
+	if constexpr (requires { params.molecular_temperature; }) {
+		if (!(params.molecular_temperature > 0.0)) {
+			amrex::Abort(std::format("network.molecular_temperature = {} must be > 0: the warm-gas taper of the H2 fraction divides by it.",
+						 params.molecular_temperature));
+		}
+	}
+	if constexpr (requires { params.shielding_length_max; }) {
+		if (!(params.shielding_length_max > 0.0)) {
+			amrex::Abort(std::format("network.shielding_length_max = {} must be > 0: the velocity gradient of the CO cooling divides by it.",
+						 params.shielding_length_max));
+		}
+	}
+
+	amrex::ParmParse const pp("ism_cooling");
+	std::string hotTablePath;
+	pp.query("hot_gas_table", hotTablePath);
+	if (hotTablePath.empty()) {
+		amrex::Abort("ism_cooling.hot_gas_table is not set. The ISM hot-gas cooling needs the path of a resampled (rho, e_int) cooling table "
+			     "without photoelectric heating, e.g. extern/cooling/CloudyData_UVB=HM2012_shielded_resampled_noPE.h5.");
+	}
+	amrex::Print() << "Reading the hot-gas cooling table " << hotTablePath << "...\n";
+	if (quokka::ResampledCooling::readResampledData(hotTablePath, hotGasTables_)) {
+		amrex::Abort(std::format("ism_cooling.hot_gas_table = {} includes photoelectric heating (include_pe = 1); the network adds its own, so the "
+					 "hot-gas step needs a table without it (a *_noPE.h5 table).",
+					 hotTablePath));
+	}
 }
 
 template <typename problem_t>
@@ -3476,6 +3550,22 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 		dustHeatingSource.setVal(0.0);
 	}
 
+	// With an ISM cooling network: the hot/cold label of each cell, fixed for the whole hydro step. Hot cells are cooled here, once, over the hydro
+	// step, and every substep's photochemistry skips their burn (SPEC 5.1).
+	amrex::iMultiFab hotMask;
+	if constexpr (ism_cooling_enabled_v<problem_t>) {
+		std::array<amrex::MultiFab const *, AMREX_SPACEDIM> hot_fc_ptrs{};
+		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+			for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
+				hot_fc_ptrs[dir] = &state_new_fc_[lev][dir];
+			}
+		}
+		hotMask.define(grids[lev], dmap[lev], 1, 0);
+		quokka::photochemistry::BuildHotMask<problem_t>(state_new_cc_[lev], hot_fc_ptrs, hotMask, min_density_allowed);
+		quokka::photochemistry::ComputeHotGasCooling<problem_t>(state_new_cc_[lev], hot_fc_ptrs, hotMask, dt_lev_hydro,
+									makeG0Rate(lev, time, dt_lev_hydro), tempFloor_, hotGasTables_.const_tables());
+	}
+
 	// perform subcycle
 	auto const &dx = geom[lev].CellSizeArray();
 	amrex::Real time_subcycle = time;
@@ -3564,8 +3654,14 @@ void QuokkaSimulation<problem_t>::subcycleRadiationAtLevel(int lev, amrex::Real 
 #endif
 			}
 			// Also adds the thermal-band chemical emission j_g to radEnergySource, which step 3 consumes.
-			quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
-										 min_density_allowed, dustHeatingSource, radEnergySource);
+			if constexpr (ism_cooling_enabled_v<problem_t>) {
+				quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
+											 min_density_allowed, dustHeatingSource, radEnergySource,
+											 makeG0Rate(lev, time_subcycle, dt_radiation), &hotMask);
+			} else {
+				quokka::photochemistry::computePhotoChemistry<problem_t>(state_new_cc_[lev], fc_ptrs, dt_radiation, max_density_allowed,
+											 min_density_allowed, dustHeatingSource, radEnergySource);
+			}
 		}
 
 		// === Step 3: IMEX PD-ARS on groups [0, imexGroupEnd) ===

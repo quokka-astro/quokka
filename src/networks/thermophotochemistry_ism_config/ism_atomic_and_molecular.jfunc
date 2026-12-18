@@ -1,0 +1,197 @@
+# The net ISM rate and heatingCoolingRate of thermophotochemistry_ism_molecular: the gas of thermophotochemistry_ism
+# with the local H2 and CO equilibrium estimate and their cooling (ism_cooling.md Sect. 5), plus the CMB floor. jaffgen
+# reads ism_common.jfunc before this file. Density symbols follow jaff's charge encoding: n_H is H, n_Hj is H+, n_e the
+# electrons. Runtime parameters beyond those of ism_common.jfunc: shielding_length_max [cm] and molecular_temperature [K].
+
+@var G_newton = 6.67428e-8   # gravitational constant, cm^3 g^-1 s^-2 (C::Gconst)
+@var sigma_d = 1.0e-21   # dust cross section per H for the FUV [cm^2], times Z'
+@var habing_to_draine = 1.0 / 1.7   # G0 in Draine units per G0 in Habing units
+@var f_ortho = 0.75   # ortho fraction of H2 (ortho:para = 3:1)
+@var f_para = 0.25
+
+# ---------------------------------------------------------------------------------------------------------------
+# Molecules (ism_cooling.md Sect. 5). The network has no H2 or CO species: its
+# neutral hydrogen nH0 splits into atomic and molecular hydrogen by the local equilibrium fraction f_H2 = 2 n_H2 / nH0,
+# n_HI = (1 - f_H2) nH0 and n_H2 = f_H2 nH0 / 2. Carbon is C+ or CO, n_C+ = x_C,tot Z' n_H - n_CO, and neutral oxygen
+# follows nH0, n_O = max(x_O,tot Z' nH0 - n_CO, 0).
+
+# Isothermal sound speed squared [cm^2 s^-2] of the Jeans length, at T_J = min(T, 40 K), with the particles of the network
+# (n_H0 + n_H+ + n_e, n_e = n_H+) and the gas density rho_gas
+@function soundSpeedSquared(nH0, nHp, tgas, rho_gas)
+    TJ = Min(tgas, 40.0)
+    @return kB * TJ * (nH0 + 2 * nHp) / rho_gas
+
+# Shielding length L = min(L_J, shielding_length_max) [cm], L_J = sqrt(pi c_s^2 / (G rho))
+@function shieldingLength(cs2, rho_gas, shielding_length_max)
+    @return Min(sqrt(pi * cs2 / (G_newton * rho_gas)), shielding_length_max)
+
+# Dust optical depth of the shielding column, tau_c = sigma_d Z' n_H L, kept above 1e-300 so that s stays finite
+@function shieldingOpticalDepth(nH, L, ism_metallicity)
+    @return Max(sigma_d * ism_metallicity * nH * L, 1.0e-300)
+
+# H2 fraction f_H2 = 2 n_H2 / n_H0 (Krumholz, McKee and Tumlinson 2009; McKee and Krumholz 2010) with the local column
+# tau_c, chi = 71 G0' / n_H with G0' in Draine units, times the warm-gas taper 1 / (1 + (T / T_mol)^8); 0 without gas
+@function h2Fraction(nH, tgas, tauc, G0, molecular_temperature)
+    chi = 71 * habing_to_draine * G0 / Max(nH, 1.0e-10)
+    s = log(1 + 0.6 * chi + 0.01 * chi**2) / (0.6 * tauc)
+    fkmt = Piecewise((1 - 0.75 * s / (1 + 0.25 * s), s < 2), (0, True))
+    taper = 1 / (1 + (tgas / molecular_temperature)**8)
+    @return Piecewise((fkmt * taper, nH > 0), (0, True))
+
+# CO density n_CO = x_CO n_H [cm^-3] (TIGRESS-NCR Eqs. 25-26): x_CO = x_C,tot Z' f_H2 (nH0 / n_H) / (1 + (n_crit / n_H)^2),
+# with the CR rate in units of 1e-16 s^-1 clamped to the fit range [0.1, 10] and chi_CO = G0' exp(-tau_c)
+@function coDensity(nH0, nH, fH2, tauc, G0, ism_metallicity, cr_ionization_rate_HI)
+    xi16 = Min(Max(cr_ionization_rate_HI / 1.0e-16, 0.1), 10.0)
+    chico = habing_to_draine * G0 * exp(-tauc)
+    ncrit = (4.0e3 * ism_metallicity / xi16**2)**(chico**(1/3)) * (50 * xi16 / ism_metallicity**1.4)
+    @return x_C_tot * ism_metallicity * fH2 * nH0 / (1 + (ncrit / Max(nH, 1.0e-10))**2)
+
+# Electrons from cosmic rays in molecular gas, n_H x_e,mol [cm^-3] (Draine 2011 Eq. 16.25, as TIGRESS-NCR get_xe_mol):
+# the CR ions recombine dissociatively. F = f_H2 nH0 / n_H is the fraction of H nuclei in H2; xe = n_H+ / n_H.
+@function molecularElectronDensity(nH, nHp, F, tgas, ism_metallicity, cr_ionization_rate_HI)
+    k1619 = 1.0e-7 * (tgas / 100)**(-0.5)
+    xe = nHp / Max(nH, 1.0e-300)
+    phis = (1 - xe / 1.2006) * 0.67 / (1 + xe / 0.05)
+    xS = 5.3e-6 * ism_metallicity
+    Acoef = k1619 * (1 + 1.0e-9 * 5.3e-6 / 1.0e-14)
+    Bcoef = 1.0e-14 * ism_metallicity + 1.0e-9 * xS
+    @return F * (sqrt(Bcoef**2 * nH**2 + 4 * Acoef * cr_ionization_rate_HI * (1 + phis) * nH) - Bcoef * nH) / (2 * k1619)
+
+# n_e^max with molecules: the C+ branch is n_C+, and the CR branch is sqrt(zeta (1 - F) n_H / alpha_B) + n_H x_e,mol
+@function electronDensityMaxMolecular(nH0, nHp, nCp, F, tgas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent)
+    nH = nH0 + nHp
+    cr = sqrt(cr_ionization_rate_HI * Max(1 - F, 0.0) * nH / alphaB(tgas, recombination_temperature_dependent)) \
+        + molecularElectronDensity(nH, nHp, F, tgas, ism_metallicity, cr_ionization_rate_HI)
+    @return Max(nHp, nCp, cr, ne_floor)
+
+# CO rotational cooling (Omukai et al. 2010, as Athena++ Thermo::CoolingCOR of M. Gong, BSD-3): co_cooling_interp
+# (tables.hpp) gives the cooling per CO molecule from the LVG column N_CO,eff = n_CO / |dv/dr| and the colliders
+# n_eff = n_H2 + 1.75 T^(1/4) n_HI + 680.1 T^(-1/4) n_e, with T capped at 2000 K
+@function coCooling(nCO, nHI, nH2, ne, tgas, dvdr)
+    Tc = Min(tgas, 2000.0)
+    Troot4 = Tc**0.25
+    neff = nH2 + 1.75 * Troot4 * nHI + 680.1 / Troot4 * ne
+    @return nCO * co_cooling_interp(Tc, nCO / Max(dvdr, 1.0e-300), neff)
+
+# H2 ro-vibrational cooling (Glover and Abel 2008 Table 8, ortho:para = 3:1, H2-e and H2-H+ from Glover 2015, as Athena++
+# Thermo::CoolingH2), colliders HI, H2, H+ and e (no He), T capped at 6000 K; below 10 K the 10 K value times
+# exp[-510 K (1/T - 1/10 K)], and the H2-e term below 100 K extended in the same way
+@function h2Cooling(nHI, nH2, nHp, ne, tgas)
+    Tc = Min(Max(tgas, 10.0), 6000.0)
+    l1 = log(Tc / 1.0e3) / log(10)
+    # The generated code evaluates every branch of a Piecewise, so each fit gets the temperature clamped to its own range
+    # (equal to Tc where the branch is used): outside it, a fit can overflow and trip the floating-point traps.
+    l1a = log(Min(Tc, 100.0) / 1.0e3) / log(10)
+    l1b = log(Min(Max(Tc, 100.0), 1000.0) / 1.0e3) / log(10)
+    l1c = log(Max(Tc, 1000.0) / 1.0e3) / log(10)
+    lam_HI = Piecewise((10**(-16.818342 + l1a * (37.383713 + l1a * (58.145166 + l1a * (48.656103 + l1a * (20.159831 + l1a * 3.8479610))))), Tc < 100), \
+        (10**(-24.311209 + l1b * (3.5692468 + l1b * (-11.332860 + l1b * (-27.850082 + l1b * (-21.328264 + l1b * (-4.2519023)))))), Tc < 1000), \
+        (10**(-24.311209 + l1c * (4.6450521 + l1c * (-3.7209846 + l1c * (5.9369081 + l1c * (-5.5108049 + l1c * 1.5538288))))), True))
+    lam_H2 = 10**(-23.962112 + l1 * (2.09433740 + l1 * (-0.77151436 + l1 * (0.43693353 + l1 * (-0.14913216 + l1 * (-0.033638326))))))
+    lam_Hp = 10**(-22.089523 + l1 * (1.5714711 + l1 * (0.015391166 + l1 * (-0.23619985 + l1 * (-0.51002221 + l1 * 0.32168730)))))
+    # the H2-e fit (Glover 2015) diverges below ~30 K (log10 lam_e = -14 at 30 K, +645 at 10 K, against -26 at 100 K): below 100 K, the 100 K
+    # value times exp[-510 K (1/T - 1/100 K)]
+    T_fit = Max(Tc, 100.0)
+    lea = log(Min(T_fit, 500.0) / 1.0e3) / log(10)
+    leb = log(Max(T_fit, 500.0) / 1.0e3) / log(10)
+    lam_e = Piecewise((10**(-21.928796 + lea * (16.815730 + lea * (96.743155 + lea * (343.19180 + lea * (734.71651 + lea * (983.67576 + lea * (801.81247 + lea * (364.14446 + lea * 70.609154)))))))), T_fit < 500), \
+        (10**(-22.921189 + leb * (1.6802758 + leb * (0.93310622 + leb * (4.0406627 + leb * (-4.7274036 + leb * (-8.8077017 + leb * (8.9167183 + leb * (6.4380698 + leb * (-6.3701156))))))))), True)) \
+        * exp(-510 * (1 / Tc - 1 / T_fit))
+    Gn0 = lam_HI * nHI + lam_H2 * nH2 + lam_Hp * nHp + lam_e * ne
+    T3 = Tc / 1.0e3
+    GLTE = 9.5e-22 * T3**3.76 / (1 + 0.12 * T3**2.1) * exp(-(0.13 / T3)**3) + 3.0e-24 * exp(-0.51 / T3) \
+        + 6.7e-19 * exp(-5.86 / T3) + 1.6e-18 * exp(-11.7 / T3)
+    rate = Piecewise((GLTE / (1 + GLTE / Max(Gn0, 1.0e-100)), Gn0 > 1.0e-100), (0, True))
+    below = Piecewise((exp(-510 * (1 / tgas - 0.1)), tgas < 10), (1, True))
+    @return nH2 * rate * below
+
+# C II 158 micron cooling with molecules: coolant n_C+, collision partners e, HI and H2 (H2 rates: Wiesenfeld and
+# Goldsmith 2014 below 500 K, Glover and Jappsen 2007 above, as Athena++ q10CII_)
+@function ciiCoolingMolecular(nCp, nHI, nH2, ne, tgas)
+    A10 = 2.3e-6
+    E10 = 1.26e-14
+    T2 = tgas / 100
+    k10e = 4.53e-8 * sqrt(1.0e4 / tgas)
+    k10HI = 7.58e-10 * T2**(0.1281 + 0.0087 * log(T2))
+    k10H2 = Piecewise((f_ortho * (5.33 + 0.11 * T2) * 1.0e-10 + f_para * (4.43 + 0.33 * T2) * 1.0e-10, tgas < 500), \
+        ((f_ortho * 3.74757785025e-10 + f_para * 3.88997286356e-10) * tgas**0.07, True))
+    q10 = k10e * ne + k10HI * nHI + k10H2 * nH2
+    q01 = 2 * q10 * exp(-E10 / (kB * tgas))
+    @return nCp * q01 / (q01 + q10 + A10) * A10 * E10
+
+# O I 63 and 146 micron cooling with molecules: coolant n_O, collision partners e, HI and H2. The O I-H2 rates are those
+# of TIGRESS-NCR coolingOI (Draine 2011 errata), not Athena++'s.
+@function oiCoolingMolecular(nO, nHI, nH2, ne, tgas)
+    A10 = 8.910e-05
+    A20 = 1.340e-10
+    A21 = 1.750e-05
+    E10 = 3.144e-14
+    E20 = 4.509e-14
+    E21 = 1.365e-14
+    T2 = tgas / 100
+    lnT2 = log(T2)
+    k10H2 = f_para * 1.49e-10 * T2**(0.369 - 0.026 * lnT2) + f_ortho * 1.37e-10 * T2**(0.395 - 0.005 * lnT2)
+    k20H2 = f_para * 2.37e-10 * T2**(0.255 + 0.016 * lnT2) + f_ortho * 2.23e-10 * T2**(0.284 + 0.035 * lnT2)
+    k21H2 = f_para * 2.10e-12 * T2**(1.117 + 0.070 * lnT2) + f_ortho * 3.00e-12 * T2**(0.792 + 0.188 * lnT2)
+    q10 = 3.57e-10 * T2**(0.419 - 0.003 * lnT2) * nHI + k10H2 * nH2 + 5.12e-10 * tgas**(-0.075) * ne
+    q20 = 3.19e-10 * T2**(0.369 - 0.006 * lnT2) * nHI + k20H2 * nH2 + 4.86e-10 * tgas**(-0.026) * ne
+    q21 = 4.34e-10 * T2**(0.755 - 0.160 * lnT2) * nHI + k21H2 * nH2 + 1.08e-14 * tgas**0.926 * ne
+    q01 = 0.6 * q10 * exp(-E10 / (kB * tgas))
+    q02 = 0.2 * q20 * exp(-E20 / (kB * tgas))
+    q12 = q21 * exp(-E21 / (kB * tgas)) / 3
+    R10 = q10 + A10
+    R20 = q20 + A20
+    R21 = q21 + A21
+    a0 = R10 * R20 + R10 * R21 + q12 * R20
+    a1 = q01 * R20 + q01 * R21 + R21 * q02
+    a2 = q02 * R10 + q02 * q12 + q12 * q01
+    de = a0 + a1 + a2
+    @return (a1 / de * A10 * E10 + a2 / de * (A20 * E20 + A21 * E21)) * nO
+
+# The cooling terms with molecules, at the temperature tc and the molecular state of the cell: nH0 is the neutral
+# hydrogen of the network, nHa the atomic n_HI
+@function molecularCooling(nH0, nHa, nH2, nHp, ne, nCp, nO, nCO, dvdr, tc, G0, ism_metallicity, lya_cooling_switch, \
+        nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch)
+    @return lya_cooling_switch * lyaCooling(nHa, ne, tc) \
+        + nebular_cooling_switch * nebularCooling(nHp, ne, tc, ism_metallicity) \
+        + fine_structure_cooling_switch * (ciiCoolingMolecular(nCp, nHa, nH2, ne, tc) + oiCoolingMolecular(nO, nHa, nH2, ne, tc)) \
+        + grain_recombination_cooling_switch * grainRecombinationCooling(nH0, nHp, ne, tc, G0, ism_metallicity) \
+        + coCooling(nCO, nHa, nH2, ne, tc, dvdr) + h2Cooling(nHa, nH2, nHp, ne, tc)
+
+# The net ISM rate with molecules, heating minus cooling plus the CMB floor. n_H and n_Hj are clamped at 0.
+@function ismEnergyTerms(n_H, n_Hj, tgas, G0, rho_gas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, \
+        shielding_length_max, molecular_temperature, lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, \
+        grain_recombination_cooling_switch, pe_heating_switch, cr_heating_switch, cmb_temperature)
+    nH0 = Piecewise((n_H, n_H > 0), (0, True))
+    nHp = Piecewise((n_Hj, n_Hj > 0), (0, True))
+    nH = nH0 + nHp
+    cs2 = soundSpeedSquared(nH0, nHp, tgas, rho_gas)
+    L = shieldingLength(cs2, rho_gas, shielding_length_max)
+    tauc = shieldingOpticalDepth(nH, L, ism_metallicity)
+    fH2 = h2Fraction(nH, tgas, tauc, G0, molecular_temperature)
+    nHa = (1 - fH2) * nH0
+    nH2 = 0.5 * fH2 * nH0
+    nCO = coDensity(nH0, nH, fH2, tauc, G0, ism_metallicity, cr_ionization_rate_HI)
+    nCp = x_C_tot * ism_metallicity * nH - nCO
+    nO = Max(x_O_tot * ism_metallicity * nH0 - nCO, 0.0)
+    dvdr = sqrt(cs2) / L
+    F = fH2 * nH0 / Max(nH, 1.0e-300)
+    ne = electronDensityMaxMolecular(nH0, nHp, nCp, F, tgas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent)
+    cooling = molecularCooling(nH0, nHa, nH2, nHp, ne, nCp, nO, nCO, dvdr, tgas, G0, ism_metallicity, lya_cooling_switch, \
+        nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch)
+    cmb = Piecewise((molecularCooling(nH0, nHa, nH2, nHp, ne, nCp, nO, nCO, dvdr, Max(cmb_temperature, 1.0), G0, ism_metallicity, \
+        lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch), \
+        cmb_temperature > 0), (0, True))
+    heating = ismHeating(nH0, nHp, ne, tgas, G0, ism_metallicity, cr_ionization_rate_HI, pe_heating_switch, cr_heating_switch)
+    @return heating - cooling + cmb
+
+# All heating and cooling not tied to a reaction's rate: recombination and free-free cooling with the network
+# electrons, and the ISM terms.
+@function heatingCoolingRate(tgas, n_H, n_Hj, n_e, G0, rho_gas, energy_switch, recombination_cooling_switch, ion_ff_cooling_switch, \
+        ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, shielding_length_max, molecular_temperature, \
+        lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch, \
+        pe_heating_switch, cr_heating_switch, cmb_temperature)
+    ism = ismEnergyTerms(n_H, n_Hj, tgas, G0, rho_gas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, \
+        shielding_length_max, molecular_temperature, lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, \
+        grain_recombination_cooling_switch, pe_heating_switch, cr_heating_switch, cmb_temperature)
+    @return energy_switch * (ism - recombinationFreeFreeCooling(tgas, n_Hj, n_e, recombination_cooling_switch, ion_ff_cooling_switch))

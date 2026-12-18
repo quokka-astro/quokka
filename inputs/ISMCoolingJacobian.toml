@@ -1,0 +1,7 @@
+# *****************************************************************
+# Jacobian and energy-sum check of the ISM photochemistry network
+# thermophotochemistry_ism
+# *****************************************************************
+ism_test.mode = "jacobian"
+# G0 in Habing units of every gas state; the states carry it in their burn state member G0
+G0_external = "1.0"

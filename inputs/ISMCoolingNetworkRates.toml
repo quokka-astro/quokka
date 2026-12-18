@@ -1,0 +1,9 @@
+# *****************************************************************
+# heating_cooling_rate of the ISM networks (ISMCoolingOneZone and ISMCoolingOneZoneMolecular, mode "rates") against
+# extern/cooling/ism_network_rates_reference.csv, written by extern/cooling/ism_network_reference.py; each executable takes
+# the rows of its own network.
+# *****************************************************************
+ism_test.mode = "rates"
+ism_test.reference_file = "../extern/cooling/ism_network_rates_reference.csv"  # relative to the tests/ working directory
+# G0 in Habing units of every gas state; the states carry it in their burn state member G0
+G0_external = "1.0"

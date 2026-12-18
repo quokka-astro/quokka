@@ -1,0 +1,28 @@
+# The net ISM rate and heatingCoolingRate of thermophotochemistry_ism: atomic gas, all carbon as C+, as in the hand-written
+# network of Quokka PR #2460, plus the CMB floor. jaffgen reads ism_common.jfunc before this file. Density symbols follow jaff's charge
+# encoding: n_H is H, n_Hj is H+, n_e the electrons.
+
+# The net ISM rate, heating minus cooling plus the CMB floor. n_H and n_Hj are clamped at 0.
+@function ismEnergyTerms(n_H, n_Hj, tgas, G0, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, \
+        lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch, \
+        pe_heating_switch, cr_heating_switch, cmb_temperature)
+    nHI = Piecewise((n_H, n_H > 0), (0, True))
+    nHp = Piecewise((n_Hj, n_Hj > 0), (0, True))
+    ne = electronDensityMax(nHI, nHp, tgas, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent)
+    cooling = atomicCooling(nHI, nHp, ne, tgas, G0, ism_metallicity, lya_cooling_switch, nebular_cooling_switch, \
+        fine_structure_cooling_switch, grain_recombination_cooling_switch)
+    cmb = Piecewise((atomicCooling(nHI, nHp, ne, Max(cmb_temperature, 1.0), G0, ism_metallicity, lya_cooling_switch, \
+        nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch), cmb_temperature > 0), (0, True))
+    heating = ismHeating(nHI, nHp, ne, tgas, G0, ism_metallicity, cr_ionization_rate_HI, pe_heating_switch, cr_heating_switch)
+    @return heating - cooling + cmb
+
+# All heating and cooling not tied to a reaction's rate: recombination and free-free cooling with the network
+# electrons, and the ISM terms.
+@function heatingCoolingRate(tgas, n_H, n_Hj, n_e, G0, energy_switch, recombination_cooling_switch, ion_ff_cooling_switch, \
+        ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, lya_cooling_switch, \
+        nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch, \
+        pe_heating_switch, cr_heating_switch, cmb_temperature)
+    ism = ismEnergyTerms(n_H, n_Hj, tgas, G0, ism_metallicity, cr_ionization_rate_HI, recombination_temperature_dependent, \
+        lya_cooling_switch, nebular_cooling_switch, fine_structure_cooling_switch, grain_recombination_cooling_switch, \
+        pe_heating_switch, cr_heating_switch, cmb_temperature)
+    @return energy_switch * (ism - recombinationFreeFreeCooling(tgas, n_Hj, n_e, recombination_cooling_switch, ion_ff_cooling_switch))

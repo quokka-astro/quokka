@@ -78,6 +78,8 @@ Available table files in `extern/cooling/`:
 
 All bundled tables are generated at solar metallicity and redshift zero. To regenerate the four Grackle-based tables, run `extern/cooling/resample_grackle_cooling_tables.sh`; to regenerate `isrf_1000Go_grains_resampled.h5`, run `extern/cooling/resample_cloudy_cooling_tables.py` directly.
 
+The cold cells of [ISM cooling and heating](ism_cooling.md) compute their rates analytically; its hot cells are cooled with a resampled `_noPE` table of this page (`ism_cooling.hot_gas_table`).
+
 ### Source Grackle data files
 
 The Grackle-based tables are resampled from the Cloudy data files distributed with [Grackle](https://grackle.readthedocs.io/en/latest/Parameters.html), which are downloaded automatically by `resample_grackle_cooling_tables.py`. These files store heating and cooling rates for primordial and metal species along with UV background photo-heating and photo-ionization rates, valid over \\(-10 < \log\_{10}(n\_H / {\rm cm^{-3}}) < 4\\) and \\(1 < \log\_{10}(T / {\rm K}) < 9\\); Grackle extrapolates outside this range. Quokka uses two of them:

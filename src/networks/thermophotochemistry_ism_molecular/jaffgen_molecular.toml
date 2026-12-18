@@ -1,0 +1,41 @@
+[network]
+# the network's type name in Quokka (quokka::networks::ThermophotochemistryISMMolecularGenerated); ism_network.hpp of
+# thermophotochemistry_ism_molecular wraps it as ThermophotochemistryISMMolecular
+label = "ThermophotochemistryISMMolecularGenerated"
+# the auxiliary functions: the shared part, then the net ISM rate with H2 and CO
+funcfile = ["ism_common.jfunc", "ism_atomic_and_molecular.jfunc"]
+# read from the burn state (ISMPhotochemBurnState): the FUV field G0 [Habing units] of the cell, and the gas density
+# rho_gas = state.rho [g cm^-3] for the dust absorption and the Jeans shielding length (the .jfunc's rho would be the mass of the network's species only)
+state_variables = { G0 = "G0", rho_gas = "rho" }
+# the Jacobian is analytic except for the heatingCoolingRate term (all of the ISM cooling and heating, recombination
+# and free-free cooling), which the generated jac differentiates by forward differences: no derivatives of the table
+# lookup, max() or piecewise fits
+cooling_jacobian = "numerical"
+
+[network.radiation]
+bands = [13.6, 26.0]
+profile_index = 0
+mode = "nph"
+rsl = "c_hat"
+
+# The defaults of the runtime parameters, read from network.<name>
+[network.parameters]
+recombination_switch = 1.0
+recombination_temperature_dependent = 1.0
+collisional_ionization_switch = 1.0
+energy_switch = 1.0
+photoheating_switch = 1.0
+recombination_cooling_switch = 1.0
+ion_ff_cooling_switch = 1.0
+ism_metallicity = 1.0
+cr_ionization_rate_HI = 1.78e-18
+lya_cooling_switch = 1.0
+nebular_cooling_switch = 1.0
+fine_structure_cooling_switch = 1.0
+grain_recombination_cooling_switch = 1.0
+pe_heating_switch = 1.0
+cr_heating_switch = 1.0
+dust_kappa = 0.0
+cmb_temperature = 2.725
+shielding_length_max = 3.086e20
+molecular_temperature = 3000.0

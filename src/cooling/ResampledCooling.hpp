@@ -187,7 +187,7 @@ auto computeCooling(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACE
 			nsubsteps(i, j, k) = nsteps;
 
 			// check if integration failed
-			if (nsteps >= maxStepsODEIntegrate) {
+			if (nsteps > maxStepsODEIntegrate) {
 				Real const Edot = resampled_cooling_function(rho, Eint, tables) + heating_rate_per_H * nH; // unit: erg/cm^3/s
 				Real const t_cool = (Edot != 0.0) ? std::abs(Eint / Edot) : std::numeric_limits<Real>::max();
 				printf("max substeps exceeded! rho = %.17e, Eint = %.17e, cooling " // NOLINT
@@ -207,7 +207,7 @@ auto computeCooling(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACE
 	amrex::Print() << std::format("\tcooling substeps (per cell): avg {}, max {}\n", navg, nmax);
 
 	// check if integration succeeded
-	if (nmax >= maxStepsODEIntegrate) {
+	if (nmax > maxStepsODEIntegrate) {
 		amrex::Print() << "\t[ResampledCooling] Reaction ODE failure! Retrying hydro update...\n";
 		return false;
 	}

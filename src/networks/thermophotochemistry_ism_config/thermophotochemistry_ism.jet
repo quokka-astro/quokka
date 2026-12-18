@@ -1,0 +1,8 @@
+! The ISM thermophotochemistry network: case B photoionization of hydrogen in one LyC band, with the
+! ISM cooling and heating of TIGRESS-NCR and RIGEL in ism_common.jfunc and ism_atomic*.jfunc.
+!   - photoionization:        cross-section from jaff's radiation band
+!   - recombination:          case B, 2.63e-13 (T/1e4)^-0.7, custom chemRate1
+!   - collisional ionization: Arrhenius form, custom chemRate2
+H  -> H+ + E                   []         PHOTO, 13.60
+H+ + E -> H                    []         chemRate1(tgas)
+H + E -> H+ + E + E             []         chemRate2(tgas)

@@ -15,6 +15,7 @@
 - [Magnetohydrodynamics (beta)](mhd_module.md)
 - [Radiation Hydrodynamics (beta)](radiation_hydrodynamics.md)
 - [Photoionization (beta)](photoionization.md)
+- [ISM Cooling and Heating (beta)](ism_cooling.md)
 - [Star Formation and Feedback (beta)](particles.md)
 - [Dust Module (beta)](dust_module.md)
 - [Cooling Module](cooling_module.md)
