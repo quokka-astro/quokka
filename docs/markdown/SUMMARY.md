@@ -16,6 +16,7 @@
 - [Radiation Hydrodynamics (beta)](radiation_hydrodynamics.md)
 - [Photoionization (beta)](photoionization.md)
 - [Star Formation and Feedback (beta)](particles.md)
+    - [SSP Response Tables (beta)](ssp_response.md)
 - [Dust Module (beta)](dust_module.md)
 - [Cooling Module](cooling_module.md)
 - [Thermal Conduction](conduction_module.md)
