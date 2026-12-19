@@ -827,3 +827,18 @@ In Orion2 the radius grows before deuterium ignition (to about \\(15\\,R\_\odot\
 `ParticleStarEvolution` places one Star particle in a uniform medium and lets it accrete via the grid Bondi accretion module (small-mass regime, \\(\dot{M}\approx\\) const). It asserts, each step, that the particle's stored radius and luminosity match the closed-form laws of the toy model within ~2% (the tolerance absorbing the one-timestep lag between accretion and the stellar update), and reports the mean accretion rate against the analytic Bondi value.
 
 `ParticleStar` tests `Orion2007StellarModel` and `Orion2StellarModel`. It first evolves `Orion2007StellarModel` alone at constant \\(\dot{m} = 10^{-5}\\) and \\(10^{-4}\\,M\_\odot\\,{\rm yr}^{-1}\\), with the steps of the Orion2007 driver, and compares radius, luminosity, \\(n\\), \\(m\_d\\) and phase with reference tracks computed by the Orion2007 code (stored in `src/problems/ParticleStar/`; radius and luminosity agree within 0.75%). It then evolves `Orion2StellarModel` with the same steps and compares the same quantities and \\(E\_{\rm net}\\) (with the reference \\(L\_{\rm net}\\,\Delta t\\)) with tracks computed by the ORION2 code (with the two `beta()` fixes); there the phases must agree in every row, and radius, luminosity and \\(m\_d/m\\) agree to \\(3\times10^{-8}\\) (tolerance \\(10^{-6}\\)), the difference left by ORION2's bisection tolerance for \\(T\_c\\). It then runs a \\(32^3\\) MHD simulation with self-gravity in which one Jeans-unstable cell forms a Star particle, and checks mass conservation in the formation step (to \\(10^{-14}\\)) and during accretion (to \\(10^{-12}\\)), and that the model has started and gives \\(1.5 \le n \le 3\\) and a positive luminosity.
+
+## Analytic stellar disk
+
+The optional `StellarDisk` test integrates a horizontally uniform stellar disk without creating particles.
+For each age group, the density at height \\(z\\) is
+\\(\\rho(z)=\\Sigma [1+((z-z_0)/h)^2]^{-3/2}/(2h)\\).
+The present-day surface density \\(\\Sigma\\) includes the full vertical column.
+Only mass between the specified faces contributes to a slab. Dividing this mass by the surviving
+fraction gives the birth mass used to normalize stellar yields.
+
+See `inputs/StellarDisk.toml` for a two-group example. The input surface density is in solar masses
+per square parsec, scale heights are in parsecs, and the optional `old_stars.midplane_z` is in cm
+(default zero). Ages accept time expressions. Metallicity is a mass fraction. Use increasing
+nonnegative IDs and positive current mass weights that sum to one before vertical truncation.
+The example exercises the mass calculation only. It adds no gravity or feedback to other problems.
