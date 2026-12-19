@@ -494,6 +494,54 @@ slots beyond the isotope list use `unused_<index>`, with a zero-based slot index
 for three tracked isotopes, the next total-block component is
 `chem_birth_total_unused_3`.
 
+## AGB returns from a simple stellar population
+
+`quokka::agb::K16` in `particles/agb_returns.hpp` computes the gas and isotope
+masses returned by a coeval population at Z = 0.014. This host calculation
+does not update particles or deposit mass on a grid.
+
+Call `load(path, names)` once with the desired isotopes in output order.
+Names are case insensitive. An empty list requests total mass alone.
+Then call `returns(begin, end, metallicity, birthMass, availableMass, out)`
+with ages in seconds between 300 and 12185 Myr. Both functions return an
+empty string on success. An error leaves the previous table or output intact.
+
+The calculation integrates gross ejecta from stars dying in `(begin, end]`.
+Lifetimes and ejecta vary linearly with initial mass between adjacent models.
+The [Kroupa (2001)](https://arxiv.org/abs/astro-ph/0009005) IMF has number
+slopes of -1.3 and -2.3 on either side of 0.5 solar masses. Its normalization
+uses the full birth mass over 0.1 to 100 solar masses. The remaining stellar
+mass only limits the release. Use the same unit for both masses and the result.
+For example, setting both masses to one gives the return per unit birth mass.
+The caller must debit the returned gas mass once. The isotope masses are
+part of that gas.
+
+### Preparing the optional K16 test
+
+The default `AGBReturns` test checks the integral and isotope ordering without
+external data. To run the additional `AGBReturns_K16` test, obtain the
+[SLUG2 model directory](https://bitbucket.org/krumholz/slug2/src/54b30fb6d10f475b8de51a2410d346eb8c595a0e/lib/yields/AGB_Karakas16/z014models/)
+and extract `yield_z014.dat` from [Table 7](https://content.cld.iop.org/journals/0004-637X/825/1/26/revision1/apjaa23d9_table7.tar.gz)
+of [Karakas & Lugaro (2016)](https://arxiv.org/abs/1604.02178).
+Run the offline converter with a new output path.
+
+```bash
+python3 scripts/python/prepare_k16.py /path/to/z014models /path/to/yield_z014.dat /path/to/k16_full.dat
+quokka config -d 3d -DQUOKKA_K16_TABLE=/path/to/k16_full.dat
+quokka build -d 3d AGBReturns
+quokka run -d 3d --filter '^AGBReturns'
+```
+
+The 11 models span 1 to 3.5 solar masses in steps of 0.25. The partial
+mixing zone masses are zero below 1.5, 0.002 from 1.5 through 3, and 0.001
+above 3, all in solar masses. Lifetimes follow
+[Karakas (2014)](https://arxiv.org/abs/1408.5936) except for the 1.5 and
+1.75 solar mass overshoot models, which use Table 1 of Karakas & Lugaro (2016).
+Table 7 supplies the remnant and total ejected masses. The converter uses
+the SLUG2 `mass(i)_lost` column for 296 species and verifies the extract's
+SHA-256 digest. Unlisted species remain in the gas budget. The selected
+isotope masses are never rescaled to exhaust it.
+
 ## Star Particle Type (modular stellar evolution)
 
 Star particles (`ParticleSwitch::Star`) represent individual stars whose radius and luminosity evolve through a **pluggable stellar-evolution model** selected at compile time.
