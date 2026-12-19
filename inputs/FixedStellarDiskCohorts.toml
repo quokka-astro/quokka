@@ -1,0 +1,29 @@
+# Two distinct populations in a 200 x 200 x 600 pc box. One source per cohort.
+geometry.prob_lo = [0.0, 0.0, -9.257032744474101e20]
+geometry.prob_hi = [6.171355162982734e20, 6.171355162982734e20, 9.257032744474101e20]
+quokka.bc = ["periodic", "periodic", "reflecting"]
+amr.n_cell = [16, 16, 48]
+amr.max_level = 0
+amr.max_grid_size = 16
+amr.blocking_factor = 8
+density_floor = 1.0e-30
+cfl = 0.3
+do_subcycle = 0
+max_timesteps = 2
+stop_time = 1.0e20
+plotfile_interval = -1
+checkpoint_interval = 1
+checkpoint_prefix = "disk_chk"
+
+test.two_cohorts = 1
+old_stars.enabled = 1
+old_stars.seed = 42
+old_stars.surface_density_Msun_pc2 = 1.0
+old_stars.particle_mass_Msun = 40000.0
+old_stars.cohorts.n = 2
+old_stars.cohorts.id = [3, 7]
+old_stars.cohorts.age = ["5*Gyr", "7*Gyr"]
+old_stars.cohorts.metallicity = [0.014, 0.008]
+old_stars.cohorts.current_mass_weight = [0.25, 0.75]
+old_stars.cohorts.surviving_fraction = [0.8, 0.6]
+old_stars.cohorts.scale_height_pc = [400.0, 225.0]

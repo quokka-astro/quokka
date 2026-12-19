@@ -827,3 +827,23 @@ In Orion2 the radius grows before deuterium ignition (to about \\(15\\,R\_\odot\
 `ParticleStarEvolution` places one Star particle in a uniform medium and lets it accrete via the grid Bondi accretion module (small-mass regime, \\(\dot{M}\approx\\) const). It asserts, each step, that the particle's stored radius and luminosity match the closed-form laws of the toy model within ~2% (the tolerance absorbing the one-timestep lag between accretion and the stellar update), and reports the mean accretion rate against the analytic Bondi value.
 
 `ParticleStar` tests `Orion2007StellarModel` and `Orion2StellarModel`. It first evolves `Orion2007StellarModel` alone at constant \\(\dot{m} = 10^{-5}\\) and \\(10^{-4}\\,M\_\odot\\,{\rm yr}^{-1}\\), with the steps of the Orion2007 driver, and compares radius, luminosity, \\(n\\), \\(m\_d\\) and phase with reference tracks computed by the Orion2007 code (stored in `src/problems/ParticleStar/`; radius and luminosity agree within 0.75%). It then evolves `Orion2StellarModel` with the same steps and compares the same quantities and \\(E\_{\rm net}\\) (with the reference \\(L\_{\rm net}\\,\Delta t\\)) with tracks computed by the ORION2 code (with the two `beta()` fixes); there the phases must agree in every row, and radius, luminosity and \\(m\_d/m\\) agree to \\(3\times10^{-8}\\) (tolerance \\(10^{-6}\\)), the difference left by ORION2's bisection tolerance for \\(T\_c\\). It then runs a \\(32^3\\) MHD simulation with self-gravity in which one Jeans-unstable cell forms a Star particle, and checks mass conservation in the formation step (to \\(10^{-14}\\)) and during accretion (to \\(10^{-12}\\)), and that the model has started and gives \\(1.5 \le n \le 3\\) and a positive luminosity.
+
+## Fixed stellar disk test (beta)
+
+The 3D `FixedStellarDisk` problem initializes a reproducible, non-gravitating population for
+controlled feedback tests. The sources keep their positions and store both their current mass
+and their birth mass. See `inputs/FixedStellarDisk.toml` for the `old_stars` settings.
+The test uses synthetic parameters and injects no feedback.
+
+Set `old_stars.enabled = 1` and supply a nonnegative seed. The surface density in solar masses
+per square parsec refers to the full present-day column. The sampler integrates the vertical
+profile between the box faces, samples uniformly in x and y, and assigns any remainder to
+the last source. For a single population supply the age, metallicity, scale height in parsecs
+and surviving fraction (current mass divided by birth mass). The optional midplane is in cm.
+Multiple groups use present-day column weights that sum to one before the vertical cut.
+The replicated checkpoint stores at most 100,000 sources and supports a change in MPI rank count.
+
+```bash
+./scripts/bash/quokka build -d 3d FixedStellarDisk
+./scripts/bash/quokka run -d 3d --filter '^FixedStellarDisk' -j 2
+```
