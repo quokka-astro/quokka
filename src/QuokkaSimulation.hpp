@@ -295,23 +295,23 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		}
 	}
 
-	// Pre-kick Hubble drag: v_pec *= a_old / a_half  (1st half of Strang split)
-	// Uses a_half_ cached by particleCosmologyComputeHalfStep — no recomputation.
+	// Pre-kick Hubble drag: v_pec *= a(t_n) / a(t_n + dt/2)  (1st half of the expansion operator)
+	// tNew_[0] = t_n here: called before timeStepWithSubcycling
 	void particleCosmologyPreKick(amrex::Real /*dt*/) override
 	{
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			this->particleRegister_.applyHubbleDragAllLevels(this->finest_level, a_now_, a_half_);
+			const amrex::Real a_old = scaleFactorTable_.ScaleFactorAt(tNew_[0]);
+			this->particleRegister_.applyHubbleDragAllLevels(this->finest_level, a_old, a_half_);
 		}
 	}
 
-	// Post-kick Hubble drag: v_pec *= a_half / a_new  (2nd half of Strang split)
-	// Reuses the same a_half_ stored in the pre-kick step for bitwise consistency:
-	// both halves of the Strang split operate on exactly the same midpoint value.
+	// Post-kick Hubble drag: v_pec *= a(t_n + dt/2) / a(t_n + dt)  (2nd half of the expansion operator)
+	// tNew_[0] = t_n + dt here: advanced by timeStepWithSubcycling (tNew_[lev] += dt_[lev]) before the level update
 	void particleCosmologyPostKick(amrex::Real /*dt*/) override
 	{
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			// a_now_ here is a_new (updated by addStrangSplitSourcesWithBuiltin)
-			this->particleRegister_.applyHubbleDragAllLevels(this->finest_level, a_half_, a_now_);
+			const amrex::Real a_new = scaleFactorTable_.ScaleFactorAt(tNew_[0]);
+			this->particleRegister_.applyHubbleDragAllLevels(this->finest_level, a_half_, a_new);
 		}
 	}
 #endif // AMREX_SPACEDIM == 3
