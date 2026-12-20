@@ -7,6 +7,7 @@
 /// \file stellar_disk.hpp
 /// \brief Integrate a horizontally uniform stellar population over a finite vertical slab. All quantities are in CGS.
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -44,17 +45,32 @@ struct Cohort {
 	[[nodiscard]] auto columnFraction(double lower, double upper) const -> double
 	{
 		AMREX_ALWAYS_ASSERT(lower < upper);
-		const auto cumulative = [this](double z) {
-			const double offset = z - midplane;
-			return offset / std::hypot(scaleHeight, offset);
-		};
-		return 0.5 * (cumulative(upper) - cumulative(lower));
+		const double lo = lower - midplane;
+		const double hi = upper - midplane;
+		const double rLo = std::hypot(scaleHeight, lo);
+		const double rHi = std::hypot(scaleHeight, hi);
+		const double sinLo = lo / rLo;
+		const double sinHi = hi / rHi;
+		if (lo <= 0. && hi >= 0.) {
+			return 0.5 * (sinHi - sinLo);
+		}
+
+		// For theta = atan(offset / scaleHeight), avoid subtracting nearly equal sines.
+		// sin(b) - sin(a) = sin(b-a) * (cos(a) + cos(b)) / (1 + cos(b-a)).
+		const double cosLo = scaleHeight / rLo;
+		const double cosHi = scaleHeight / rHi;
+		// Divide the slab width by the larger radius so both factors stay bounded.
+		const double sinDelta = ((upper - lower) / std::max(rLo, rHi)) * std::max(cosLo, cosHi);
+		const double cosDelta = sinLo * sinHi + cosLo * cosHi;
+		return 0.5 * sinDelta * (cosLo + cosHi) / (1. + cosDelta);
 	}
 
 	[[nodiscard]] auto mass(double area, double lower, double upper) const -> Mass
 	{
 		AMREX_ALWAYS_ASSERT(valid() && area > 0.);
-		const double current = surfaceDensity * area * columnFraction(lower, upper);
+		// Scale the larger factor first to avoid intermediate overflow or premature underflow.
+		const auto [smaller, larger] = std::minmax(surfaceDensity, area);
+		const double current = smaller * (larger * columnFraction(lower, upper));
 		const double birth = current / survivingFraction;
 		AMREX_ALWAYS_ASSERT(current > 0. && std::isfinite(birth));
 		return {.current = current, .birth = birth};

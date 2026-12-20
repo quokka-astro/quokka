@@ -832,13 +832,13 @@ In Orion2 the radius grows before deuterium ignition (to about \\(15\\,R\_\odot\
 
 The optional `StellarDisk` test integrates a horizontally uniform stellar disk without creating particles.
 For each age group, the density at height \\(z\\) is
-\\(\\rho(z)=\\Sigma [1+((z-z_0)/h)^2]^{-3/2}/(2h)\\).
+\\(\\rho(z)=\\Sigma [1+((z-z\_0)/h)^2]^{-3/2}/(2h)\\).
 The present-day surface density \\(\\Sigma\\) includes the full vertical column.
 Only mass between the specified faces contributes to a slab. Dividing this mass by the surviving
 fraction gives the birth mass used to normalize stellar yields.
 
 See `inputs/StellarDisk.toml` for a two-group example. The input surface density is in solar masses
-per square parsec, scale heights are in parsecs, and the optional `old_stars.midplane_z` is in cm
+per square parsec, scale heights are in parsecs, and the optional `old_stars.midplane_z` is in \\(\mathrm{cm}\\)
 (default zero). Ages accept time expressions. Metallicity is a mass fraction. Use increasing
 nonnegative IDs and positive current mass weights that sum to one before vertical truncation.
 The example exercises the mass calculation only. It adds no gravity or feedback to other problems.

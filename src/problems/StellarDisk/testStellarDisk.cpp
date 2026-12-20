@@ -41,5 +41,20 @@ auto problem_main() -> int
 	checkMass(inner.birth + outer.birth, both.birth / C::M_solar);
 	shifted.survivingFraction = 0.;
 	AMREX_ALWAYS_ASSERT(!shifted.valid());
+
+	// Far from the midplane the two cumulative fractions round to the same value.
+	auto unit = disk.front();
+	unit.midplane = 0.;
+	unit.scaleHeight = 1.;
+	unit.surfaceDensity = 1.;
+	unit.survivingFraction = 1.;
+	constexpr double tail = 1.875e-17;
+	AMREX_ALWAYS_ASSERT(std::abs(unit.mass(1., 1.e8, 2.e8).current / tail - 1.) < 1.e-12);
+	AMREX_ALWAYS_ASSERT(std::abs(unit.mass(1., -2.e8, -1.e8).current / tail - 1.) < 1.e-12);
+
+	// The full column can overflow, or the area times the slab fraction can underflow.
+	unit.surfaceDensity = 1.e308;
+	AMREX_ALWAYS_ASSERT(std::abs(unit.mass(2., 0., 0.75).current / 6.e307 - 1.) < 1.e-12);
+	AMREX_ALWAYS_ASSERT(std::abs(unit.mass(1.e-300, 0., 1.e-30).current / 5.e-23 - 1.) < 1.e-12);
 	return 0;
 }
