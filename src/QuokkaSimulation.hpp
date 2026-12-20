@@ -928,21 +928,21 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		dpp.query("omega_drag", dustEnergyWeights_.drag);
 		dpp.query("omega_Omega", dustEnergyWeights_.Omega);
 		dpp.query("enable_coefficient_iteration", dustCoefficientIteration_.enabled);
-		dpp.query("picard_alpha_rtol", dustCoefficientIteration_.alphaRelativeTolerance);
-		dpp.query("picard_charge_atol", dustCoefficientIteration_.chargeAbsoluteTolerance);
-		dpp.query("picard_charge_rtol", dustCoefficientIteration_.chargeRelativeTolerance);
-		dpp.query("picard_max_iterations", dustCoefficientIteration_.maxIterations);
-		if (dustCoefficientIteration_.alphaRelativeTolerance <= 0.0) {
-			amrex::Abort("dust.picard_alpha_rtol must be positive.");
+		dpp.query("coefficient_iteration_alpha_rtol", dustCoefficientIteration_.alphaRelativeTolerance);
+		dpp.query("coefficient_iteration_charge_atol", dustCoefficientIteration_.chargeAbsoluteTolerance);
+		dpp.query("coefficient_iteration_charge_rtol", dustCoefficientIteration_.chargeRelativeTolerance);
+		dpp.query("coefficient_iteration_limit", dustCoefficientIteration_.maxIterations);
+		if (!std::isfinite(dustCoefficientIteration_.alphaRelativeTolerance) || dustCoefficientIteration_.alphaRelativeTolerance <= 0.0) {
+			amrex::Abort("dust.coefficient_iteration_alpha_rtol must be finite and positive.");
 		}
-		if (dustCoefficientIteration_.chargeAbsoluteTolerance <= 0.0) {
-			amrex::Abort("dust.picard_charge_atol must be positive.");
+		if (!std::isfinite(dustCoefficientIteration_.chargeAbsoluteTolerance) || dustCoefficientIteration_.chargeAbsoluteTolerance <= 0.0) {
+			amrex::Abort("dust.coefficient_iteration_charge_atol must be finite and positive.");
 		}
-		if (dustCoefficientIteration_.chargeRelativeTolerance <= 0.0) {
-			amrex::Abort("dust.picard_charge_rtol must be positive.");
+		if (!std::isfinite(dustCoefficientIteration_.chargeRelativeTolerance) || dustCoefficientIteration_.chargeRelativeTolerance <= 0.0) {
+			amrex::Abort("dust.coefficient_iteration_charge_rtol must be finite and positive.");
 		}
 		if (dustCoefficientIteration_.maxIterations <= 0) {
-			amrex::Abort("dust.picard_max_iterations must be positive.");
+			amrex::Abort("dust.coefficient_iteration_limit must be positive.");
 		}
 		dpp.query("print_iteration_counts", print_dust_counter_);
 		dpp.query("density_floor", dustDensityFloor_);

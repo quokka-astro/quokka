@@ -496,6 +496,33 @@ auto maxRelativeAmplitudeError(const DustGyroHistory &data) -> double
 	return max_err;
 }
 
+auto andersonRestartPasses() -> bool
+{
+	using Source = DustSources<DustGyroEpsteinWithB>;
+	for (double const rate : {3.999, 4.001}) {
+		Source::AndersonHistory history{};
+		Source::StageCoefficients guess{};
+		Source::StageCoefficients evaluated{};
+		guess[0].alpha[0] = 1.0;
+		evaluated[0].alpha[0] = 2.0;
+		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
+		// Nearly equal log residuals would overflow or underflow the next rate.
+		evaluated[0].alpha[0] = rate;
+		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
+		if (history.valid || guess[0].alpha[0] != rate) {
+			return false;
+		}
+		// The next pair of evaluations should accelerate again.
+		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
+		evaluated[0].alpha[0] = 2.0;
+		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
+		if (!history.valid || std::abs(guess[0].alpha[0] - rate) > 1.e-12) {
+			return false;
+		}
+	}
+	return true;
+}
+
 auto stronglyUnresolvedGyromotionOperatorPasses() -> bool
 {
 	using DustSystem = DustSources<DustGyroNoDrag>;
@@ -569,7 +596,7 @@ auto runCase(std::ofstream &history, GirkScheme scheme, std::string_view name, a
 		if constexpr (!Params::enable_epstein_drag) {
 			passed = passed && (scheme != GirkScheme::GL4 || maxRelativeAmplitudeError(data) < 0.1);
 		}
-		writeHistory(history, name, scheme, Params::enable_epstein_drag ? "Picard" : "constant", data, scale);
+		writeHistory(history, name, scheme, Params::enable_epstein_drag ? "iterated" : "constant", data, scale);
 	}
 	return passed;
 }
@@ -617,7 +644,7 @@ auto stiffDrift(std::ofstream &history, std::ofstream &reference, std::ofstream 
 		if (!amrex::ParallelDescriptor::IOProcessor()) {
 			continue;
 		}
-		const auto *const treatment = iterate ? "Picard" : "Frozen";
+		const auto *const treatment = iterate ? "iterated" : "frozen";
 		writeHistory(history, "stiff", GirkScheme::T1A2, treatment, data, alpha0);
 		if (data.t_vec_.size() != exact.size()) {
 			passed = false;
@@ -655,7 +682,7 @@ auto stiffDrift(std::ofstream &history, std::ofstream &reference, std::ofstream 
 				const double residual =
 				    std::max(std::abs(drift(steps) - drift(steps - 1)), std::abs(drift(steps - 1) - drift(steps - 2))) / std::abs(equilibrium);
 				const double error = std::abs(drift(steps) - equilibrium) / std::abs(equilibrium);
-				const auto *const treatment = iterate ? "Picard" : "Frozen";
+				const auto *const treatment = iterate ? "iterated" : "frozen";
 				amrex::Print() << "T1A2 " << treatment << " dt = " << step << ", map residual = " << residual
 					       << ", relative terminal drift error = " << error << "\n";
 				if (residual > 1.e-10) {
@@ -696,7 +723,7 @@ template <typename Problem, typename AnalyticFn> auto checkConvergence(std::ofst
 			}
 			const double error = meanRelativeDriftError(data, analytic);
 			const double order = previous > 0 ? observedOrder(previous, error) : 0;
-			const auto *const treatment = iterate ? "Picard" : "Frozen";
+			const auto *const treatment = iterate ? "iterated" : "frozen";
 			passed = passed && std::isfinite(error) && data.finite && data.conservation_error < 1.e-10 &&
 				 data.t_vec_.size() == static_cast<size_t>(steps) + 1;
 			if (steps == 320) {
@@ -735,7 +762,16 @@ auto problem_main() -> int
 		reference << std::setprecision(17) << "case,reference_kind,t,x_plot,wx_norm,wy_norm,xi\n";
 		convergence << std::setprecision(17) << "case,scheme,treatment,steps,dt,dt_over_ts0,error\n";
 	}
-	bool passed = stronglyUnresolvedGyromotionOperatorPasses();
+	bool passed = andersonRestartPasses() && stronglyUnresolvedGyromotionOperatorPasses();
+	// At this step size, reselecting inside the first C step used to cycle between T1A2 and T2A1.
+	// Independent solution of the two nonlinear stage systems (T1A2, then T2A1).
+	constexpr double boundary_dt = 0.173;
+	auto const boundary =
+	    runDustGyroSimulation<DustGyroEpsteinWithB>(GirkScheme::Automatic, boundary_dt, boundary_dt, true, convergence_coefficient_tolerance);
+	if (amrex::ParallelDescriptor::IOProcessor()) {
+		passed = passed && boundary.finite && boundary.t_vec_.size() == 2 &&
+			 std::hypot(boundary.wx_vec_.back() - 0.09008864939365, boundary.wy_vec_.back() + 3.03091138058923) < 1.e-10;
+	}
 	const double alpha0 = computeInitialReciprocalStoppingTime();
 	constexpr double omega = GyroCaseParams<DustGyroNoDrag>::omega_L;
 	auto damping = [](double t) { return analyticEpsteinDrift(t, GyroCaseParams<DustGyroEpsteinNoB>::omega_L); };
@@ -757,7 +793,7 @@ auto problem_main() -> int
 	constexpr double trajectory_dt = 0.07;
 	constexpr double trajectory_stop_time = 28 * trajectory_dt;
 	for (bool const iterate : {false, true}) {
-		const auto *const treatment = iterate ? "Picard" : "Frozen";
+		const auto *const treatment = iterate ? "iterated" : "frozen";
 		const auto constant =
 		    runDustGyroSimulation<DustGyroEpsteinWithB>(GirkScheme::GL4, trajectory_dt, trajectory_stop_time, iterate, default_coefficient_tolerance);
 		if (amrex::ParallelDescriptor::IOProcessor()) {

@@ -215,23 +215,22 @@ auto checkSourceTimescales() -> bool
 	const amrex::GpuArray<amrex::Real, 2> density = {1.0, 1.0};
 	const amrex::GpuArray<amrex::Real, 2> rates = {5.0, 5.0e5};
 	const amrex::GpuArray<amrex::Real, 2> zero = {0.0, 0.0};
-	auto const scales = Source::ComputeSourceTimescales(1.0, density, rates, rates, rates, rates);
+	auto const scales = Source::ComputeSourceTimescales(1.0, density, rates, rates);
 	bool passed = std::abs(scales.fast * std::sqrt(2.0) * (1.0e6 + 5.0) - 1.0) < 1.0e-14;
 	passed = passed && std::abs(scales.slow * std::sqrt(2.0) * 5.0 - 1.0) < 1.0e-14;
 	passed = passed && Source::SelectGirkScheme(scales.fast * 0.5, scales) == Scheme::GL4;
 	passed = passed && Source::SelectGirkScheme(scales.fast, scales) == Scheme::T2A1;
 	passed = passed && Source::SelectGirkScheme(scales.slow, scales) == Scheme::T1A2;
-	auto const empty = Source::ComputeSourceTimescales(1.0, zero, rates, rates, rates, rates);
-	auto const uncoupled = Source::ComputeSourceTimescales(1.0, density, zero, zero, zero, zero);
+	auto const empty = Source::ComputeSourceTimescales(1.0, zero, rates, rates);
+	auto const uncoupled = Source::ComputeSourceTimescales(1.0, density, zero, zero);
 	passed = passed && std::isinf(empty.fast) && std::isinf(empty.slow) && std::isinf(uncoupled.fast) && std::isinf(uncoupled.slow);
 	const amrex::GpuArray<amrex::Real, 2> one_active = {1.0, 0.0};
-	auto const excluded = Source::ComputeSourceTimescales(1.0, one_active, rates, zero, rates, zero);
+	auto const excluded = Source::ComputeSourceTimescales(1.0, one_active, rates, zero);
 	passed = passed && excluded.fast == 0.1 && excluded.slow == 0.2;
 	const amrex::GpuArray<amrex::Real, 2> one_rate = {5.0, 0.0};
-	auto const free_species = Source::ComputeSourceTimescales(1.0, density, one_rate, zero, one_rate, zero);
+	auto const free_species = Source::ComputeSourceTimescales(1.0, density, one_rate, zero);
 	passed = passed && free_species.fast == 0.1 && free_species.slow == 0.2 && Source::SelectGirkScheme(1.0, free_species) == Scheme::T1A2;
-	auto const one_stage_free = Source::ComputeSourceTimescales(1.0, density, one_rate, zero, rates, zero);
-	return passed && std::isinf(one_stage_free.slow) && Source::SelectGirkScheme(1.0, one_stage_free) == Scheme::T2A1;
+	return passed;
 }
 
 auto runDampingAndDrift(std::string const &case_name, double timestep, quokka::dust::GirkScheme expected_branch, quokka::dust::GirkScheme scheme,
@@ -257,7 +256,7 @@ auto runDampingAndDrift(std::string const &case_name, double timestep, quokka::d
 	sim.evolve();
 	const amrex::GpuArray<amrex::Real, 2> density = {1.0, 1.0};
 	const amrex::GpuArray<amrex::Real, 2> rates = {1.0 / stopping_times[0], 1.0 / stopping_times[1]};
-	auto const scales = DustSources<DustDampingAndDriftMHD>::ComputeSourceTimescales(1.0, density, rates, rates, rates, rates);
+	auto const scales = DustSources<DustDampingAndDriftMHD>::ComputeSourceTimescales(1.0, density, rates, rates);
 	auto const selected = DustSources<DustDampingAndDriftMHD>::SelectGirkScheme(timestep, scales);
 	bool passed = selected == expected_branch;
 	if (amrex::ParallelDescriptor::IOProcessor()) {

@@ -100,8 +100,8 @@ CASES = (
 )
 
 TREATMENTS = (
-    ("Frozen", "C0", "o", 3),
-    ("Picard", "C3", "^", 4),
+    ("frozen", "C0", "o", 3),
+    ("iterated", "C3", "^", 4),
 )
 
 
@@ -125,7 +125,7 @@ def legend_handles() -> list[Line2D]:
 
 def coefficient_treatment_legend_handles() -> tuple[Line2D, ...]:
     return tuple(
-        Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label="frozen" if label == "Frozen" else label)
+        Line2D([], [], color=color, marker=marker, markerfacecolor="none", linestyle="None", label=label)
         for label, color, marker, _ in TREATMENTS
     )
 
