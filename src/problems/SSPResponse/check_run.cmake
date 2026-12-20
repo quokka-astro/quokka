@@ -1,22 +1,11 @@
 # Run one command, print its full output and its real exit code, and check the outcome.
-# Usage: cmake -DCMD=<cmd%%arg%%...> -DEXPECT=pass|abort [-DREQUIRE=<s1%%s2...>] [-DFORBID=<s1%%s2...>] [-DARGFILE=<file>]
+# Usage: cmake -DCMD=<cmd%%arg%%...> -DEXPECT=pass|abort [-DREQUIRE=<s1%%s2...>] [-DFORBID=<s1%%s2...>]
 #        [-DRUN_TIMEOUT=<s>] -P check_run.cmake
 #  - pass:  the exit code must be 0;
 #  - abort: the exit code must be nonzero (an expected abort);
 #  - every REQUIRE string must appear in the output and no FORBID string may appear (literal substring matches);
-#  - ARGFILE: whitespace-separated arguments appended to the command, read when the test runs (a file pin written by
-#    an earlier test).
 #  - RUN_TIMEOUT: seconds after which the command is killed; the test then fails with an explicit timeout diagnostic.
 string(REPLACE "%%" ";" _cmd "${CMD}")
-if(DEFINED ARGFILE AND NOT ARGFILE STREQUAL "")
-  if(NOT EXISTS "${ARGFILE}")
-    message(FATAL_ERROR "[check_run] argument file ${ARGFILE} is missing")
-  endif()
-  file(READ "${ARGFILE}" _extra)
-  string(STRIP "${_extra}" _extra)
-  separate_arguments(_extra UNIX_COMMAND "${_extra}")
-  list(APPEND _cmd ${_extra})
-endif()
 set(_timeout_args "")
 if(DEFINED RUN_TIMEOUT AND NOT RUN_TIMEOUT STREQUAL "")
   set(_timeout_args TIMEOUT ${RUN_TIMEOUT})

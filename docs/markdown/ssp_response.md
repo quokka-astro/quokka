@@ -36,7 +36,11 @@ values, while a response is tabulated on irregular age nodes and its users need 
 - an isotope listed twice;
 - \\(F_\mathrm{mass}\\) outside \\([0, 1]\\), negative or non-finite isotope values, and curves that decrease in age;
 - isotope values whose sum exceeds \\(F_\mathrm{mass}\\) at a node, or whose increments exceed the mass increment
-  between two age nodes (relative tolerance \\(10^{-12}\\) for decimal input rounding).
+  between two age nodes.
+
+Both checks allow a rounding tolerance of \\(10^{-12}\\) times `F_mass` at the current node
+(the later node for an interval). A small increment inherits rounding errors from the cumulative
+values at both endpoints, even when the isotopes account for all returned mass.
 
 ## Device view
 

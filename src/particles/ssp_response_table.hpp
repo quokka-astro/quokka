@@ -16,7 +16,7 @@
 ///
 /// Interpolation: linear in age within an age segment, then linear in Z between the two bracketing Z nodes. Both
 /// operations are convex combinations with non-negative weights, so monotonicity and the per-segment isotope budget
-/// sum_i dF_i <= dF_mass carry over from the nodes to every sub-interval. Within an age segment the interpolant is
+/// carry over to sub-intervals up to the table's rounding tolerance. Within an age segment the interpolant is
 /// limited to [F(node_lo), F(node_hi)] solely to remove a one-ulp overshoot of the floating-point formula; the table
 /// itself must already be monotone, so this never hides a negative return. Both axes are searched by bisection.
 ///
@@ -56,21 +56,19 @@ namespace quokka::ssp_response
 	std::abort();
 }
 
-// Relative tolerance for the per-segment isotope budget sum_i dF_i <= dF_mass (accounts for decimal input rounding).
+// Both isotope budgets use the cumulative mass at the current node as the rounding scale.
 inline constexpr double isotope_budget_rtol = 1.0e-12;
 
 // Host representation of a response table.
 struct Table {
 	std::string model_id;		   // model name
-	std::string covers;		   // which mass-loss processes F_mass contains (documentation; checked into metadata)
+	std::string covers;		   // mass-loss processes included in F_mass
 	std::vector<double> ages;	   // [s], strictly increasing, >= 2 nodes
 	std::vector<double> metallicities; // strictly increasing, >= 1 node
 	std::vector<std::string> isotopes; // tracked isotope names, in the order of the state layout
 	std::vector<double> F_mass;	   // [iZ * nA + iA]
 	std::vector<double> F_iso;	   // [(i * nZ + iZ) * nA + iA]
-	// Canonical identity of the table's source, set by whoever builds the table (for example a file pin and declared
-	// policies); hashed only when non-empty, so a table without one keeps its hash.
-	std::string provenance;
+	std::string provenance;		   // optional source identifier, hashed when non-empty
 
 	[[nodiscard]] auto nA() const -> int { return static_cast<int>(ages.size()); }
 	[[nodiscard]] auto nZ() const -> int { return static_cast<int>(metallicities.size()); }
@@ -153,7 +151,8 @@ inline auto validate(Table const &t) -> std::string
 			if (above_budget || iso_sum > budget) {
 				return std::format("sum of isotope F exceeds F_mass at Z node {}, age node {}", iZ, iA);
 			}
-			if (iA > 0 && diso_sum > (fm - t.mass(iZ, iA - 1)) * (1.0 + isotope_budget_rtol)) {
+			// Subtracting rounded cumulative values carries their rounding errors into even a tiny increment.
+			if (iA > 0 && diso_sum > (fm - t.mass(iZ, iA - 1)) + isotope_budget_rtol * fm) {
 				return std::format("isotope returns exceed the total returned mass between age nodes {} and {} at Z node {}", iA - 1, iA, iZ);
 			}
 		}

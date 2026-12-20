@@ -40,6 +40,25 @@ auto syntheticTable() -> ssp::Table
 	return t;
 }
 
+void checkIsotopeBudget()
+{
+	// The isotopes account for all returned mass at both nodes. Subtracting the rounded
+	// columns separately overestimates the 3e-6 mass increment by about 9e-12 in relative terms.
+	ssp::Table table{.model_id = "complete",
+			 .covers = "unit test",
+			 .ages = {10. * gyr_s, 11. * gyr_s},
+			 .metallicities = {0.014},
+			 .isotopes = {"H1", "He4", "C12"},
+			 .F_mass = {0.315697, 0.315700},
+			 .F_iso = {0.219999, 0.220000, 0.089999, 0.090000, 0.005699, 0.005700},
+			 .provenance = "synthetic"};
+	AMREX_ALWAYS_ASSERT(ssp::validate(table).empty());
+
+	// Both node totals still fit, but the increment now exceeds the allowed roundoff.
+	table.F_iso[0] -= 5.e-13;
+	AMREX_ALWAYS_ASSERT(!ssp::validate(table).empty());
+}
+
 void checkResponse()
 {
 	static_assert(gyr_s == quokka::Gyr_in_s);
@@ -143,6 +162,7 @@ auto problem_main() -> int
 	amrex::Print() << std::format("[{}] FP traps: invalid {} zero {} overflow {}\n", test_tag, amrex::any(fpx & amrex::FPExcept::invalid) ? 1 : 0,
 				      amrex::any(fpx & amrex::FPExcept::zero) ? 1 : 0, amrex::any(fpx & amrex::FPExcept::overflow) ? 1 : 0);
 	if (mode == "synthetic") {
+		ssp_response_test::checkIsotopeBudget();
 		ssp_response_test::checkResponse();
 	} else if (mode == "reject") {
 		std::string which;
