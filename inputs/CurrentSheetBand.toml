@@ -1,0 +1,37 @@
+# CurrentSheet with pressure-balanced low-density bands (rho = 0.01, v_A = 10) half-way between the sheets,
+# run with the adaptive Boris correction. The problem checks the initial density range and the uniform pressure.
+geometry.prob_lo = [-0.5, -0.5, -0.0625]
+geometry.prob_hi = [0.5, 0.5, 0.0625]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v = 1
+amr.n_cell = [64, 64, 8]
+amr.max_level = 0
+amr.max_grid_size_x = 64
+amr.max_grid_size_y = 64
+amr.max_grid_size_z = 8
+amr.blocking_factor_x = 32
+amr.blocking_factor_y = 32
+amr.blocking_factor_z = 8
+
+do_reflux = 0
+do_subcycle = 0
+
+plotfile_interval = -1
+checkpoint_interval = -1
+cfl = 0.2
+stop_time = 0.5
+max_timesteps = 3e4
+
+hydro.rk_integrator_order = 2
+hydro.reconstruction_order = 3
+
+# MHD parameters
+mhd.emf_reconstruction_order = 5
+mhd.emf_averaging_scheme = "LondrilloDelZanna2004"
+mhd.boris_correction = "adaptive"
+mhd.boris_speed = 1.5
+
+problem.rho_band = 0.01
+problem.band_width = 0.25
+problem.band_edge = 0.015
