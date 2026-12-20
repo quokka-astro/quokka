@@ -528,8 +528,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	    -> std::tuple<std::array<amrex::FArrayBox, AMREX_SPACEDIM>, std::array<amrex::FArrayBox, AMREX_SPACEDIM>>;
 
 	auto computeHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, int nvars, int nghost_Riemann,
-				int lev, amrex::Real a_hydro, amrex::MultiFab const *rhoA = nullptr) -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>,
-						       std::array<amrex::MultiFab, AMREX_SPACEDIM>>;
+				int lev, amrex::Real a_hydro, amrex::MultiFab const *rhoA = nullptr)
+	    -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>,
+			  std::array<amrex::MultiFab, AMREX_SPACEDIM>>;
 
 	auto computeFOHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, int nvars,
 				  int nghost_Riemann, int lev, amrex::Real a_hydro, amrex::MultiFab const *rhoA = nullptr)
@@ -3064,7 +3065,7 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 		AMREX_ASSERT(!state_old_cc_tmp.contains_nan(0, state_old_cc_tmp.nComp()));
 		AMREX_ASSERT(!state_old_cc_tmp.contains_nan()); // check ghost cells
 
-				// Boris correction: rho_A of the ghost cells. A ghost cell that is a valid cell of another box (or its periodic
+		// Boris correction: rho_A of the ghost cells. A ghost cell that is a valid cell of another box (or its periodic
 		// image) takes the rho_A of that cell, so that both boxes compute the same flux at their common face. A ghost cell
 		// outside a non-periodic domain boundary takes rho_A from the valid cells by the boundary rule of the density
 		// (mirrored at a reflecting boundary, copied at an outflow boundary), so a mirrored state has the inertia of the
@@ -3093,7 +3094,8 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 			std::swap(borisInertia_[lev], rhoA_filled);
 		}
 
-		auto [FOfluxArrays, FOfaceVel, FOfast_mhd_wavespeeds] = computeFOHydroFluxes(state_old_cc_tmp, state_old_fc_tmp, nvars_, nghost_Riemann, lev, a_hydro, rhoA);
+		auto [FOfluxArrays, FOfaceVel, FOfast_mhd_wavespeeds] =
+		    computeFOHydroFluxes(state_old_cc_tmp, state_old_fc_tmp, nvars_, nghost_Riemann, lev, a_hydro, rhoA);
 
 		std::array<amrex::MultiFab, AMREX_SPACEDIM> ec_emf_components_fo;
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -3116,7 +3118,8 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 			auto const &stateOld_fc = state_old_fc_tmp;
 			auto &stateNew_fc = state_inter_fc_;
 
-			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] = computeHydroFluxes(stateOld_cc, stateOld_fc, nvars_, nghost_Riemann, lev, a_hydro, rhoA);
+			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] =
+			    computeHydroFluxes(stateOld_cc, stateOld_fc, nvars_, nghost_Riemann, lev, a_hydro, rhoA);
 
 			std::array<amrex::MultiFab, AMREX_SPACEDIM> ec_emf_components_rk_stage1;
 			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -3252,7 +3255,8 @@ auto QuokkaSimulation<problem_t>::advanceHydroAtLevel(amrex::MultiFab &state_old
 			auto const &stateInter_fc = state_inter_fc_;
 			auto &stateFinal_fc = state_new_fc_[lev];
 
-			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] = computeHydroFluxes(stateInter_cc, stateInter_fc, nvars_, nghost_Riemann, lev, a_hydro, rhoA);
+			auto [fluxArrays, faceVel, fast_mhd_wavespeeds] =
+			    computeHydroFluxes(stateInter_cc, stateInter_fc, nvars_, nghost_Riemann, lev, a_hydro, rhoA);
 
 			std::array<amrex::MultiFab, AMREX_SPACEDIM> ec_emf_components_rk_stage2;
 			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -3513,7 +3517,8 @@ void QuokkaSimulation<problem_t>::addFluxArrays(std::array<amrex::MultiFab, AMRE
 
 template <typename problem_t>
 auto QuokkaSimulation<problem_t>::computeHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc,
-						     const int nvars, const int nghost_Riemann, const int lev, const amrex::Real a_hydro, amrex::MultiFab const *rhoA)
+						     const int nvars, const int nghost_Riemann, const int lev, const amrex::Real a_hydro,
+						     amrex::MultiFab const *rhoA)
     -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>>
 {
 	const BL_PROFILE("QuokkaSimulation::computeHydroFluxes()");
@@ -3740,7 +3745,8 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 
 template <typename problem_t>
 auto QuokkaSimulation<problem_t>::computeFOHydroFluxes(amrex::MultiFab const &consVar_cc, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc,
-						       const int nvars, const int nghost_Riemann, const int lev, const amrex::Real a_hydro, amrex::MultiFab const *rhoA)
+						       const int nvars, const int nghost_Riemann, const int lev, const amrex::Real a_hydro,
+						       amrex::MultiFab const *rhoA)
     -> std::tuple<std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>, std::array<amrex::MultiFab, AMREX_SPACEDIM>>
 {
 	const BL_PROFILE("QuokkaSimulation::computeFOHydroFluxes()");
