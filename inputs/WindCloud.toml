@@ -57,7 +57,7 @@ do_frame_shift = 1  # shift to the cloud's centre-of-mass frame each coarse step
 # *****************************************************************
 derived_vars = ["temperature"]
 
-plottime_interval = "1*Myr"
+plottime_interval = "2.9006e13"  # 0.5 t_cc (s)
 
 quokka.diagnostics = ["slice_x", "slice_z", "proj"]
 
@@ -65,18 +65,18 @@ quokka.slice_x.type = "DiagFramePlane"
 quokka.slice_x.file = "slicex_plt"
 quokka.slice_x.normal = 0    # Plane normal (0 == x, 1 == y, 2 == z)
 quokka.slice_x.center = 0.0              # x midplane (passes through the cloud centre)
-quokka.slice_x.time_int = "1*Myr"
+quokka.slice_x.time_int = "2.9006e13"  # 0.5 t_cc (s)
 quokka.slice_x.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1"]
 
 quokka.slice_z.type = "DiagFramePlane"
 quokka.slice_z.file = "slicez_plt"
 quokka.slice_z.normal = 2                # Plane normal (0 == x, 1 == y, 2 == z)
 quokka.slice_z.center = 3.3942453396e21  # z midplane: (prob_lo + prob_hi) / 2 = 1100 pc
-quokka.slice_z.time_int = "1*Myr"
+quokka.slice_z.time_int = "2.9006e13"  # 0.5 t_cc (s)
 quokka.slice_z.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1"]
 
 quokka.proj.type = "ProjectionPlot"  # Projection plot diagnostic
 quokka.proj.file = "proj_plt"        # Output file prefix (must end in "plt")
-quokka.proj.time_int = "1*Myr"
+quokka.proj.time_int = "2.9006e13"  # 0.5 t_cc (s)
 quokka.proj.normal = 0               # Plane normal (0 == x, 1 == y, 2 == z)
 quokka.proj.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1"]

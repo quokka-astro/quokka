@@ -73,7 +73,7 @@ do_frame_shift = 1  # shift to the cloud's centre-of-mass frame each coarse step
 # *****************************************************************
 derived_vars = ["temperature"]
 
-plottime_interval = "1*Myr"
+plottime_interval = "2.9006e13"  # 0.5 t_cc (s)
 
 # slice_x (the y-z plane) and slice_y (the x-z plane) both contain the wind direction; for a perpendicular field
 # (along x), only slice_y contains the field lines (and shows their draping around the cloud)
@@ -83,18 +83,18 @@ quokka.slice_x.type = "DiagFramePlane"
 quokka.slice_x.file = "slicex_plt"
 quokka.slice_x.normal = 0    # Plane normal (0 == x, 1 == y, 2 == z)
 quokka.slice_x.center = 0.0              # x midplane (passes through the cloud centre)
-quokka.slice_x.time_int = "1*Myr"
+quokka.slice_x.time_int = "2.9006e13"  # 0.5 t_cc (s)
 quokka.slice_x.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1", "x-BField", "y-BField", "z-BField"]
 
 quokka.slice_y.type = "DiagFramePlane"
 quokka.slice_y.file = "slicey_plt"
 quokka.slice_y.normal = 1    # Plane normal (0 == x, 1 == y, 2 == z)
 quokka.slice_y.center = 0.0              # y midplane (passes through the cloud centre)
-quokka.slice_y.time_int = "1*Myr"
+quokka.slice_y.time_int = "2.9006e13"  # 0.5 t_cc (s)
 quokka.slice_y.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1", "x-BField", "y-BField", "z-BField"]
 
 quokka.proj.type = "ProjectionPlot"  # Projection plot diagnostic
 quokka.proj.file = "proj_plt"        # Output file prefix (must end in "plt")
-quokka.proj.time_int = "1*Myr"
+quokka.proj.time_int = "2.9006e13"  # 0.5 t_cc (s)
 quokka.proj.normal = 0               # Plane normal (0 == x, 1 == y, 2 == z)
 quokka.proj.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1"]
