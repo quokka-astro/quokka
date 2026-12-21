@@ -217,7 +217,7 @@ auto problem_main() -> int
 	const int n_coarse = static_cast<int>(x_span / dlna_step);
 	amrex::Real tab_diff_max = 0.0;
 	for (int n = 1; n <= n_coarse; ++n) {
-		const amrex::Real t_coarse = TimeEdS(a_init * std::exp(n * dlna_step), a_init, cosmo.H0);		// coarse step n
+		const amrex::Real t_coarse = TimeEdS(a_init * std::exp(n * dlna_step), a_init, cosmo.H0);	      // coarse step n
 		const amrex::Real t_fine = TimeEdS(a_init * std::exp((2 * n) * (0.5 * dlna_step)), a_init, cosmo.H0); // fine step 2n: same time
 		tab_diff_max = std::max(tab_diff_max, std::abs(table.ScaleFactorAt(t_coarse) - table.ScaleFactorAt(t_fine)));
 	}
