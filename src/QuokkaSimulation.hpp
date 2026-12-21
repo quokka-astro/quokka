@@ -281,7 +281,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	amrex::Real a_half_ = 1.0;
 
 #if AMREX_SPACEDIM == 3
-	// callers (particle CFL and first kick at t_n; Poisson deposit and second kick at t_n + dt) run at 
+	// callers (particle CFL and first kick at t_n; Poisson deposit and second kick at t_n + dt) run at
 	// coarse sync points, where tNew_[0] is the time of the state they use.
 	auto getCosmologyScaleFactor() const -> amrex::Real override
 	{
