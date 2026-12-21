@@ -318,15 +318,10 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// of the simulation
 
 	// Particle cosmology hooks
-	// scaleFactorAt(t)              : a(t) from the scale factor table (1.0 without cosmology); the caller passes the time of the state
-	// particleCosmologyComputeHalfStep : evaluates a(t_n + dt/2) from the table and caches it as a_half_
-	// particleCosmologyPreKick  : Hubble drag  v *= a_n     / a_{n+1/2}  (before 1st kick)
-	// particleCosmologyPostKick : Hubble drag  v *= a_{n+1/2} / a_{n+1}  (after  2nd kick)
+	// scaleFactorAt(t)          : a(t) from the scale factor table (1.0 without cosmology); the caller passes the time of the state
+	// getCosmologyScaleFactor() : a(t) at the coarse time tNew_[0]
 	virtual auto scaleFactorAt(amrex::Real /*t*/) const -> amrex::Real { return 1.0; }
 	virtual auto getCosmologyScaleFactor() const -> amrex::Real { return 1.0; }
-	virtual void particleCosmologyComputeHalfStep(amrex::Real /* dt*/) {}
-	virtual void particleCosmologyPreKick(amrex::Real /* dt*/) {}
-	virtual void particleCosmologyPostKick(amrex::Real /* dt*/) {}
 
 #endif // AMREX_SPACEDIM == 3
 	virtual void computeBeforeTimestep() = 0;
@@ -1632,18 +1627,14 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 #if AMREX_SPACEDIM == 3
 		if constexpr (Particle_Traits<problem_t>::particle_switch != ParticleSwitch::None) {
 			// --- Cosmological KDK leapfrog ---
-			//
-			// The scale factor a(t) is updated inside timeStepWithSubcycling (via
-			// addStrangSplitSourcesWithBuiltin), so we must capture a_half = a(t+dt/2) BEFORE
-			// the hydro advance. This ensures:
-			//   Drift  : delta_x = v_pec * dt / a_half   (midpoint rule, 2nd-order accurate)
-			//   Drag   : v *= a_old/a_half  (pre),  v *= a_half/a_new (post)
+			// a(t) is a function of time (ScaleFactorTable): each factor is evaluated at its own time,
+			// relative to cur_time = t_n, which is not advanced until the end of the step.
+			//   Drag 1 : v *= a(t_n) / a(t_n + dt/2)
+			//   Drift  : delta_x = v_pec * dt / a(t_n + dt/2)   (midpoint rule, 2nd order)
+			//   Drag 2 : v *= a(t_n + dt/2) / a(t_n + dt)
 			if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-				// Evaluates a(t_n + dt/2) from the table and caches it as a_half_.
-				// Must be called before timeStepWithSubcycling advances tNew_.
-				particleCosmologyComputeHalfStep(dt_[0]);
-				// Pre-kick Hubble drag: v *= a_old / a_half  (1st half of Strang split)
-				particleCosmologyPreKick(dt_[0]);
+				// 1st half of the expansion operator (before the 1st kick)
+				particleRegister_.applyHubbleDragAllLevels(finest_level, scaleFactorAt(cur_time), scaleFactorAt(cur_time + 0.5 * dt_[0]));
 			}
 
 			// do particle leapfrog (first kick at time t).
@@ -1665,8 +1656,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 		if constexpr (Particle_Traits<problem_t>::particle_switch != ParticleSwitch::None) {
 			if (particleRegister_.HasMassiveParticles()) {
 				// Full drift: x_{n+1} = x_n + v_{n+1/2} * dt / a_{n+1/2}
-				// Use a_half (midpoint) for 2nd-order accuracy in comoving coordinates.
-				// a_half was computed and cached before the hydro advance above.
 				// N.B.: MUST be done *before* Poisson solve at new time!
 				// cur_time is still t_n here (tNew_[0] was already advanced to t_n + dt by timeStepWithSubcycling)
 				const amrex::Real a_cosmo_half = scaleFactorAt(cur_time + 0.5 * dt_[0]);
@@ -1686,10 +1675,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 			if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
 				kickParticlesAllLevels(dt_[0]);
 			}
-			// Post-kick Hubble drag: v *= a_half / a_new  (2nd half of Strang split)
-			// Uses the same a_half_ cached before the hydro advance for bitwise consistency.
+			// 2nd half of the expansion operator (after the 2nd kick); cur_time is still t_n here
 			if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-				particleCosmologyPostKick(dt_[0]);
+				particleRegister_.applyHubbleDragAllLevels(finest_level, scaleFactorAt(cur_time + 0.5 * dt_[0]), scaleFactorAt(cur_time + dt_[0]));
 			}
 
 			// Stellar evolution and SN deposition; only apply to star particles

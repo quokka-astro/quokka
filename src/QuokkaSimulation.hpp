@@ -274,10 +274,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	quokka::cosmology::ScaleFactorTable scaleFactorTable_;
 	amrex::Real comovingMeanDensity_ = 0.0;
 	amrex::Real cosmologyDtLimit_ = Physics_Traits<problem_t>::cosmology_dt_limit;
-	// a_half_ = a(t_n + dt/2): cached by particleCosmologyComputeHalfStep() before the hydro
-	// advance so that the drift and the Strang-split post-kick drag can both use the same
-	// bitwise-identical midpoint scale factor.
-	amrex::Real a_half_ = 1.0;
 
 #if AMREX_SPACEDIM == 3
 	// a(t) from the table: the caller passes the time of the state it works on
@@ -297,34 +293,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 			return scaleFactorTable_.ScaleFactorAt(tNew_[0]);
 		}
 		return 1.0;
-	}
-
-	// a_half_ = a(t_n + dt/2) from the table; tNew_[0] = t_n here (called before timeStepWithSubcycling)
-	void particleCosmologyComputeHalfStep(amrex::Real dt) override
-	{
-		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			a_half_ = scaleFactorTable_.ScaleFactorAt(tNew_[0] + 0.5 * dt);
-		}
-	}
-
-	// Pre-kick Hubble drag: v_pec *= a(t_n) / a(t_n + dt/2)  (1st half of the expansion operator)
-	// tNew_[0] = t_n here: called before timeStepWithSubcycling
-	void particleCosmologyPreKick(amrex::Real /*dt*/) override
-	{
-		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			const amrex::Real a_old = scaleFactorTable_.ScaleFactorAt(tNew_[0]);
-			this->particleRegister_.applyHubbleDragAllLevels(this->finest_level, a_old, a_half_);
-		}
-	}
-
-	// Post-kick Hubble drag: v_pec *= a(t_n + dt/2) / a(t_n + dt)  (2nd half of the expansion operator)
-	// tNew_[0] = t_n + dt here: advanced by timeStepWithSubcycling (tNew_[lev] += dt_[lev]) before the level update
-	void particleCosmologyPostKick(amrex::Real /*dt*/) override
-	{
-		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			const amrex::Real a_new = scaleFactorTable_.ScaleFactorAt(tNew_[0]);
-			this->particleRegister_.applyHubbleDragAllLevels(this->finest_level, a_half_, a_new);
-		}
 	}
 #endif // AMREX_SPACEDIM == 3
 
@@ -1107,7 +1075,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 
 		// --- cosmology guards: runtime options not consistent with a single global scale factor ---
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
-						 "Cosmology requires amr.max_level = 0: a_half_ and the particle hooks use the coarse time tNew_[0].");
+						 	 "Cosmology requires amr.max_level = 0: the particle KDK and getCosmologyScaleFactor use the coarse time (no per-level dtau yet).");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(this->restart_chkfile.empty(),
 						 "Restart is not supported with cosmology: the scale factor is not read back from the checkpoint.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Conduction is not supported with cosmology.");
