@@ -33,7 +33,7 @@ max_walltime = "8:30:00"  # stop before host-memory growth OOMs (job 54146708 OO
 
 do_reflux = 1
 stop_time = 2.9006e14 # 5 t_cc (t_cc = sqrt(chi) R0 / v_wind = 5.801e13 s = 1.84 Myr), ~9.2 Myr
-plotfile_interval = 200
+plotfile_interval = -1  # no step-based plotfiles; written every plottime_interval instead
 checkpoint_interval = 100
 
 cooling.enabled = 1
