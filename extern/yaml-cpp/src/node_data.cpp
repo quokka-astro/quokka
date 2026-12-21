@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iterator>
+#include <new>
 #include <sstream>
 
 #include "yaml-cpp/exceptions.h"
@@ -16,8 +17,11 @@ namespace detail {
 YAML_CPP_API std::atomic<size_t> node::m_amount{0};
 
 const std::string& node_data::empty_scalar() {
-  static const std::string svalue;
-  return svalue;
+  // We want the return value to be lazy-initialized static storage, but without
+  // a spurious atexit handler that destroys it at program shutdown.
+  alignas(std::string) static unsigned char storage[sizeof(std::string)];
+  static const std::string* result = new (storage) std::string();
+  return *result;
 }
 
 node_data::node_data()
@@ -203,7 +207,8 @@ void node_data::insert(node& key, node& value,
       throw BadSubscript(m_mark, key);
   }
 
-  insert_map_pair(key, value);
+  // NodeBuilder, the only caller, checks for duplicate keys.
+  insert_map_pair(key, value, true);
 }
 
 // indexing
@@ -320,7 +325,7 @@ void node_data::convert_sequence_to_map(const shared_memory_holder& pMemory) {
 
     node& key = pMemory->create_node();
     key.set_scalar(stream.str());
-    insert_map_pair(key, *m_sequence[i]);
+    insert_map_pair(key, *m_sequence[i], true);  // index keys are unique
   }
 
   reset_sequence();

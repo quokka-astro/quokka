@@ -3,7 +3,7 @@
 This directory is a trimmed, vendored copy of [yaml-cpp](https://github.com/jbeder/yaml-cpp),
 replacing the former git submodule.
 
-- Upstream commit: `1e0876c671268661deb2628040e3959e1e9d6e69` (`yaml-cpp-0.9.0-74-g1e0876c`, 2026-09-17)
+- Upstream commit: `742e80088f54363dd908fff7bb19649915afe54c` (`yaml-cpp-0.9.0-84-g742e800`, 2026-12-03)
 - Every file kept from upstream is unmodified, except:
   - `CMakeLists.txt`: a minimal replacement that builds a static `yaml-cpp::yaml-cpp` target.
   - `src/fptostring.cpp`: `jkj::dragonbox::to_decimal` is replaced by a small `ToDecimal` helper built on
