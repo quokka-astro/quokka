@@ -1257,7 +1257,9 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::computeMaxSignal
 		}
 	}
 	if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-		max_signal_speed_[level].mult(1.0 / a_now_);
+		// comoving grid: the signal crosses (|v| + c_s) / a comoving lengths per unit time; a at the level time (step start)
+		const amrex::Real a = scaleFactorTable_.ScaleFactorAt(tNew_[level]);
+		max_signal_speed_[level].mult(1.0 / a);
 	}
 
 	// diffusive CFL constraint for Ohmic resistivity: dt <= cfl * dx^2 / (2*eta)
@@ -2880,7 +2882,7 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 	}
 }
 
-template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(int lev, amrex::Real /*time*/, amrex::Real dt_actual) -> bool
+template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(int lev, const amrex::Real time, amrex::Real dt_actual) -> bool
 {
 	// check whether dt_actual would violate CFL condition using the post-update hydro state
 
@@ -2890,9 +2892,10 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(in
 	amrex::ParallelDescriptor::ReduceRealMax(max_signal);
 
 	// comoving coordinates: the signal crosses (|v| + c_s) / a comoving lengths per unit time,
-	// consistent with the 1/a rescaling of max_signal_speed_ in computeMaxSignalLocal
+	// a at the end of the update (same expression as t_end of the reverse Strang half step)
 	if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-		max_signal = max_signal / a_now_;
+		const amrex::Real a = scaleFactorTable_.ScaleFactorAt(time + dt_actual);
+		max_signal = max_signal / a;
 	}
 
 	// compute dt_cfl
