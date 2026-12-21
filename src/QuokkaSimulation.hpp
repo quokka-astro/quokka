@@ -2178,7 +2178,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::fillPoissonRhsAt
 	if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
 		// Comoving Poisson equation: nabla^2 phi = 4*pi*G * (rho_c - rho_bar_c) / a
 		// rho_c is the comoving density stored in the state, rho_bar_c is the mean.
-		const amrex::Real a_cosmo = a_now_;
+		// a at the time of the gas state used in the rhs (tNew_[lev]: t_n + dt after the advance, t_init/t_restart at setup)
+		const amrex::Real a_cosmo = scaleFactorTable_.ScaleFactorAt(tNew_[lev]);
 		const amrex::Real rho_mean_cosmo = comovingMeanDensity_;
 		amrex::ParallelFor(rhs_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 			amrex::Real const rho = state[bx](i, j, k, HydroSystem<problem_t>::density_index);
@@ -2205,8 +2206,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::applyPoissonGrav
 	auto const &phi = phi_mf.const_arrays();
 	auto state = state_new_cc_[lev].arrays();
 
-	// comoving coordinates: peculiar acceleration g_pec = -nabla_x phi / a (a = 1 without cosmology: x / (dx * 1.0) == x / dx bitwise)
-	const amrex::Real a_cosmo = Physics_Traits<problem_t>::is_cosmology_enabled ? a_now_ : 1.0;
+	// comoving coordinates: peculiar acceleration g_pec = -nabla_x phi / a, a at the time of state_new_cc_ (a = 1 without cosmology)
+	const amrex::Real a_cosmo = Physics_Traits<problem_t>::is_cosmology_enabled ? scaleFactorTable_.ScaleFactorAt(tNew_[lev]) : 1.0;
 
 	// Boris correction: the impulse rho g dt goes to (rho + rho_A) u, with the rho_A of the step just taken, so a
 	// corrected cell is accelerated by g / gamma_A, as by the pressure gradient (see quokka::boris::SourceVelocity)
