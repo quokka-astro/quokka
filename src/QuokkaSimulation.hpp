@@ -1106,7 +1106,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 
 		// --- cosmology guards: runtime options not consistent with a single global scale factor ---
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
-						 	  "Cosmology requires amr.max_level = 0: a_half_ and the particle hooks use the coarse time tNew_[0].");
+						 "Cosmology requires amr.max_level = 0: a_half_ and the particle hooks use the coarse time tNew_[0].");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(this->restart_chkfile.empty(),
 						 "Restart is not supported with cosmology: the scale factor is not read back from the checkpoint.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Conduction is not supported with cosmology.");
