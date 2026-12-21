@@ -284,16 +284,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 		}
 		return 1.0;
 	}
-
-	// callers (particle CFL and first kick at t_n; Poisson deposit and second kick at t_n + dt) run at
-	// coarse sync points, where tNew_[0] is the time of the state they use.
-	auto getCosmologyScaleFactor() const -> amrex::Real override
-	{
-		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			return scaleFactorTable_.ScaleFactorAt(tNew_[0]);
-		}
-		return 1.0;
-	}
 #endif // AMREX_SPACEDIM == 3
 
 	// member functions
@@ -1076,7 +1066,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		// --- cosmology guards: runtime options not consistent with a single global scale factor ---
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
 		    max_level == 0,
-		    "Cosmology requires amr.max_level = 0: the particle KDK and getCosmologyScaleFactor use the coarse time (no per-level dtau yet).");
+				 "Cosmology requires amr.max_level = 0: the particle KDK uses the coarse dt and time (no per-level dtau yet).");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(this->restart_chkfile.empty(),
 						 "Restart is not supported with cosmology: the scale factor is not read back from the checkpoint.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Conduction is not supported with cosmology.");

@@ -319,9 +319,7 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 
 	// Particle cosmology hooks
 	// scaleFactorAt(t)          : a(t) from the scale factor table (1.0 without cosmology); the caller passes the time of the state
-	// getCosmologyScaleFactor() : a(t) at the coarse time tNew_[0]
 	virtual auto scaleFactorAt(amrex::Real /*t*/) const -> amrex::Real { return 1.0; }
-	virtual auto getCosmologyScaleFactor() const -> amrex::Real { return 1.0; }
 
 #endif // AMREX_SPACEDIM == 3
 	virtual void computeBeforeTimestep() = 0;
@@ -1400,7 +1398,7 @@ template <typename problem_t> auto AMRSimulation<problem_t>::computeTimestepAtLe
 			// Comoving CFL: |v_pec| * dt / a <= CFL * dx  =>  dt <= CFL * a * dx / |v_pec|
 			// Without the factor a, particles can drift up to dx/a per step (100x too far at a=0.01).
 			if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-				const amrex::Real a_cfl = getCosmologyScaleFactor(); // a_old at timestep start
+				const amrex::Real a_cfl = scaleFactorAt(tNew_[lev]); // a at the level time (step start)
 				particle_dt.value = particleCflNumber_ * a_cfl * (dx_min / max_particle_speed.value);
 			} else {
 				particle_dt.value = particleCflNumber_ * (dx_min / max_particle_speed.value);
@@ -1937,7 +1935,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::calculateGpotAllLev
 				}
 
 				// deposit mass into temporary buffer
-				const amrex::Real a_cosmo = getCosmologyScaleFactor(); // a at the time of the Poisson solve
+				// a at the coarse time: the deposit is done once for all levels, at a synchronization point (after the drift, or at setup)
+				const amrex::Real a_cosmo = scaleFactorAt(tNew_[0]);
 				particleRegister_.depositMass(amrex::GetVecOfPtrs(rhs_buffer), finest_level, Gconst_, a_cosmo);
 
 				// apply roundoff to buffer before adding to rhs
@@ -2248,9 +2247,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 		amrex::Gpu::streamSynchronize();
 
 		// accel_cc is guaranteed to be free of NaN as long as phi_extended does not contain NaN.
-
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			accel_cc.mult(1.0 / getCosmologyScaleFactor());
+			// a at the level time: t_n for the 1st kick, t_n + dt for the 2nd (tNew_ is advanced in between)
+			accel_cc.mult(1.0 / scaleFactorAt(tNew_[lev]));
 		}
 		// Kick particles using the acceleration field
 		particleRegister_.kickParticlesAtLevel(lev, dt, accel_cc);
