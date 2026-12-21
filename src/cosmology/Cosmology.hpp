@@ -49,7 +49,6 @@
 #include "AMReX_REAL.H"
 
 #include "hydro/hydro_system.hpp"
-#include "math/ODEIntegrate.hpp"
 #include "physics_info.hpp"
 #include "util/fundamental_constants.hpp"
 
@@ -91,55 +90,6 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto HubbleFactor(amrex::Real a, Cosmol
 	const amrex::Real E2 = cosmo.Omega_r / a4 + cosmo.Omega_m / a3 + Omega_k / a2 + cosmo.Omega_L;
 	// std::max guards against sqrt of a tiny negative number from floating-point round-off
 	return std::sqrt(std::max(E2, static_cast<amrex::Real>(0.0)));
-}
-
-/// @brief Evolve the scale factor a(t) from a_old to a_old+dt using an adaptive (according to the
-/// relative error) RK12 (Heun and Euler)
-///
-/// \param a_old        Starting scale factor
-/// \param dt           Time interval to integrate over
-/// \param cosmo        Cosmology parameters
-/// \return             New scale factor a(t+dt)
-
-// Definition of the functor for the ODE
-struct FriedmannRhsFunctor {
-	// Data member for the ODE
-	CosmologyParams const &cosmo;
-
-	// Constructor (explicit to prevent accidental data conversion)
-	AMREX_GPU_HOST_DEVICE explicit FriedmannRhsFunctor(CosmologyParams const &cosmo_in) : cosmo(cosmo_in) {}
-
-	// Functor for the Friedmann rhs: overloading of the () operator:
-	// t is the current time
-	// y_data is the input current status
-	// y_rhs is the output, the derivative dy/dt
-	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto operator()(amrex::Real /* t */, quokka::valarray<amrex::Real, 1> const &y_data,
-								 quokka::valarray<Real, 1> &y_rhs) const -> int
-	{
-		const amrex::Real a = y_data[0];		  // initial scale factor value from the state vector
-		y_rhs[0] = a * cosmo.H0 * HubbleFactor(a, cosmo); // da/dt = a * H(a)
-		return 0;
-	}
-};
-
-/// [[nodiscard]]: the compiler warns if the caller discards the return value.
-// Evolve the scale factor solving the Friedmann equation
-[[nodiscard]] inline auto evolveScaleFactor(amrex::Real a_old, amrex::Real dt, CosmologyParams const &cosmo) -> amrex::Real
-{
-
-	// Check the scale factor is not negative
-	AMREX_ASSERT_WITH_MESSAGE(a_old > 0.0, "Scale factor a_old must be positive!");
-
-	// Inputs for the integrator
-	FriedmannRhsFunctor rhs(cosmo);
-	quokka::valarray<amrex::Real, 1> y = {a_old};
-	quokka::valarray<amrex::Real, 1> abstol = {1.0e-12 * a_old}; // absolute tolerance
-	const amrex::Real rtol = 1.0e-8;			     // relative tolerance
-
-	int steps_taken = 0; // counter of the substeps to cover the integration dt
-	rk_adaptive_integrate(rhs, 0, y, dt, rtol, abstol, steps_taken);
-
-	return y[0]; // new scale factor a(t+dt)
 }
 
 /// @brief Apply cosmological source terms (Hubble drag + expansion cooling) over [a_old, a_new]
