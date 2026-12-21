@@ -10,7 +10,7 @@ replacing the former git submodule.
     C++17 `std::to_chars`, so `src/contrib/dragonbox.h` (4200 lines) is not vendored. The rest of the
     formatting logic is unchanged, and output was verified byte-identical to upstream on ~13M values.
     Reapply this change when updating.
-- Removed from upstream: tests, docs, tools (`util/`), `src/contrib/` (graph builder, dragonbox), `Clone()` (`src/node.cpp`),
+- Removed from upstream: tests, docs, tools (`util/`), `src/contrib/` (graph builder, dragonbox),
   install/packaging CMake, Bazel files, and repository metadata.
 - Quokka needs both the parser (reading inputs) and the emitter (writing `metadata.yaml`),
   so both are kept.
