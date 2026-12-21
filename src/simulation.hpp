@@ -1677,7 +1677,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 			}
 			// 2nd half of the expansion operator (after the 2nd kick); cur_time is still t_n here
 			if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-				particleRegister_.applyHubbleDragAllLevels(finest_level, scaleFactorAt(cur_time + 0.5 * dt_[0]), scaleFactorAt(cur_time + dt_[0]));
+				particleRegister_.applyHubbleDragAllLevels(finest_level, scaleFactorAt(cur_time + 0.5 * dt_[0]),
+									   scaleFactorAt(cur_time + dt_[0]));
 			}
 
 			// Stellar evolution and SN deposition; only apply to star particles
