@@ -5,12 +5,13 @@
 # *****************************************************************
 # Problem size and geometry
 # *****************************************************************
-# The cloud (radius R0 = 545 pc, set in testWindCloud.cpp) is centred at the origin, as in FLASH's KHblob:
-# 4 R0 from the inflow boundary (z = -4 R0) and 8 R0 from the outflow boundary (z = 8 R0).
+# Domain 1500 x 1500 x 3000 pc (x, y, z; the wind blows along z), as in Brueggen et al. (2023).
+# The cloud (radius R0 = 100 pc, set in testWindCloud.cpp) is centred at the origin: x, y = -750 .. 750 pc, and
+# z = -400 .. 2600 pc, i.e. 4 R0 from the inflow boundary and 26 R0 from the outflow boundary.
 # Boundary conditions are set in problem_main() (inflow at z-lo, outflow elsewhere), not via quokka.bc.
 # The magnetic field is held at its uniform value (windcloud.B_uG, windcloud.field_orientation) on the inflow boundary.
-geometry.prob_lo = [-1.345355425e+22, -1.345355425e+22, -6.726777127e+21]
-geometry.prob_hi = [1.345355425e+22, 1.345355425e+22, 1.345355425e+22]
+geometry.prob_lo = [-2.3142581861e+21, -2.3142581861e+21, -1.2342710326e+21]  # -750, -750, -400 pc
+geometry.prob_hi = [2.3142581861e+21, 2.3142581861e+21, 8.0227617119e+21]    # 750, 750, 2600 pc
 geometry.is_periodic = [0, 0, 0]
 
 # *****************************************************************
@@ -21,8 +22,8 @@ amr.v = 1  # verbosity in Amr
 # *****************************************************************
 # Resolution and refinement
 # *****************************************************************
-amr.n_cell = [64, 64, 48]  # 136.25 pc base cells
-amr.max_level = 4          # 136.25/2^4 = 8.52 pc finest
+amr.n_cell = [256, 256, 512]  # root grid: 5.86 pc cells (17 per cloud radius)
+amr.max_level = 2             # 5.86/2^2 = 1.46 pc finest (68 cells per cloud radius)
 amr.blocking_factor = 16   # grid size must be divisible by this; 16 = 2 x FLASH's 8-cell blocks (required by refineGrid)
 amr.n_error_buf = 0        # required: FLASH's 2-cell error halo is applied in refineGrid(); a buffer would leak tags past FLASH's derefine rules
 amr.grid_eff = 1.0         # refine exactly the tagged FLASH blocks, as PARAMESH does (lower = fewer, larger boxes, some extra refinement)

@@ -53,8 +53,8 @@ const double n_cloud_mean = 1.0; // cm^-3
 const double cloud_profile_steepness = 10.0;
 AMREX_GPU_MANAGED double rho_cloud = NAN; // central cloud density (g/cm^3), set in problem_main()
 AMREX_GPU_MANAGED double P_eq = NAN;	  // uniform initial pressure, P(rho_cloud, Tcloud), set in problem_main()
-// initial cloud centre (0, 0, z_cloud): at the origin, 4 R0 from the inflow boundary and 8 R0 from the outflow
-// boundary, as in FLASH's KHblob (where the cloud starts at y = 0 in a domain y = -4R .. 8R)
+// initial cloud centre (0, 0, z_cloud): at the origin, 4 R0 (400 pc) from the inflow boundary, with the domain
+// (geometry.prob_lo / prob_hi in the input file) extending 26 R0 downstream
 const double z_cloud = 0.0;
 const double Tracer = 1.; // tracer content per volume
 
