@@ -43,7 +43,7 @@ namespace detail
 // Integral of m^(-1-p) over [m, m+width]. Retain the width even when m+width rounds to m.
 inline auto powerIntegral(double m, double width, double p) -> double { return -std::pow(m, -p) * std::expm1(-p * std::log1p(width / m)) / p; }
 
-// Linear lifetimes and ejecta within one mass bin. Integrate the two interpolation weights
+// Interpolate log lifetime in log mass and gross ejecta in mass. Integrate the two weights
 // once for all isotopes. Only stars with lifetimes in (begin, end] contribute.
 inline void addBin(Model const &low, Model const &high, double begin, double end, Ejecta &out)
 {
@@ -53,9 +53,13 @@ inline void addBin(Model const &low, Model const &high, double begin, double end
 		return;
 	}
 	const double dm = high.initialMass - low.initialMass;
-	const double dt = low.lifetime - high.lifetime;
-	const double width = dm * ((last - first) / dt);
-	const double m = low.initialMass + dm * ((low.lifetime - last) / dt);
+	// m(t) is proportional to t^(-beta). Compute small mass differences directly,
+	// including the gaps to both bin edges, to retain precision for short steps.
+	const double beta = std::log(high.initialMass / low.initialMass) / std::log(low.lifetime / high.lifetime);
+	const double lowerGap = low.initialMass * std::expm1(beta * std::log1p((low.lifetime - last) / last));
+	const double upperGap = -high.initialMass * std::expm1(-beta * std::log1p((first - high.lifetime) / high.lifetime));
+	const double m = low.initialMass + lowerGap;
+	const double width = m * std::expm1(beta * std::log1p((last - first) / first));
 
 	// Kroupa (2001), continuous at 0.5 solar masses, normalized to the entire birth mass over [0.1,100].
 	static const double formed = (std::pow(0.5, 0.7) - std::pow(0.1, 0.7)) / 0.7 + 0.5 * powerIntegral(0.5, 99.5, 0.3);
@@ -64,8 +68,8 @@ inline void addBin(Model const &low, Model const &high, double begin, double end
 	const double offset =
 	    width < 1.e-4 * m ? width * (0.5 - (2.3 / 12.) * (width / m) * (1. - 0.5 * width / m)) : powerIntegral(m, width, 0.3) / number - m;
 	const double scale = 0.5 * number / formed;
-	const double left = scale * ((first - high.lifetime) / dt + (width - offset) / dm);
-	const double right = scale * ((low.lifetime - last) / dt + offset / dm);
+	const double left = scale * (upperGap + (width - offset)) / dm;
+	const double right = scale * (lowerGap + offset) / dm;
 	out.mass += left * low.ejecta.mass + right * high.ejecta.mass;
 	for (std::size_t i = 0; i < out.isotopes.size(); ++i) {
 		out.isotopes[i] += left * low.ejecta.isotopes[i] + right * high.ejecta.isotopes[i];
@@ -110,6 +114,37 @@ inline auto selectColumns(std::vector<std::string> const &species, std::vector<s
 		}
 		columns.push_back(index);
 	}
+	return {};
+}
+
+// Integrate models in increasing initial mass and decreasing lifetime order.
+inline auto integrate(std::vector<Model> const &models, double begin, double end, double metallicity, double birthMass, double availableMass, Ejecta &out)
+    -> std::string
+{
+	if (models.empty()) {
+		return "Load a K16 table before calculating returns";
+	}
+	const bool validAges = begin >= models.back().lifetime && begin <= end && end <= models.front().lifetime;
+	if (metallicity != 0.014 || !validAges) {
+		return "K16 requires Z = 0.014 and ordered ages within the tabulated lifetimes";
+	}
+	const bool validMasses = std::isfinite(birthMass) && birthMass > 0. && availableMass >= 0. && availableMass <= birthMass;
+	if (!validMasses) {
+		return "Invalid stellar mass budget";
+	}
+	Ejecta release;
+	release.isotopes.resize(models.front().ejecta.isotopes.size());
+	for (std::size_t i = 1; i < models.size(); ++i) {
+		addBin(models[i - 1], models[i], begin, end, release);
+	}
+	release.mass *= birthMass;
+	if (!(release.mass <= availableMass)) {
+		return "AGB return exceeds available stellar mass";
+	}
+	for (auto &value : release.isotopes) {
+		value *= birthMass;
+	}
+	out = std::move(release);
 	return {};
 }
 } // namespace detail
@@ -178,31 +213,7 @@ class K16
 	/// A caller that needs returns per unit formed mass can pass one for both masses.
 	[[nodiscard]] auto returns(double begin, double end, double metallicity, double birthMass, double availableMass, Ejecta &out) const -> std::string
 	{
-		if (models_.empty()) {
-			return "Load a K16 table before calculating returns";
-		}
-		const bool validAges = begin >= 300. * quokka::Myr_in_s && begin <= end && end <= 12185. * quokka::Myr_in_s;
-		if (metallicity != 0.014 || !validAges) {
-			return "K16 requires Z = 0.014 and ages in [300,12185] Myr";
-		}
-		const bool validMasses = std::isfinite(birthMass) && birthMass > 0. && availableMass >= 0. && availableMass <= birthMass;
-		if (!validMasses) {
-			return "Invalid stellar mass budget";
-		}
-		Ejecta release;
-		release.isotopes.resize(models_.front().ejecta.isotopes.size());
-		for (std::size_t i = 1; i < models_.size(); ++i) {
-			detail::addBin(models_[i - 1], models_[i], begin, end, release);
-		}
-		release.mass *= birthMass;
-		if (!(release.mass <= availableMass)) {
-			return "AGB return exceeds available stellar mass";
-		}
-		for (auto &value : release.isotopes) {
-			value *= birthMass;
-		}
-		out = std::move(release);
-		return {};
+		return detail::integrate(models_, begin, end, metallicity, birthMass, availableMass, out);
 	}
 
       private:

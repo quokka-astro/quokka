@@ -503,11 +503,15 @@ does not update particles or deposit mass on a grid.
 Call `load(path, names)` once with the desired isotopes in output order.
 Names are case insensitive. An empty list requests total mass alone.
 Then call `returns(begin, end, metallicity, birthMass, availableMass, out)`
-with ages in seconds between 300 and 12185 Myr. Both functions return an
-empty string on success. An error leaves the previous table or output intact.
+with ages in seconds within the model lifetimes (282 to 12186 Myr). A caller
+starting at 300 Myr omits the ejecta released between 282 and 300 Myr.
+Both functions return an empty string on success. An error leaves the
+previous table or output intact.
 
 The calculation integrates gross ejecta from stars dying in `(begin, end]`.
-Lifetimes and ejecta vary linearly with initial mass between adjacent models.
+Between adjacent models, log lifetime varies linearly with log initial mass.
+This power law sets the mass limits of each integral. Gross ejecta vary
+linearly with initial mass. The rate can change at model boundaries.
 The [Kroupa (2001)](https://arxiv.org/abs/astro-ph/0009005) IMF has number
 slopes of -1.3 and -2.3 on either side of 0.5 solar masses. Its normalization
 uses the full birth mass over 0.1 to 100 solar masses. The remaining stellar
@@ -518,8 +522,10 @@ part of that gas.
 
 ### Preparing the optional K16 test
 
-The default `AGBReturns` test checks the integral and isotope ordering without
-external data. To run the additional `AGBReturns_K16` test, obtain the
+The default `AGBReturns` test checks the integral, lifetime bounds, mass
+budget and isotope ordering with synthetic models. `AGBReturns_RejectCorrupt`
+checks that a file of the expected size with an incorrect checksum fails to
+load. To run the additional `AGBReturns_K16` test, obtain the
 [SLUG2 model directory](https://bitbucket.org/krumholz/slug2/src/54b30fb6d10f475b8de51a2410d346eb8c595a0e/lib/yields/AGB_Karakas16/z014models/)
 and extract `yield_z014.dat` from [Table 7](https://content.cld.iop.org/journals/0004-637X/825/1/26/revision1/apjaa23d9_table7.tar.gz)
 of [Karakas & Lugaro (2016)](https://arxiv.org/abs/1604.02178).
