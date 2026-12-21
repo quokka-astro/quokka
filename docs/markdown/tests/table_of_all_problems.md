@@ -23,11 +23,11 @@ This table lists all test problems in the Quokka codebase. The acronyms used are
 | DustAdvection3D                   | 3   | ✅     | ❌   | ❌                 | ❌       | ❌                         | ❌              |
 | DustDampedGyromotion              | 3   | ✅     | ✅   | ❌                 | ❌       | ❌                         | ❌              |
 | DustDamping                       | 1   | ✅     | ❌   | ❌                 | ❌       | ❌                         | ❌              |
+| DustDampingAndDriftMHD            | 3   | ✅     | ✅   | ❌                 | ❌       | ❌                         | ❌              |
 | DustDampingIteration              | 1   | ✅     | ❌   | ❌                 | ❌       | ❌                         | ❌              |
 | DustDampingIterationMHDZeroCharge | 3   | ✅     | ✅   | ❌                 | ❌       | ❌                         | ❌              |
 | DustDampingMHDZeroB               | 3   | ✅     | ✅   | ❌                 | ❌       | ❌                         | ❌              |
 | DustDampingWithExternalForce      | 1   | ✅     | ❌   | ❌                 | ❌       | ❌                         | ❌              |
-| DustHallPedersenDrift             | 3   | ✅     | ✅   | ❌                 | ❌       | ❌                         | ❌              |
 | DustLorentzShock                  | 3   | ✅     | ✅   | ❌                 | ❌       | ❌                         | ❌              |
 | DustMagnetizedRDI                 | 3   | ✅     | ✅   | ❌                 | ❌       | ❌                         | ❌              |
 | DustSoundwave                     | 1   | ✅     | ❌   | ❌                 | ❌       | ❌                         | ❌              |

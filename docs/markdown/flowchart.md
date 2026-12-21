@@ -42,7 +42,7 @@ partition "AMRSimulation::evolve() — main time loop" {
         when is_hydro_enabled)
       end note
       repeat
-        :addStrangSplitSourcesWithBuiltin(dt/2)\n• Cooling (resampled table, if enabled)\n• Chemistry / nuclear burn (if enabled)\n• Turbulence driving (if enabled && t < t_stop)\n• Dust drag (if enabled)\n• addStrangSplitSources() //[user hook]//;
+        :addStrangSplitSourcesWithBuiltin(dt/2)\n• GSD collisions (if enabled)\n• Dust drag and optional Lorentz force (if enabled)\n• Cooling (resampled table, if enabled)\n• Chemistry / nuclear burn (if enabled)\n• Turbulence driving (if enabled && t < t_stop)\n• Conduction (if enabled)\n• addStrangSplitSources() //[user hook]//;
         if (is_hydro_enabled?) then (yes)
           :fillBoundaryConditions();
           :**RK2-SSP Stage 1** — forward Euler flux update → state_inter;
@@ -51,7 +51,7 @@ partition "AMRSimulation::evolve() — main time loop" {
         else (no)
           :Copy state old→new //(no advection)//;
         endif
-        :addStrangSplitSourcesWithBuiltin(dt/2) //(same sub-steps as above)//;
+        :addStrangSplitSourcesWithBuiltin(dt/2) //(same sub-steps in reverse order)//;
       repeat while (advance failed?) is (yes)
       -> no;
 

@@ -169,22 +169,22 @@ VODE's built-in defaults (~1e-10) are unusably tight for photochemistry and will
 
 ## Dust
 
-These parameters are read in the `QuokkaSimulation<problem_t>::readParmParse()` function in `src/QuokkaSimulation.hpp`, except for optional Kwok stopping-time grain parameters that are read by problem setups that opt into `quokka::dust::readDustGrainParams`.
+See the [dust source integrator](dust_module.md#time-integrator) for scheme selection, energy weights and convergence criteria. Scheme names are case-sensitive. All three iteration tolerances must be finite and positive.
 
-| Parameter Name                     | Type          | Default        | Description                                                                                                                                       |
-|------------------------------------|---------------|----------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
-| dust.enable_coefficient_iteration  | Boolean (0/1) | `0` (Disabled) | If set to 1, iterates state-dependent stopping-time and charge coefficients at both GIRK stages.                                                  |
-| dust.picard_alpha_rtol             | Float         | `1e-6`         | Relative convergence tolerance for the reciprocal stopping time \\(\alpha=1/t_{\mathrm{s}}\\) at each GIRK stage. Must be positive.              |
-| dust.picard_charge_atol            | Float         | `1e-12`        | Absolute convergence tolerance for \\(\xi\\) at each GIRK stage; used only when the magnetic field is nonzero. Must be positive.                |
-| dust.picard_charge_rtol            | Float         | `1e-6`         | Relative convergence tolerance for \\(\xi\\), scaled by its value from the current Picard iterate. Must be positive.                             |
-| dust.picard_max_iterations         | Integer       | `20`           | Maximum number of coefficient iterations per dust source update. Must be a positive integer. A nonconverged cell emits a warning and uses the final iterate. |
-| dust.omega_drag_heating            | Float         | `1.0`          | Controls the fraction of aerodynamic drag dissipation deposited as gas internal energy in the dust source update.                              |
-| dust.omega_gyro_residual           | Float         | `0.0`          | Controls deposition of the gyrofrequency-dependent part of the discrete RK energy residual in `computeDustDragAndLorentz`.                       |
-| dust.resolved_rk_scheme            | String        | `GL4`          | Selects the GIRK coefficients in resolved branch used by the dust source update. Supported values are `TP2025`, `GL4`, and `Midpoint`. At present this only affects `DustSources::computeDustDragAndLorentz`; `DustSources::computeDustDrag` is not affected. |
-| dust.print_iteration_counts        | Boolean (0/1) | `0` (Disabled) | If set to 1, prints dust drag or dust drag-plus-Lorentz iteration counts for debugging.                                                          |
-| dust.density_floor                 | Float         | `0.0`          | The minimum dust density value allowed in the simulation. Enforced through EnforceLimits.                                                        |
-| dust.grain_radius                  | Float or list | Problem default | Optional dust grain radius values used by problem setups that call the Kwok stopping-time helper. Must contain one value per dust group.         |
-| dust.grain_density                 | Float or list | Problem default | Optional dust grain material density values used by problem setups that call the Kwok stopping-time helper. Must contain one value per dust group. |
+| Parameter Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `dust.girk_scheme` | String | `automatic` | `automatic` selects a tableau independently for each cell at the start of each source half-step. Fixed choices are `GL4`, `T2A1`, `T1A2`, `TP25-R` or `Midpoint`. |
+| `dust.omega_drag` | Float | `1.0` | Weight for RK drag heating and the drag-only energy residual. |
+| `dust.omega_Omega` | Float | `1.0` | Weight for the remaining energy residual, including drag–Lorentz cross terms. |
+| `dust.enable_coefficient_iteration` | Boolean | `false` | Iterate the stopping rate and charge at both GIRK stages. Otherwise freeze them at the start of each half-step. |
+| `dust.coefficient_iteration_alpha_rtol` | Float | `1e-6` | Relative tolerance for the stopping rate. |
+| `dust.coefficient_iteration_charge_atol` | Float | `1e-12` | Absolute tolerance for the dimensionless charge-to-mass ratio. |
+| `dust.coefficient_iteration_charge_rtol` | Float | `1e-6` | Relative tolerance for the dimensionless charge-to-mass ratio. |
+| `dust.coefficient_iteration_limit` | Integer | `20` | Maximum number of iterations per cell per source half-step. Must be positive. Quokka aborts if any cell fails to converge within this limit. |
+| `dust.print_iteration_counts` | Boolean | `false` | Print iteration statistics for each successful dust source update. |
+| `dust.density_floor` | Float | `0.0` | Minimum dust density enforced by `EnforceLimits`. GSD requires zero. |
+| `dust.grain_radius` | Float or list | Problem default | Grain radii for problems using `quokka::dust::readDustGrainParams`. Supply one finite, positive value per group. |
+| `dust.grain_density` | Float or list | Problem default | Grain material densities for the same problems. Supply one finite, positive value per group. |
 
 ### GSD numerical controls
 

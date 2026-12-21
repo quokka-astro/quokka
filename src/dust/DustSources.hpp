@@ -514,11 +514,11 @@ AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::ComputeSourceTimescales(amrex
 
 // Depth-one Anderson acceleration (AA(1)). Use x = (log(alpha), charge) for positive
 // stopping rates, keeping signed charge-to-mass ratios linear.
-// Let G(x) be the transformed coefficients evaluated at the solved stages.
-// For r = G(x) - x and dr = r - r_prev, minimize ||r - beta * dr|| over both stages
+// Let g(x) be the transformed coefficients evaluated at the solved stages.
+// For r = g(x) - x and dr = r - r_prev, minimize ||r - beta * dr|| over both stages
 // and all nonempty dust groups using a single beta:
 //   beta = dot(r, dr) / dot(dr, dr)
-//   x_next = G(x) - beta * (G(x) - G_prev)
+//   x_next = g(x) - beta * (g(x) - g(x_prev))
 template <typename problem_t>
 AMREX_GPU_HOST_DEVICE void DustSources<problem_t>::accelerateCoefficients(StageCoefficients &guess, StageCoefficients const &evaluated,
 									  AndersonHistory &history, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d)
