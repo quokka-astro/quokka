@@ -107,7 +107,40 @@ struct ExternalHeatingRate {
 	}
 };
 
-struct ResampledCoolingFunctor {
+//! \brief Whether the cooling rate is looked up at the hydro EOS's temperature instead of at the gas internal energy.
+//!
+//! The cooling table is indexed by (rho, e_int), and its e_int <-> T relation uses Cloudy's own, temperature-dependent
+//! mean molecular weight. With a non-tabulated hydro EOS (e.g. an ideal gas with a constant mu = 0.6) the same e_int
+//! means a different temperature to the hydro and to the table. A problem can opt in by setting
+//!     static constexpr bool cooling_uses_hydro_temperature = true;
+//! in its EOS_Traits: the cooling step then takes T from the hydro EOS, converts it to the table's e_int at that T
+//! (ComputeEgasFromTgas), and evaluates Lambda(n, T) there, so the gas cools at its own (hydro) temperature. The
+//! temperature floor is likewise applied as a hydro temperature. Off by default (and meaningless with EOSTabulated).
+template <typename problem_t> constexpr auto coolingUsesHydroTemperature() -> bool
+{
+	if constexpr (requires { EOS_Traits<problem_t>::cooling_uses_hydro_temperature; }) {
+		static_assert(!EOS_Traits<problem_t>::cooling_uses_hydro_temperature || !quokka::EOS<problem_t>::is_tabulated,
+			      "cooling_uses_hydro_temperature = true needs a non-tabulated EOS (with EOSTabulated, hydro and table agree already).");
+		return EOS_Traits<problem_t>::cooling_uses_hydro_temperature;
+	} else {
+		return false;
+	}
+}
+
+//! \brief Cooling-table internal energy (erg/cm^3) at which to evaluate the cooling rate for hydro internal energy Eint.
+//! Identity unless coolingUsesHydroTemperature<problem_t>() (see above).
+template <typename problem_t>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto TableEintFromHydroEint(Real const rho, Real const Eint, resampledGpuConstTables const &tables) -> Real
+{
+	if constexpr (coolingUsesHydroTemperature<problem_t>()) {
+		const Real Tgas = quokka::EOS<problem_t>::ComputeTgasFromEint(rho, Eint);
+		return ComputeEgasFromTgas(rho, Tgas, tables);
+	} else {
+		return Eint;
+	}
+}
+
+template <typename problem_t> struct ResampledCoolingFunctor {
 	Real rho;
 	resampledGpuConstTables tables;
 	Real const_heating_rate;
@@ -126,7 +159,7 @@ struct ResampledCoolingFunctor {
 	AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto operator()(Real /*t*/, quokka::valarray<Real, 1> &y_data, quokka::valarray<Real, 1> &y_rhs) const -> int
 	{
 		const Real Eint = y_data[0];
-		y_rhs[0] = resampled_cooling_function(rho, Eint, tables) + const_heating_rate;
+		y_rhs[0] = resampled_cooling_function(rho, TableEintFromHydroEint<problem_t>(rho, Eint, tables), tables) + const_heating_rate;
 		return 0; // success
 	}
 };
@@ -170,14 +203,21 @@ auto computeCooling(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACE
 			const Real rho = state(i, j, k, HydroSystem<problem_t>::density_index);
 			const Real nH = rho * tables.cloudy_H_mass_fraction / C::m_p;			      // unit: cm^-3
 			const Real heating_rate_per_H = const_heating_rate_per_H + external_heating(i, j, k); // unit: erg/s/H
-			const ResampledCoolingFunctor user_rhs(rho, tables, heating_rate_per_H * nH);	      // unit: erg/cm^3/s
+			const ResampledCoolingFunctor<problem_t> user_rhs(rho, tables, heating_rate_per_H * nH);	      // unit: erg/cm^3/s
 
 			// state vector
 			const Real Eint = HydroSystem<problem_t>::ComputeInternalEnergy(state, i, j, k, &state_fc);
 			quokka::valarray<Real, 1> y = {Eint};
 
 			// integration tolerance
-			const Real Eint_floor = (temp_floor > 0.0) ? ComputeEgasFromTgas(rho, temp_floor, tables) : 0.0;
+			Real Eint_floor = 0.0;
+			if (temp_floor > 0.0) {
+				if constexpr (coolingUsesHydroTemperature<problem_t>()) {
+					Eint_floor = quokka::EOS<problem_t>::ComputeEintFromTgas(rho, temp_floor);
+				} else {
+					Eint_floor = ComputeEgasFromTgas(rho, temp_floor, tables);
+				}
+			}
 			const Real abstol_floor = amrex::max(Eint_floor, std::numeric_limits<Real>::min());
 			quokka::valarray<Real, 1> const abstol = {reltol_floor * abstol_floor};
 
@@ -188,7 +228,8 @@ auto computeCooling(amrex::MultiFab &mf, std::array<amrex::MultiFab, AMREX_SPACE
 
 			// check if integration failed
 			if (nsteps >= maxStepsODEIntegrate) {
-				Real const Edot = resampled_cooling_function(rho, Eint, tables) + heating_rate_per_H * nH; // unit: erg/cm^3/s
+				Real const Edot = resampled_cooling_function(rho, TableEintFromHydroEint<problem_t>(rho, Eint, tables), tables) +
+						  heating_rate_per_H * nH; // unit: erg/cm^3/s
 				Real const t_cool = (Edot != 0.0) ? std::abs(Eint / Edot) : std::numeric_limits<Real>::max();
 				printf("max substeps exceeded! rho = %.17e, Eint = %.17e, cooling " // NOLINT
 				       "time = %g, dt = %.17e\n",

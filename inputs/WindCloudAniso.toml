@@ -1,9 +1,14 @@
+# Wind-cloud problem with anisotropic Spitzer conduction along a uniform magnetic field.
+# Same setup as WindCloud.toml (isotropic conduction), except for the conduction and magnetic field inputs.
+# Requires anisotropic_conduction = true in testWindCloud.cpp (which enables MHD).
+
 # *****************************************************************
 # Problem size and geometry
 # *****************************************************************
 # The cloud (radius R0 = 545 pc, set in testWindCloud.cpp) is centred at the origin, as in FLASH's KHblob:
 # 4 R0 from the inflow boundary (z = -4 R0) and 8 R0 from the outflow boundary (z = 8 R0).
 # Boundary conditions are set in problem_main() (inflow at z-lo, outflow elsewhere), not via quokka.bc.
+# The magnetic field is held at its uniform value (windcloud.B_uG, windcloud.field_orientation) on the inflow boundary.
 geometry.prob_lo = [-1.345355425e+22, -1.345355425e+22, -6.726777127e+21]
 geometry.prob_hi = [1.345355425e+22, 1.345355425e+22, 1.345355425e+22]
 geometry.is_periodic = [0, 0, 0]
@@ -19,16 +24,16 @@ amr.v = 1  # verbosity in Amr
 amr.n_cell = [64, 64, 48]  # 136.25 pc base cells
 amr.max_level = 4          # 136.25/2^4 = 8.52 pc finest
 amr.blocking_factor = 16   # grid size must be divisible by this; 16 = 2 x FLASH's 8-cell blocks (required by refineGrid)
-amr.n_error_buf = 0        # FLASH's 2-cell error halo is applied in refineGrid() (required: a buffer would leak tags past FLASH's derefine rules)
+amr.n_error_buf = 0        # required: FLASH's 2-cell error halo is applied in refineGrid(); a buffer would leak tags past FLASH's derefine rules
 amr.grid_eff = 1.0         # refine exactly the tagged FLASH blocks, as PARAMESH does (lower = fewer, larger boxes, some extra refinement)
 amr.max_grid_size = 64
 
-max_walltime = "17:45:00"
+max_walltime = "8:30:00"  # stop before host-memory growth OOMs (job 54146708 OOM-killed at 9.5 h); Slurm limit is 12:00:00
 
 do_reflux = 1
-stop_time = 260.15e13
-plotfile_interval = 20000
-checkpoint_interval = 20000
+stop_time = 7.325e15 # 25 t_cc (t_cc = 2.930e14 s = 9.28 Myr), ~232 Myr
+plotfile_interval = 200
+checkpoint_interval = 100
 
 cooling.enabled = 1
 cooling.read_tables_even_if_disabled = 1
@@ -37,22 +42,29 @@ cooling.hdf5_data_file = "CloudyData_UVB=HM2012_resampled.h5"
 
 cfl = 0.3
 temperature_floor = 10.0
+density_floor = 1.e-30
 
 conduction.enabled = 1
-# anisotropic Spitzer conduction along B (requires anisotropic_conduction = true in testWindCloud.cpp,
-# which also enables MHD and the windcloud.plasmaBeta / windcloud.field_orientation inputs)
-# kappa_par = kappaPar * T^2.5, kappa_perp = kappaPerp * T^2.5, in erg/s/cm/K^3.5
-conduction.kappaPar = 5.6e-8   # along the field
+# anisotropic Spitzer conduction along B: kappa_par = kappaPar * T^2.5, kappa_perp = kappaPerp * T^2.5, in erg/s/cm/K^3.5
+# (requires anisotropic_conduction = true in testWindCloud.cpp; conduction.conductivity_prefactor is not allowed here)
+conduction.kappaPar = 5.6e-8   # along the field: 0.1 x Spitzer (5.6e-7), as conductivity_prefactor in WindCloud.toml
 conduction.kappaPerp = 0.0     # across the field (must be <= kappaPar)
 conduction.flux_limiter_phi = 1
-conduction.safety = 0.8  # dt = safety * dx^2 / (2 * 3 * D)
+conduction.safety = 0.8        # dt_expl = safety * dx^2 / (2 * 3 * D), D from the flux-limited conductivity
+conduction.use_sts = 1          # RKL2 super time stepping, as in WindCloud.toml
+conduction.sts_rmax = 100       # RKL2: level dt <= sts_rmax * dt_expl (as PLUTO's rmax_par); larger = fewer hydro steps, more stages
+conduction.sts_max_stages = 51  # most stages per RKL2 step; a half-step needing more is split into sub-steps
+conduction.sts_max_substeps = 64  # abort only beyond this many sub-steps per half-step
 
 # *****************************************************************
 # Problem parameters (read in problem_main())
 # *****************************************************************
-windcloud.mach = 4.0
-windcloud.plasmaBeta = 100.0             # plasma beta of the wind, beta = P_wind / (B^2 / 2)
-windcloud.field_orientation = "parallel"  # field "parallel" or "perpendicular" to the wind (z) direction
+windcloud.mach = 3.5
+# uniform magnetic field (runtime inputs, no recompile needed)
+# windcloud.beta = 100.0                  # plasma beta of the wind, P_wind / (B^2 / 8 pi); if set, it fixes the
+                                          # field strength and windcloud.B_uG is ignored
+windcloud.B_uG = 0.1                      # field strength in microgauss (code units: B0 = B_uG * 1e-6 / sqrt(4 pi))
+windcloud.field_orientation = "parallel"  # "parallel" (B along z, the wind direction) or "perpendicular" (B along x)
 do_frame_shift = 1  # shift to the cloud's centre-of-mass frame each coarse step
 
 # *****************************************************************
@@ -62,7 +74,9 @@ derived_vars = ["temperature"]
 
 plottime_interval = "1*Myr"
 
-quokka.diagnostics = ["slice_x", "slice_z", "proj"]
+# slice_x (the y-z plane) and slice_y (the x-z plane) both contain the wind direction; for a perpendicular field
+# (along x), only slice_y contains the field lines (and shows their draping around the cloud)
+quokka.diagnostics = ["slice_x", "slice_y", "proj"]
 
 quokka.slice_x.type = "DiagFramePlane"
 quokka.slice_x.file = "slicex_plt"
@@ -71,15 +85,15 @@ quokka.slice_x.center = 0.0              # x midplane (passes through the cloud 
 quokka.slice_x.time_int = "1*Myr"
 quokka.slice_x.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1", "x-BField", "y-BField", "z-BField"]
 
-quokka.slice_z.type = "DiagFramePlane"
-quokka.slice_z.file = "slicez_plt"
-quokka.slice_z.normal = 2                # Plane normal (0 == x, 1 == y, 2 == z)
-quokka.slice_z.center = 3.3633885615e21  # z midplane: (prob_lo + prob_hi) / 2
-quokka.slice_z.time_int = "1*Myr"
-quokka.slice_z.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1", "x-BField", "y-BField", "z-BField"]
+quokka.slice_y.type = "DiagFramePlane"
+quokka.slice_y.file = "slicey_plt"
+quokka.slice_y.normal = 1    # Plane normal (0 == x, 1 == y, 2 == z)
+quokka.slice_y.center = 0.0              # y midplane (passes through the cloud centre)
+quokka.slice_y.time_int = "1*Myr"
+quokka.slice_y.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1", "x-BField", "y-BField", "z-BField"]
 
 quokka.proj.type = "ProjectionPlot"  # Projection plot diagnostic
 quokka.proj.file = "proj_plt"        # Output file prefix (must end in "plt")
 quokka.proj.time_int = "1*Myr"
 quokka.proj.normal = 0               # Plane normal (0 == x, 1 == y, 2 == z)
-quokka.proj.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1", "x-BField", "y-BField", "z-BField"]
+quokka.proj.field_names = ["gasDensity", "gasEnergy", "x-GasMomentum", "y-GasMomentum", "z-GasMomentum", "temperature", "scalar_0", "scalar_1"]

@@ -29,8 +29,9 @@
 #include "util/fextract.hpp"
 #include "util/richardson.hpp"
 
-/** Thermal conduction test problem
-The initial condition for the test problem for running a wind-cloud problem. */
+/** Wind-cloud problem with thermal conduction, set up to replicate the anisotropic-conduction runs of Brueggen et al. (2023):
+Mach 3.5 wind, density contrast chi0 = 1000, Tcloud = 1e4 K and Twind = 1e7 K in pressure balance (constant mu = 0.6,
+c_s,wind = 480 km/s), cloud radius 100 pc with a tanh edge (steepness 10) and mean density 1 cm^-3 inside R0. */
 
 
 
@@ -38,11 +39,20 @@ using amrex::Real;
 
 constexpr double seconds_in_year = 3.1536e7;
 
-const double Twind = 3.e6;
-const double Tcloud  = 1.e4;
-const double rho_cloud = 0.006 * C::m_p; // g/cm^3
-AMREX_GPU_MANAGED double Mach = 4.0; // Mach number of the wind; overridden via ParmParse in problem_main()
-const double R0 = 545 * C::parsec; // radius of the cloud
+const double Tcloud  = 1.e4; // temperature at the cloud centre
+const double chi0 = 1000.0; // cloud-to-wind density contrast, rho_cloud / rho_wind
+// The wind temperature is not an input: it is set in problem_main() so that the wind is in pressure balance with the
+// cloud centre, P(rho_wind, Twind) = P(rho_cloud, Tcloud). With the constant-mu EOS this is Twind = chi0 * Tcloud = 1e7 K.
+AMREX_GPU_MANAGED double Twind = NAN;
+AMREX_GPU_MANAGED double Mach = 3.5; // Mach number of the wind; overridden via ParmParse in problem_main()
+const double R0 = 100 * C::parsec; // radius of the cloud
+// Mean cloud density (n = rho / m_p), averaged over the volume r < R0 of the tanh profile below. The central density
+// rho_cloud is set in problem_main() so that this mean comes out exactly.
+const double n_cloud_mean = 1.0; // cm^-3
+// Smooth cloud edge: rho(r) = rho_wind + (rho_cloud - rho_wind) / 2 * [1 - tanh(steepness * (r / R0 - 1))]
+const double cloud_profile_steepness = 10.0;
+AMREX_GPU_MANAGED double rho_cloud = NAN; // central cloud density (g/cm^3), set in problem_main()
+AMREX_GPU_MANAGED double P_eq = NAN;	  // uniform initial pressure, P(rho_cloud, Tcloud), set in problem_main()
 // initial cloud centre (0, 0, z_cloud): at the origin, 4 R0 from the inflow boundary and 8 R0 from the outflow
 // boundary, as in FLASH's KHblob (where the cloud starts at y = 0 in a domain y = -4R .. 8R)
 const double z_cloud = 0.0;
@@ -51,7 +61,7 @@ const double Tracer = 1.; // tracer content per volume
 // frame-tracking globals (set inside problem_main() / computeAfterTimestep())
 bool do_frame_shift = true;			      // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 AMREX_GPU_MANAGED Real v_wind = NAN;		      // wind speed (z direction)
-AMREX_GPU_MANAGED Real rho_wind = NAN;		      // wind density, set in problem_main() for pressure balance with the cloud
+AMREX_GPU_MANAGED Real rho_wind = NAN;		      // wind density, rho_cloud / chi0, set in problem_main()
 AMREX_GPU_MANAGED Real cloud_crushing_time = NAN;    // t_cc, estimated from R0 and v_wind
 AMREX_GPU_MANAGED Real delta_vz = 0;		      // cumulative center-of-mass frame velocity offset
 
@@ -62,15 +72,16 @@ AMREX_GPU_MANAGED Real blob_x = NAN; // mass-weighted mean |x| (FLASH sim_blobx;
 AMREX_GPU_MANAGED Real blob_z = NAN; // mass-weighted mean z, absolute (FLASH sim_bloby)
 
 // Anisotropic conduction runs along the magnetic field, so MHD (and the magnetic field inputs
-// windcloud.plasmaBeta and windcloud.field_orientation) is enabled only when conduction is anisotropic.
-constexpr bool anisotropic_conduction = false;
+// windcloud.B_uG and windcloud.field_orientation) is enabled only when conduction is anisotropic.
+constexpr bool anisotropic_conduction = true; // set true to test anisotropic conduction along a uniform magnetic field
 
 // magnetic field (set inside problem_main(); only used when anisotropic_conduction == true)
-// The field is uniform, with strength set by the plasma beta of the wind, beta = P_wind / (B0^2 / 2),
-// and oriented either parallel (along z) or perpendicular (along x) to the wind direction.
+// The field is uniform, oriented either parallel (along z) or perpendicular (along x) to the wind direction. Its strength
+// is set either by windcloud.beta (the plasma beta of the wind, beta = P_wind / (B0^2 / 2)), which takes precedence, or
+// otherwise by windcloud.B_uG (in microgauss); if both are given, B_uG is ignored. Quokka stores B' = B_Gauss / sqrt(4 pi) (E_mag = B'^2 / 2), so
+// B0 = B_uG * 1e-6 / sqrt(4 pi); e.g. 0.1 uG -> B0 = 2.82e-8.
 enum class FieldOrientation { parallel, perpendicular };
-AMREX_GPU_MANAGED Real plasma_beta = NAN;					    // plasma beta of the wind
-AMREX_GPU_MANAGED Real B0 = 0.0;						    // field strength, in code units (E_mag = B0^2 / 2)
+AMREX_GPU_MANAGED Real B0 = 0.0;						    // field strength, in code units (E_mag = B0^2 / 2); set in problem_main()
 AMREX_GPU_MANAGED FieldOrientation field_orientation = FieldOrientation::parallel; // field direction relative to the wind
 
 struct WindCloudProblem {
@@ -78,8 +89,11 @@ struct WindCloudProblem {
 
 template <> struct quokka::EOS_Traits<WindCloudProblem> {
 	static constexpr double gamma = 5./3.;
+	// Ideal gas with a constant mean molecular weight mu = 0.6 (fully ionised), as in Brueggen et al. (2023): with it,
+	// pressure balance gives Twind = chi0 * Tcloud = 1e7 K exactly and c_s(1e7 K) = 480 km/s.
 	static constexpr double mean_molecular_weight = 0.6 * C::m_u;
-	using EOSBackend = quokka::EOSTabulated<WindCloudProblem>;
+	// Look the Cloudy cooling rate up at this EOS's (mu = 0.6) temperature, not at the table's own e_int <-> T relation.
+	static constexpr bool cooling_uses_hydro_temperature = true;
 };
 
 template <> struct HydroSystem_Traits<WindCloudProblem> {
@@ -97,6 +111,28 @@ template <> struct Physics_Traits<WindCloudProblem> : DefaultPhysicsTraits {
 	    anisotropic_conduction ? ConductionGeometry::anisotropic : ConductionGeometry::isotropic; // anisotropic: conduction along/across B
 };
 
+// Temperature at which gas of density rho has pressure P, from the EOS (bisection in log T; P increases with
+// T at fixed rho). Used for the pressure-balanced initial state.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto TgasForPressure(Real rho, Real P) -> Real
+{
+	using EOS_t = quokka::EOS<WindCloudProblem>;
+	Real lo = std::log(10.0);
+	Real hi = std::log(1.0e10);
+	for (int iter = 0; iter < 100; ++iter) {
+		const Real mid = 0.5 * (lo + hi);
+		const Real P_mid = EOS_t::ComputePressure(rho, EOS_t::ComputeEintFromTgas(rho, std::exp(mid)));
+		if (P_mid < P) {
+			lo = mid;
+		} else {
+			hi = mid;
+		}
+		if ((hi - lo) < 1.0e-12) {
+			break;
+		}
+	}
+	return std::exp(0.5 * (lo + hi));
+}
+
 template <> void QuokkaSimulation<WindCloudProblem>::setInitialConditionsOnGrid(quokka::grid const &grid_elem)
 {
 	// initialize a WindCloud problem using parameters from
@@ -112,40 +148,25 @@ template <> void QuokkaSimulation<WindCloudProblem>::setInitialConditionsOnGrid(
 		const amrex::Real y = prob_lo[1] + (j + 0.5) * dx[1];
 		const amrex::Real z = prob_lo[2] + (k + 0.5) * dx[2];
 
-		amrex::Real rho;	  // g/cm^3
-		amrex::Real T;
-		amrex::Real vz;
-		amrex::Real cs_wind = 0.0;
-		amrex::Real cloudTracer;
-		amrex::Real windTracer;
-		const amrex::Real cellVolume = dx[0] * dx[1] * dx[2];
-		double R = std::sqrt((x)*(x) + (y)*(y) + (z-z_cloud)*(z-z_cloud));
-		if(R < R0){
-			T = Tcloud;
-			rho = rho_cloud; // g/cm^3
-			vz = 0.0; // cloud is stationary
-			cloudTracer = Tracer; // dimensionless concentration, independent of rho
-			windTracer  = 0.0; // outside the wind
-		}
-		else{
-			T = Twind;
-			rho = ::rho_wind; // g/cm^3, in pressure balance with the cloud (set in problem_main())
-			cloudTracer = 0.0 ; // outside the cloud
-			windTracer = Tracer; // dimensionless concentration, independent of rho
-			const amrex::Real eint_w = quokka::EOS<WindCloudProblem>::ComputeEintFromTgas(rho, T);
-			const amrex::Real pressure = quokka::EOS<WindCloudProblem>::ComputePressure(rho, eint_w);
-			cs_wind = quokka::EOS<WindCloudProblem>::ComputeSoundSpeed(rho, pressure);
-			vz = ::v_wind; // set in problem_main(), so it stays consistent with the frame-shift BC
-		}
+		const double R = std::sqrt((x)*(x) + (y)*(y) + (z-z_cloud)*(z-z_cloud));
+		// smooth tanh profile; f = 1 at the cloud centre, 0 far out in the wind
+		const amrex::Real f = 0.5 * (1.0 - std::tanh(cloud_profile_steepness * (R / R0 - 1.0)));
+		const amrex::Real rho = ::rho_wind + (::rho_cloud - ::rho_wind) * f; // g/cm^3
+		// pressure balance everywhere: T(r) such that P(rho(r), T) = P_eq (Tcloud at the centre, Twind in the wind)
+		const amrex::Real T = TgasForPressure(rho, ::P_eq);
+		const amrex::Real vz = ::v_wind * (1.0 - f); // cloud at rest, wind at v_wind (set in problem_main())
+		const amrex::Real cloudTracer = Tracer * f;		// dimensionless concentration, independent of rho
+		const amrex::Real windTracer = Tracer * (1.0 - f);
 		const amrex::Real Eint = quokka::EOS<WindCloudProblem>::ComputeEintFromTgas(rho, T);
 		const amrex::Real Emag = 0.5 * ::B0 * ::B0; // uniform field
+		const amrex::Real cs = quokka::EOS<WindCloudProblem>::ComputeSoundSpeed(rho, quokka::EOS<WindCloudProblem>::ComputePressure(rho, Eint));
 		/*-------------------------------------------------*/
 
 		for (int n = 0; n < state_cc.nComp(); ++n) {
 			state_cc(i, j, k, n) = 0.; // zero fill all components
 		}
 		if (i == 0 && j == 0 && k == 0) {
-			AMREX_DEVICE_PRINTF("Initial conditions at cell (0,0,0): rho = %g, T = %g, Eint = %g, cs = %g, vz = %g\n", rho, T, Eint, cs_wind, vz);
+			AMREX_DEVICE_PRINTF("Initial conditions at cell (0,0,0): rho = %g, T = %g, Eint = %g, cs = %g, vz = %g\n", rho, T, Eint, cs, vz);
 		}
 		state_cc(i, j, k, HydroSystem<WindCloudProblem>::density_index) = rho;
 		state_cc(i, j, k, HydroSystem<WindCloudProblem>::x3Momentum_index) = rho * vz;
@@ -495,7 +516,9 @@ void QuokkaSimulation<WindCloudProblem>::ComputeDerivedVar(int /*lev*/, std::str
 	if (dname == "temperature") {
 		const int ncomp = ncomp_in;
 		for (amrex::MFIter iter(mf); iter.isValid(); ++iter) {
-			const amrex::Box &indexRange = iter.validbox();
+			// fill ghost cells too: plotfiles and DiagFramePlane slices are built with ghost cells,
+			// and a slice lying on a box face interpolates across into them
+			const amrex::Box &indexRange = iter.fabbox();
 			auto const &output = mf.array(iter);
 			auto const &state = state_cc.const_array(iter);
 			std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
@@ -653,9 +676,18 @@ AMRSimulation<WindCloudProblem>::setCustomBoundaryConditions(const amrex::IntVec
     auto [i, j, k] = iv.dim3();
     amrex::Box const &box = geom.Domain();
     const auto &domain_lo = box.loVect3d();
-    const auto &domain_hi = box.hiVect3d();
     const int klo = domain_lo[2];
-    const int khi = domain_hi[2];
+
+    // This is called only for the ext_dir boundaries: z-lo (inflow) and z-hi (MHD diode outflow); x and y are foextrap.
+    // z-hi: diode outflow (outflow extrapolated, inflow reflected). setDiodeBCHi<2> only writes ghost cells above the
+    // domain; the face-centred field and the ghost total energy there are then made consistent by applyMHDDiodeBC
+    // (isMHDDiodeBoundary below).
+    setDiodeBCHi<2>(iv, consVar, geom);
+
+    // z-lo: wind inflow
+    if (k >= klo) {
+        return;
+    }
     double rho_edge = NAN;
     double x1Mom_edge = NAN;
     double x2Mom_edge = NAN;
@@ -663,12 +695,9 @@ AMRSimulation<WindCloudProblem>::setCustomBoundaryConditions(const amrex::IntVec
     double etot_edge = NAN;
     double eint_edge = NAN;
 
-
-    const double cellVolume = geom.CellSize(0) * geom.CellSize(1) * geom.CellSize(2);
-
     // N.B. subtract the accumulated center-of-mass frame velocity offset (::delta_vz), so the
     // injected wind stays consistent with the shifted frame (cf. testShockCloud.cpp's use of ::delta_vx).
-    rho_edge = ::rho_wind; // g/cm^3, in pressure balance with the cloud (set in problem_main())
+    rho_edge = ::rho_wind; // g/cm^3, rho_cloud / chi0 (set in problem_main())
     const double vz_edge = ::v_wind - ::delta_vz;
     x3Mom_edge = rho_edge * vz_edge;
     eint_edge = quokka::EOS<WindCloudProblem>::ComputeEintFromTgas(rho_edge, Twind);
@@ -684,6 +713,29 @@ AMRSimulation<WindCloudProblem>::setCustomBoundaryConditions(const amrex::IntVec
     consVar(i, j, k, HydroSystem<WindCloudProblem>::scalar0_index + 1) = rho_edge * Tracer; // wind boundary carries wind tracer
 }
 
+// MHD diode at z-hi (dir 2, side 1): applyMHDDiodeBC fills the ghost face-centred field there with div B = 0 and corrects the
+// ghost total energy so the ghost pressure equals its source cell's (plain foextrap does neither for MHD). Only used when MHD is
+// enabled (anisotropic_conduction == true).
+template <> auto AMRSimulation<WindCloudProblem>::isMHDDiodeBoundary(int dir, int side) -> bool { return dir == 2 && side == 1; }
+
+
+// Magnetic field BC: the uniform field B0 (along z if parallel, along x if perpendicular) is held fixed on the inflow
+// (z-lo) boundary; every other boundary is outflow (foextrap, set in problem_main()).
+// setConstantDirichletBCFaceVarLo<2, dir, 3> picks the right faces: for z-faces (the normal component) it sets the
+// domain face k = klo and the ghost faces below it, and for x- and y-faces (tangential components) the ghost faces
+// k < klo. The value for each face direction is {Bx, By, Bz}.
+template <>
+template <quokka::direction dir>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE void
+AMRSimulation<WindCloudProblem>::setCustomBoundaryConditionsFaceVar(const amrex::IntVect &iv, amrex::Array4<Real> const &consVar_fc, int /*dcomp*/,
+								     int /*numcomp*/, amrex::GeometryData const &geom, const Real /*time*/,
+								     const amrex::BCRec * /*bcr*/, int /*bcomp*/, int /*orig_comp*/)
+{
+	const bool is_parallel = (::field_orientation == FieldOrientation::parallel);
+	const amrex::GpuArray<Real, 3> B_inflow = {is_parallel ? 0.0 : ::B0, 0.0, is_parallel ? ::B0 : 0.0};
+	setConstantDirichletBCFaceVarLo<2, dir, 3>(iv, consVar_fc, geom, B_inflow);
+}
+
 
 auto problem_main() -> int
 {
@@ -691,12 +743,28 @@ auto problem_main() -> int
 	amrex::ParmParse const pp("windcloud");
 	pp.query("mach", ::Mach);
 
-	// magnetic field: plasma beta of the wind, and orientation relative to the wind ("parallel" or "perpendicular")
+	// magnetic field: strength set by the wind's plasma beta (windcloud.beta, primary) or else by windcloud.B_uG
+	// (microgauss), and orientation relative to the wind ("parallel" or "perpendicular")
 	// (only read for anisotropic conduction, which needs MHD)
 	std::string field_orientation;
+	Real B_uG = NAN;
+	Real beta = NAN;
+	const bool use_beta = pp.contains("beta");
 	if constexpr (anisotropic_conduction) {
-		pp.get("plasmaBeta", ::plasma_beta);
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(::plasma_beta > 0.0, "windcloud.plasmaBeta must be > 0.");
+		if (use_beta) {
+			// beta needs P_wind, so B0 is computed below once the wind state is known (before setInitialConditions())
+			pp.get("beta", beta);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(beta > 0.0, "windcloud.beta must be > 0.");
+			if (pp.contains("B_uG")) {
+				amrex::Print() << "WARNING: windcloud.beta is set, so windcloud.B_uG is ignored; the field strength is set from beta."
+					       << std::endl;
+			}
+		} else {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(pp.contains("B_uG"), "set windcloud.beta (preferred) or windcloud.B_uG for the magnetic field strength.");
+			pp.get("B_uG", B_uG);
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(B_uG > 0.0, "windcloud.B_uG must be > 0.");
+			::B0 = B_uG * 1.0e-6 / std::sqrt(4.0 * M_PI); // Gauss -> code units (B' = B / sqrt(4 pi))
+		}
 		pp.get("field_orientation", field_orientation);
 		if (field_orientation == "parallel") {
 			::field_orientation = FieldOrientation::parallel;
@@ -706,8 +774,8 @@ auto problem_main() -> int
 			amrex::Abort("windcloud.field_orientation must be \"parallel\" or \"perpendicular\".");
 		}
 	} else {
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!pp.contains("plasmaBeta") && !pp.contains("field_orientation"),
-						 "windcloud.plasmaBeta / windcloud.field_orientation are set, but conduction is isotropic (no magnetic field). "
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!use_beta && !pp.contains("B_uG") && !pp.contains("field_orientation"),
+						 "windcloud.beta / windcloud.B_uG / windcloud.field_orientation are set, but conduction is isotropic (no magnetic field). "
 						 "Set anisotropic_conduction = true in testWindCloud.cpp to use them.");
 	}
 
@@ -726,56 +794,58 @@ auto problem_main() -> int
 		// diode boundary conditions
 		if (i == 2) {
 			BCs_cc[n].setLo(i, amrex::BCType::ext_dir); // inflow
-			BCs_cc[n].setHi(i, amrex::BCType::foextrap);
+			BCs_cc[n].setHi(i, amrex::BCType::ext_dir); // diode outflow (setDiodeBCHi<2> in setCustomBoundaryConditions)
 		} else {
-			BCs_cc[n].setLo(i, amrex::BCType::foextrap); // periodic
-			BCs_cc[n].setHi(i, amrex::BCType::foextrap); // periodic
+			BCs_cc[n].setLo(i, amrex::BCType::foextrap); // outflow
+			BCs_cc[n].setHi(i, amrex::BCType::foextrap); // outflow
 		}
 	}
 	} 
 
-	// face-centred (magnetic field) boundary conditions; empty when MHD is disabled
-	// TODO (av): placeholder; set proper inflow/outflow BCs for the field
+	// face-centred (magnetic field) boundary conditions, same as the gas; empty when MHD is disabled.
+	// z-lo: inflow, B fixed at the uniform wind field (setCustomBoundaryConditionsFaceVar); elsewhere: outflow.
 	constexpr int ncomp_fc = Physics_Indices<WindCloudProblem>::nvarTotal_fc;
 	amrex::Vector<amrex::BCRec> BCs_fc(ncomp_fc);
 	for (int n = 0; n < ncomp_fc; ++n) {
 		for (int i = 0; i < AMREX_SPACEDIM; ++i) {
-			BCs_fc[n].setLo(i, amrex::BCType::foextrap);
-			BCs_fc[n].setHi(i, amrex::BCType::foextrap);
+			if (i == 2) {
+				BCs_fc[n].setLo(i, amrex::BCType::ext_dir); // inflow
+				BCs_fc[n].setHi(i, amrex::BCType::foextrap); // placeholder, overwritten by applyMHDDiodeBC (MHD diode)
+			} else {
+				BCs_fc[n].setLo(i, amrex::BCType::foextrap);
+				BCs_fc[n].setHi(i, amrex::BCType::foextrap);
+			}
 		}
 	}
 
 	// Problem initialization
 	QuokkaSimulation<WindCloudProblem> sim(BCs_cc, BCs_fc);
 
-	// Wind density and speed from the actual (tabulated) EOS, so mu is consistent with what is evolved.
-	// Pressure balance: solve P(rho_wind, Twind) = P_cloud = P(rho_cloud, Tcloud) by bisection in log(rho).
+	// Wind density and speed from the EOS that is evolved (ideal gas, mu = 0.6).
+	// Cloud and wind densities: central density from the mean density inside R0, rho = rho_cloud * [1/chi0 + (1 - 1/chi0) f],
+	// so <rho>(r < R0) = rho_cloud * [1/chi0 + (1 - 1/chi0) <f>], with <f> = 3 int_0^1 f(x) x^2 dx (Simpson's rule).
+	{
+		const int nseg = 20000; // even
+		Real sum = 0.0;
+		for (int n = 0; n <= nseg; ++n) {
+			const Real xr = static_cast<Real>(n) / nseg;
+			const Real w = (n == 0 || n == nseg) ? 1.0 : ((n % 2 == 1) ? 4.0 : 2.0);
+			sum += w * 0.5 * (1.0 - std::tanh(cloud_profile_steepness * (xr - 1.0))) * xr * xr;
+		}
+		const Real f_mean = 3.0 * sum / (3.0 * nseg);
+		::rho_cloud = n_cloud_mean * C::m_p / (1.0 / chi0 + (1.0 - 1.0 / chi0) * f_mean);
+		amrex::Print() << "rho_cloud (centre) = " << ::rho_cloud << " g/cm^3 (n = " << (::rho_cloud / C::m_p) << " cm^-3; mean n inside R0 = "
+			       << n_cloud_mean << " cm^-3, <f> = " << f_mean << "), tanh steepness = " << cloud_profile_steepness << std::endl;
+	}
+	::rho_wind = ::rho_cloud / chi0;
+
+	// Pressure balance: the whole initial state has the cloud-centre pressure P_eq; the wind temperature follows from it.
 	using EOS_t = quokka::EOS<WindCloudProblem>;
 	auto pressure_at = [](Real rho, Real T) { return EOS_t::ComputePressure(rho, EOS_t::ComputeEintFromTgas(rho, T)); };
-	const Real P_cloud = pressure_at(rho_cloud, Tcloud);
-	{
-		const Real rho_guess = rho_cloud * Tcloud / Twind; // same-mu estimate
-		Real lo = std::log(0.1 * rho_guess);
-		Real hi = std::log(10.0 * rho_guess);
-		const Real f_lo = pressure_at(std::exp(lo), Twind) - P_cloud;
-		const Real f_hi = pressure_at(std::exp(hi), Twind) - P_cloud;
-		if (f_lo * f_hi > 0.0) {
-			amrex::Abort("WindCloud: could not bracket rho_wind for pressure balance with the cloud");
-		}
-		for (int iter = 0; iter < 200; ++iter) {
-			const Real mid = 0.5 * (lo + hi);
-			const Real f_mid = pressure_at(std::exp(mid), Twind) - P_cloud;
-			if ((f_mid < 0.0) == (f_lo < 0.0)) {
-				lo = mid;
-			} else {
-				hi = mid;
-			}
-			if ((hi - lo) < 1.0e-12) {
-				break;
-			}
-		}
-		::rho_wind = std::exp(0.5 * (lo + hi));
-	}
+	const Real P_cloud = pressure_at(::rho_cloud, Tcloud);
+	::P_eq = P_cloud;
+	::Twind = TgasForPressure(::rho_wind, P_cloud);
+	amrex::Print() << "Twind = " << ::Twind << " K (pressure balance with the cloud centre)" << std::endl;
 	const Real rho_wind = ::rho_wind;
 	const Real Eint_wind = EOS_t::ComputeEintFromTgas(rho_wind, Twind);
 	const Real P_wind = EOS_t::ComputePressure(rho_wind, Eint_wind);
@@ -791,11 +861,15 @@ auto problem_main() -> int
 	amrex::Print() << "cs_wind = " << (cs_wind / 1.0e5) << " km/s" << std::endl;
 	amrex::Print() << "v_wind = " << (::v_wind / 1.0e5) << " km/s" << std::endl;
 
-	// field strength from the plasma beta of the wind: beta = P_wind / (B0^2 / 2)
+	// field strength from the wind's plasma beta, if given: beta = P_wind / (B0^2 / 2) -> B0 = sqrt(2 P_wind / beta)
+	// then report the field and the resulting plasma beta of the wind
 	if constexpr (anisotropic_conduction) {
-		::B0 = std::sqrt(2.0 * P_wind / ::plasma_beta);
-		amrex::Print() << "plasma beta = " << ::plasma_beta << ", B0 = " << ::B0 << " (code units) = " << (::B0 * std::sqrt(4.0 * M_PI) * 1.0e6)
-			       << " uG, " << field_orientation << " to the wind" << std::endl;
+		if (use_beta) {
+			::B0 = std::sqrt(2.0 * P_wind / beta);
+			B_uG = ::B0 * std::sqrt(4.0 * M_PI) * 1.0e6; // code units -> microgauss
+		}
+		amrex::Print() << "B = " << B_uG << " uG = " << ::B0 << " (code units), " << field_orientation
+			       << " to the wind; plasma beta of the wind = " << (P_wind / (0.5 * ::B0 * ::B0)) << std::endl;
 	} else {
 		amrex::Print() << "no magnetic field (isotropic conduction)" << std::endl;
 	}
