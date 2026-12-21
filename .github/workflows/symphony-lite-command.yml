@@ -1,8 +1,8 @@
 name: 🎻 symphony-lite command
 
 # `/symphony-lite run`, as the first line of a pull request comment, starts the
-# full symphony-lite GPU suite (symphony-lite.yml) on the pull request's branch,
-# as `/azp run` does for Azure. Pushes to a pull request run only the quick suite.
+# full symphony-lite GPU suite (symphony-lite.yml) on the pull request's branch.
+# Pushes to a pull request run only the quick suite.
 #
 # Allowed for people with write access, on pull requests from branches of this
 # repository (never forks: the GPU runners run steps as a shared account). This
