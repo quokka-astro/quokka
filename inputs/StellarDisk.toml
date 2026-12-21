@@ -1,5 +1,6 @@
 # Synthetic present-day column for the analytic disk test.
 old_stars.surface_density_Msun_pc2 = 1.0
+old_stars.midplane_z_cm = 1.0e20
 old_stars.cohorts.n = 2
 old_stars.cohorts.id = [3, 7]
 old_stars.cohorts.age = ["5*Gyr", "7*Gyr"]

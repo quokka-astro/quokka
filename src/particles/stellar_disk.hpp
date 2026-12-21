@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <vector>
 
 #include "AMReX_BLassert.H"
@@ -85,7 +86,8 @@ inline auto readCohorts() -> std::vector<Cohort>
 	double sigma = 0.;
 	double midplane = 0.;
 	disk.get("surface_density_Msun_pc2", sigma);
-	disk.query("midplane_z", midplane);
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!disk.contains("midplane_z"), "Use old_stars.midplane_z_cm for the midplane height in cm");
+	disk.query("midplane_z_cm", midplane);
 	AMREX_ALWAYS_ASSERT(std::isfinite(sigma) && sigma > 0.);
 	sigma *= C::M_solar / (C::parsec * C::parsec);
 
@@ -120,7 +122,8 @@ inline auto readCohorts() -> std::vector<Cohort>
 				   .survivingFraction = fraction[i],
 				   .scaleHeight = height[i] * C::parsec,
 				   .midplane = midplane};
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(group.valid() && (i == 0 || ids[i] > ids[i - 1]), "Invalid stellar cohort or unordered IDs");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(group.valid(), std::format("Invalid stellar cohort at index {}", i));
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(i == 0 || ids[i] > ids[i - 1], std::format("Stellar cohort IDs must increase at index {}", i));
 		cohorts.push_back(group);
 		sum += weight[i];
 	}

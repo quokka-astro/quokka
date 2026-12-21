@@ -24,8 +24,10 @@ auto problem_main() -> int
 	// The two profiles enclose 3/5 and 4/5 of their respective columns between +/- 300 pc.
 	const double side = 200. * C::parsec;
 	const double z = 300. * C::parsec;
-	const auto first = disk[0].mass(side * side, -z, z);
-	const auto second = disk[1].mass(side * side, -z, z);
+	constexpr double center = 1.e20;
+	AMREX_ALWAYS_ASSERT(disk[0].midplane == center && disk[1].midplane == center);
+	const auto first = disk[0].mass(side * side, center - z, center + z);
+	const auto second = disk[1].mass(side * side, center - z, center + z);
 	checkMass(first.current, 6000.);
 	checkMass(first.birth, 7500.);
 	checkMass(second.current, 24000.);
