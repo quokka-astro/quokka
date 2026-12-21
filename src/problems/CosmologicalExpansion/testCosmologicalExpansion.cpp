@@ -94,7 +94,7 @@ void QuokkaSimulation<ExpansionProblem>::computeReferenceSolution(amrex::MultiFa
 	amrex::Real a_init = Physics_Traits<ExpansionProblem>::a_init;
 	amrex::ParmParse const pp_cosmo("cosmology");
 	pp_cosmo.query("a_init", a_init);
-	const amrex::Real a_now = this->a_now_;
+	const amrex::Real a_now = scaleFactorTable_.ScaleFactorAt(tNew_[0]); // a at the time of the state being compared (end of run)
 	const amrex::Real a_ratio = a_init / a_now;
 	const ExpansionIC ic = readIC();
 
@@ -184,7 +184,7 @@ auto problem_main() -> int
 
 	sim.evolve();
 	amrex::Print() << "\nExpansion Test Results:\n";
-	const amrex::Real a_f = sim.a_now_; // final simulation scale factor (read AFTER evolve, otherwise it would still be the initial value)
+	const amrex::Real a_f = sim.scaleFactorTable_.ScaleFactorAt(sim.tNew_[0]); // a at the final simulation time (after evolve)
 	const amrex::Real a_rel_err = std::abs(a_f - a_final) / a_final;
 	amrex::Print() << "  Final a = " << a_f << "\n";
 	amrex::Print() << "  a_final relative error (a_sim_fin - a_fin) / a_fin  = " << a_rel_err << "\n";

@@ -1681,16 +1681,16 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 		}
 	};
 
-	// cosmology: Strang splitting for a_half and consequently hydro Hubble drag and adiabatic cooling
+	// cosmology: expansion operator p <- p a(t_start)/a(t_end) over this half step, both ends from the table
+	// (no state: the half-step factors telescope because consecutive half steps share their boundary time)
 	auto const applyCosmology = [&]() {
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
-			// a(t) from the table at the end of this half step: forward is called with time = start of the half step, reverse with time = end of
-			// the step
+			// forward is called with time = start of the step, reverse with time = end of the step
+			const amrex::Real t_start = (Order == SourceOrder::forward) ? time : time - dt;
 			const amrex::Real t_end = (Order == SourceOrder::forward) ? time + dt : time;
+			const amrex::Real a_start = scaleFactorTable_.ScaleFactorAt(t_start);
 			const amrex::Real a_end = scaleFactorTable_.ScaleFactorAt(t_end);
-			// a_now_ holds the table value at the end of the previous half step: the expansion factors telescope exactly
-			quokka::cosmology::applyCosmologicalSourceTerms<problem_t>(state, a_now_, a_end);
-			a_now_ = a_end;
+			quokka::cosmology::applyCosmologicalSourceTerms<problem_t>(state, a_start, a_end);
 		}
 	};
 
@@ -2748,8 +2748,6 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 
 	amrex::MultiFab accepted_state_cc(grids[lev], dmap[lev], Physics_Indices<problem_t>::nvarTotal_cc, nghost_cc_);
 	amrex::Copy(accepted_state_cc, state_old_cc_[lev], 0, 0, Physics_Indices<problem_t>::nvarTotal_cc, nghost_cc_);
-	// scale factor consistent with accepted_state_cc: restored together with the hydro state on a failed attempt
-	amrex::Real accepted_a = a_now_;
 	std::array<amrex::MultiFab, AMREX_SPACEDIM> accepted_state_fc;
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
@@ -2760,7 +2758,6 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 	}
 
 	auto restoreHydroState = [&]() {
-		a_now_ = accepted_a;
 		amrex::Copy(state_new_cc_[lev], accepted_state_cc, 0, 0, Physics_Indices<problem_t>::nvarTotal_cc, nghost_cc_);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
@@ -2770,7 +2767,6 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 	};
 
 	auto updateAcceptedHydroState = [&]() {
-		accepted_a = a_now_;
 		amrex::Copy(accepted_state_cc, state_new_cc_[lev], 0, 0, Physics_Indices<problem_t>::nvarTotal_cc, nghost_cc_);
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
