@@ -318,14 +318,12 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// of the simulation
 
 	// Particle cosmology hooks
-	// getCosmologyScaleFactor()     : returns a(t) from the scale factor table at the coarse time tNew_[0]
-	// getCosmologyScaleFactorHalf() : returns a_half = a(t_n + dt/2), stored by
-	//                                 particleCosmologyComputeHalfStep before the hydro advance
+	// scaleFactorAt(t)              : a(t) from the scale factor table (1.0 without cosmology); the caller passes the time of the state
 	// particleCosmologyComputeHalfStep : evaluates a(t_n + dt/2) from the table and caches it as a_half_
 	// particleCosmologyPreKick  : Hubble drag  v *= a_n     / a_{n+1/2}  (before 1st kick)
 	// particleCosmologyPostKick : Hubble drag  v *= a_{n+1/2} / a_{n+1}  (after  2nd kick)
+	virtual auto scaleFactorAt(amrex::Real /*t*/) const -> amrex::Real { return 1.0; }
 	virtual auto getCosmologyScaleFactor() const -> amrex::Real { return 1.0; }
-	virtual auto getCosmologyScaleFactorHalf() const -> amrex::Real { return 1.0; }
 	virtual void particleCosmologyComputeHalfStep(amrex::Real /* dt*/) {}
 	virtual void particleCosmologyPreKick(amrex::Real /* dt*/) {}
 	virtual void particleCosmologyPostKick(amrex::Real /* dt*/) {}
@@ -1640,7 +1638,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 			// the hydro advance. This ensures:
 			//   Drift  : delta_x = v_pec * dt / a_half   (midpoint rule, 2nd-order accurate)
 			//   Drag   : v *= a_old/a_half  (pre),  v *= a_half/a_new (post)
-			// a_half_ is stored in QuokkaSimulation and retrieved via getCosmologyScaleFactorHalf().
 			if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
 				// Evaluates a(t_n + dt/2) from the table and caches it as a_half_.
 				// Must be called before timeStepWithSubcycling advances tNew_.
@@ -1671,7 +1668,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 				// Use a_half (midpoint) for 2nd-order accuracy in comoving coordinates.
 				// a_half was computed and cached before the hydro advance above.
 				// N.B.: MUST be done *before* Poisson solve at new time!
-				const amrex::Real a_cosmo_half = getCosmologyScaleFactorHalf();
+				// cur_time is still t_n here (tNew_[0] was already advanced to t_n + dt by timeStepWithSubcycling)
+				const amrex::Real a_cosmo_half = scaleFactorAt(cur_time + 0.5 * dt_[0]);
 				particleRegister_.driftParticlesAllLevels(dt_[0], finest_level, a_cosmo_half);
 			}
 		}
