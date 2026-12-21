@@ -763,8 +763,9 @@ auto problem_main() -> int
 		convergence << std::setprecision(17) << "case,scheme,treatment,steps,dt,dt_over_ts0,error\n";
 	}
 	bool passed = andersonRestartPasses() && stronglyUnresolvedGyromotionOperatorPasses();
-	// At this step size, reselecting inside the first C step used to cycle between T1A2 and T2A1.
-	// Independent solution of the two nonlinear stage systems (T1A2, then T2A1).
+	// With the default grain parameters, the two C substeps select T1A2 and T2A1, respectively.
+	// Reselecting during iteration previously caused cycling in the first substep.
+	// Independent nonlinear solves with each tableau held fixed give the reference velocities.
 	constexpr double boundary_dt = 0.173;
 	auto const boundary =
 	    runDustGyroSimulation<DustGyroEpsteinWithB>(GirkScheme::Automatic, boundary_dt, boundary_dt, true, convergence_coefficient_tolerance);

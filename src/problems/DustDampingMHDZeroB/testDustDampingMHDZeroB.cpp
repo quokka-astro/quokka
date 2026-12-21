@@ -217,7 +217,7 @@ struct SchemeRunResult {
 	double rel_err_gas_E;
 };
 
-constexpr std::array<GirkScheme, 3> resolved_rk_schemes = {GirkScheme::GL4, GirkScheme::TP25Resolved, GirkScheme::Midpoint};
+constexpr std::array<GirkScheme, 3> schemes = {GirkScheme::GL4, GirkScheme::TP25Resolved, GirkScheme::Midpoint};
 constexpr std::array<char const *, 3> scheme_colors = {"C0", "C1", "C2"};
 constexpr std::array<char const *, 3> scheme_markers = {"o", "s", "^"};
 
@@ -330,8 +330,8 @@ auto computeRunResult(GirkScheme scheme, SimulationData<DustDampingMHDZeroB> dat
 auto problem_main() -> int
 {
 	std::vector<SchemeRunResult> runs;
-	runs.reserve(resolved_rk_schemes.size());
-	for (GirkScheme const scheme : resolved_rk_schemes) {
+	runs.reserve(schemes.size());
+	for (GirkScheme const scheme : schemes) {
 		runs.push_back(computeRunResult(scheme, runDustDampingSimulation(scheme)));
 	}
 

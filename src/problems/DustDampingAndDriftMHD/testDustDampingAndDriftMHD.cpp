@@ -379,7 +379,6 @@ auto problem_main() -> int
 		csv << ",gas_energy,exact_gas_energy,external_work,exact_external_work,ts1,ts2,dt\n";
 	}
 	int status = checkSourceTimescales() ? 0 : 1;
-	amrex::ParallelDescriptor::ReduceIntMax(status);
 	const std::array<char const *, 3> regimes = {"resolved", "mixed", "stiff"};
 	const std::array<double, 3> timesteps = {0.005, 0.1, 0.5};
 	const std::array<Scheme, 3> branches = {Scheme::GL4, Scheme::T2A1, Scheme::T1A2};
@@ -396,5 +395,14 @@ auto problem_main() -> int
 			}
 		}
 	}
+	if (generate_plot_data && amrex::ParallelDescriptor::IOProcessor()) {
+		csv.close();
+		reference.close();
+		if (!csv || !reference) {
+			amrex::Print() << "Failed to write dust damping and drift plot data.\n";
+			status = 1;
+		}
+	}
+	amrex::ParallelDescriptor::ReduceIntMax(status);
 	return status;
 }
