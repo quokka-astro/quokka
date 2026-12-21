@@ -146,7 +146,7 @@ auto problem_main() -> int
 	amrex::Real a_final = 10; // default in the future
 	amrex::ParmParse const pp_cosmo("cosmology");
 	pp_cosmo.query("a_final", a_final);
-	const amrex::Real a_init = sim.a_now_;
+	const amrex::Real a_init = sim.scaleFactorTable_.ScaleFactorAt(0.0); // node 0 of the table: a_init exactly
 	const amrex::Real H0 = sim.cosmologyParams_.H0;
 
 	// EdS analytical

@@ -272,7 +272,6 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	// cosmological members
 	quokka::cosmology::CosmologyParams cosmologyParams_;
 	quokka::cosmology::ScaleFactorTable scaleFactorTable_;
-	amrex::Real a_now_ = 1.0;
 	amrex::Real comovingMeanDensity_ = 0.0;
 	amrex::Real cosmologyDtLimit_ = Physics_Traits<problem_t>::cosmology_dt_limit;
 	// a_half_ = a(t_n + dt/2): cached by particleCosmologyComputeHalfStep() before the hydro
@@ -1107,7 +1106,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 
 		// --- cosmology guards: runtime options not consistent with a single global scale factor ---
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
-						 "Cosmology requires amr.max_level = 0: a_now_ is global and is advanced once per level update.");
+						 	  "Cosmology requires amr.max_level = 0: a_half_ and the particle hooks use the coarse time tNew_[0].");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(this->restart_chkfile.empty(),
 						 "Restart is not supported with cosmology: the scale factor is not read back from the checkpoint.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Conduction is not supported with cosmology.");
@@ -1129,7 +1128,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::Real omega_b = Physics_Traits<problem_t>::omega_b;
 		amrex::Real omega_dm = Physics_Traits<problem_t>::omega_dm;
 		amrex::Real h = Physics_Traits<problem_t>::hubble_constant;
-		a_now_ = Physics_Traits<problem_t>::a_init;
+		amrex::Real a_init = Physics_Traits<problem_t>::a_init; // overwritten by cosmology.a_init if given; lives on in scaleFactorTable_ (node 0)
 
 		cpp.query("omega_m", omega_m);
 		cpp.query("omega_r", omega_r);
@@ -1137,10 +1136,10 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		cpp.query("omega_b", omega_b);
 		cpp.query("omega_dm", omega_dm);
 		cpp.query("hubble_constant", h);
-		cpp.query("a_init", a_now_);
+		cpp.query("a_init", a_init);
 		cpp.query("dt_limit", cosmologyDtLimit_);
 
-		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(a_now_ > 0.0, "cosmology.a_init must be positive.");
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(a_init > 0.0, "cosmology.a_init must be positive.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cosmologyDtLimit_ > 0.0, "cosmology.dt_limit must be positive.");
 
 		// convert h to H0 [s^-1]
@@ -1167,8 +1166,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		amrex::Real a_max = 1.0;   // must cover the whole run: a query beyond a_max aborts
 		cpp.query("dlna", dlna);
 		cpp.query("a_max", a_max);
-		scaleFactorTable_.Build(cosmologyParams_, a_now_, a_max, dlna);
-		amrex::Print() << std::format("ScaleFactorTable: a in [{:.3e}, {:.3e}], dlna = {:.1e}, H0 t_max = {:.10e}\n", a_now_, a_max, dlna,
+		scaleFactorTable_.Build(cosmologyParams_, a_init, a_max, dlna);
+		amrex::Print() << std::format("ScaleFactorTable: a in [{:.3e}, {:.3e}], dlna = {:.1e}, H0 t_max = {:.10e}\n", a_init, a_max, dlna,
 					      cosmologyParams_.H0 * scaleFactorTable_.TimeMax());
 
 		cpp.query("comoving_mean_density", comovingMeanDensity_);
@@ -1189,12 +1188,12 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		this->simulationMetadata_["cosmology"]["Omega_b"] = omega_b;
 		this->simulationMetadata_["cosmology"]["Omega_Lambda"] = omega_lambda;
 		this->simulationMetadata_["cosmology"]["Omega_k"] = 1.0 - omega_m - omega_r - omega_lambda;
-		this->simulationMetadata_["cosmology"]["a_init"] = a_now_;
+		this->simulationMetadata_["cosmology"]["a_init"] = a_init;
 		this->simulationMetadata_["cosmology"]["a_max"] = a_max;
 		this->simulationMetadata_["cosmology"]["dlna"] = dlna;
 
 		// informative print on the logs
-		quokka::cosmology::printCosmologyInfo(cosmologyParams_, a_now_);
+		quokka::cosmology::printCosmologyInfo(cosmologyParams_, a_init);
 	}
 }
 

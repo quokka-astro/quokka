@@ -318,7 +318,7 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// of the simulation
 
 	// Particle cosmology hooks
-	// getCosmologyScaleFactor()     : returns a_now (current scale factor)
+	// getCosmologyScaleFactor()     : returns a(t) from the scale factor table at the coarse time tNew_[0]
 	// getCosmologyScaleFactorHalf() : returns a_half = a(t_n + dt/2), stored by
 	//                                 particleCosmologyComputeHalfStep before the hydro advance
 	// particleCosmologyComputeHalfStep : evaluates a(t_n + dt/2) from the table and caches it as a_half_
@@ -1643,7 +1643,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::evolve()
 			// a_half_ is stored in QuokkaSimulation and retrieved via getCosmologyScaleFactorHalf().
 			if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
 				// Evaluates a(t_n + dt/2) from the table and caches it as a_half_.
-				// Must be called before timeStepWithSubcycling modifies a_now_.
+				// Must be called before timeStepWithSubcycling advances tNew_.
 				particleCosmologyComputeHalfStep(dt_[0]);
 				// Pre-kick Hubble drag: v *= a_old / a_half  (1st half of Strang split)
 				particleCosmologyPreKick(dt_[0]);
