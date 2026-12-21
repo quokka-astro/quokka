@@ -281,8 +281,15 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	amrex::Real a_half_ = 1.0;
 
 #if AMREX_SPACEDIM == 3
-	// overrides of the particle cosmology hooks, declared in AMRSimulation only in 3D
-	auto getCosmologyScaleFactor() const -> amrex::Real override { return a_now_; }
+	// callers (particle CFL and first kick at t_n; Poisson deposit and second kick at t_n + dt) run at 
+	// coarse sync points, where tNew_[0] is the time of the state they use.
+	auto getCosmologyScaleFactor() const -> amrex::Real override
+	{
+		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
+			return scaleFactorTable_.ScaleFactorAt(tNew_[0]);
+		}
+		return 1.0;
+	}
 
 	auto getCosmologyScaleFactorHalf() const -> amrex::Real override
 	{
