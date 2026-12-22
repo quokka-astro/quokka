@@ -32,6 +32,7 @@
 #include "LLF_mhd.hpp"
 #include "boris.hpp"
 #include "dust/dust_system.hpp"
+#include "hydro/FaceArrays.hpp"
 #include "hyperbolic_system.hpp"
 #include "physics_info.hpp"
 #include "radiation/radiation_system.hpp"
@@ -281,14 +282,16 @@ void HydroSystem<problem_t>::ConservedToPrimitive(amrex::MultiFab const &cons_cc
 		}
 #endif
 
-		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
-		cons_fc[0] = fc_x0_ref;
+		quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> cons_fc{};
+		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+			cons_fc[0] = fc_x0_ref;
 #if AMREX_SPACEDIM >= 2
-		cons_fc[1] = fc_x1_ref;
+			cons_fc[1] = fc_x1_ref;
 #endif
 #if AMREX_SPACEDIM == 3
-		cons_fc[2] = fc_x2_ref;
+			cons_fc[2] = fc_x2_ref;
 #endif
+		}
 		const amrex::Real rho = cons_cc[bx](i, j, k, density_index);
 		const amrex::Real px = cons_cc[bx](i, j, k, x1Momentum_index);
 		const amrex::Real py = cons_cc[bx](i, j, k, x2Momentum_index);
@@ -327,7 +330,7 @@ void HydroSystem<problem_t>::ConservedToPrimitive(amrex::MultiFab const &cons_cc
 		}
 		const amrex::Real Eint_cons = E - kinetic_energy - magnetic_energy;
 
-		const amrex::Real Pgas = ComputePressure(cons_cc[bx], i, j, k, &cons_fc);
+		const amrex::Real Pgas = ComputePressure(cons_cc[bx], i, j, k, quokka::facePtr(cons_fc));
 		const amrex::Real eint_cons = Eint_cons / rho;
 		const amrex::Real eint_aux = Eint_aux / rho;
 
@@ -412,7 +415,7 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::ComputeCellSpee
 	double fastest_wavespeed = NAN;
 	double b_sq_cell = 0.0;
 
-	if (Physics_Traits<problem_t>::is_mhd_enabled) {
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cons_fc != nullptr, "ComputeCellSignalSpeed called without face-centered fields for MHD problem");
 		amrex::GpuArray<Real, nmscalars_> massScalars = RadSystem<problem_t>::ComputeMassScalars(cons_cc, i, j, k);
 		const auto total_energy = cons_cc(i, j, k, energy_index); // *total* gas energy per unit volume
@@ -510,8 +513,8 @@ auto HydroSystem<problem_t>::maxSignalSpeedLocal(amrex::MultiFab const &cons_mf,
 	return amrex::ParReduce(amrex::TypeList<amrex::ReduceOpMax>{}, amrex::TypeList<amrex::Real>{}, cons_mf,
 				amrex::IntVect(0), // no ghost cells
 				[=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept -> amrex::GpuTuple<amrex::Real> {
-					std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
-					if (Physics_Traits<problem_t>::is_mhd_enabled) { // if instead of if constexpr to avoid nvcc issues
+					quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> cons_fc{};
+					if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 						cons_fc[0] = cons_fc_x0[bx];
 #if AMREX_SPACEDIM >= 2
 						cons_fc[1] = cons_fc_x1[bx];
@@ -521,11 +524,11 @@ auto HydroSystem<problem_t>::maxSignalSpeedLocal(amrex::MultiFab const &cons_mf,
 #endif
 					}
 					if (have_rhoA) {
-						const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, &cons_fc); // {|u|, c_f, B^2}
+						const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, quokka::facePtr(cons_fc)); // {|u|, c_f, B^2}
 						const double gamma_A = 1.0 + rhoA[bx](i, j, k) / cons[bx](i, j, k, density_index);
 						return {quokka::boris::MaxSignalSpeed(speeds[0], speeds[1], gamma_A)};
 					}
-					return {ComputeCellSignalSpeed(cons[bx], i, j, k, &cons_fc, boris)};
+					return {ComputeCellSignalSpeed(cons[bx], i, j, k, quokka::facePtr(cons_fc), boris)};
 				});
 }
 
@@ -534,8 +537,13 @@ void HydroSystem<problem_t>::ComputeMaxSignalSpeed(amrex::Array4<const amrex::Re
 						   std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const &cons_fc, array_t &maxSignal,
 						   amrex::Box const &indexRange, quokka::boris::Params const &boris)
 {
-	amrex::ParallelFor(indexRange,
-			   [=] AMREX_GPU_DEVICE(int i, int j, int k) { maxSignal(i, j, k) = ComputeCellSignalSpeed(cons_cc, i, j, k, &cons_fc, boris); });
+	quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> fc{};
+	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		fc = cons_fc;
+	}
+	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
+		maxSignal(i, j, k) = ComputeCellSignalSpeed(cons_cc, i, j, k, quokka::facePtr(fc), boris);
+	});
 }
 
 template <typename problem_t>
@@ -556,15 +564,17 @@ void HydroSystem<problem_t>::ComputeBorisInertia(amrex::MultiFab &rhoA_mf, amrex
 	auto rhoA = rhoA_mf.arrays();
 
 	amrex::ParallelFor(rhoA_mf, nghost, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
-		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
-		cons_fc[0] = cons_fc_x0[bx];
+		quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> cons_fc{};
+		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+			cons_fc[0] = cons_fc_x0[bx];
 #if AMREX_SPACEDIM >= 2
-		cons_fc[1] = cons_fc_x1[bx];
+			cons_fc[1] = cons_fc_x1[bx];
 #endif
 #if AMREX_SPACEDIM == 3
-		cons_fc[2] = cons_fc_x2[bx];
+			cons_fc[2] = cons_fc_x2[bx];
 #endif
-		const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, &cons_fc); // {|u|, c_f, B^2}
+		}
+		const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, quokka::facePtr(cons_fc)); // {|u|, c_f, B^2}
 		const double rho = cons[bx](i, j, k, density_index);
 		double g = quokka::boris::BaseGamma(boris.mode, rho, speeds[2], speeds[0], boris.speed, boris.flow_factor);
 		if (boris.mode == quokka::boris::Mode::adaptive) {
@@ -591,8 +601,8 @@ auto HydroSystem<problem_t>::CheckStatesValid(amrex::MultiFab const &cons_mf, st
 	return amrex::ParReduce(amrex::TypeList<amrex::ReduceOpLogicalAnd>{}, amrex::TypeList<bool>{}, cons_mf,
 				amrex::IntVect(0), // no ghost cells
 				[=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept -> amrex::GpuTuple<bool> {
-					std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
-					if (Physics_Traits<problem_t>::is_mhd_enabled) {
+					quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> cons_fc{};
+					if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 						cons_fc[0] = cons_fc_x0[bx];
 #if AMREX_SPACEDIM >= 2
 						cons_fc[1] = cons_fc_x1[bx];
@@ -609,10 +619,10 @@ auto HydroSystem<problem_t>::CheckStatesValid(amrex::MultiFab const &cons_mf, st
 					const auto vx = px / rho;
 					const auto vy = py / rho;
 					const auto vz = pz / rho;
-					const auto magnetic_energy = ComputeMagneticEnergy(i, j, k, &cons_fc);
+					const auto magnetic_energy = ComputeMagneticEnergy(i, j, k, quokka::facePtr(cons_fc));
 					const auto kinetic_energy = 0.5 * rho * (vx * vx + vy * vy + vz * vz);
 					const auto thermal_energy = E - kinetic_energy - magnetic_energy;
-					const auto P = ComputePressure(cons[bx], i, j, k, &cons_fc);
+					const auto P = ComputePressure(cons[bx], i, j, k, quokka::facePtr(cons_fc));
 
 					bool negativeDensity = (rho <= 0.);
 					bool const negativePressure = (P <= 0.);
@@ -726,14 +736,14 @@ void HydroSystem<problem_t>::ComputeGasPressure(amrex::MultiFab &cc_mf_out, int 
 		const amrex::Box box_cc = mfi.growntilebox(cc_mf_out.nGrowVect());
 		const auto &cc_a4_out = cc_mf_out.array(mfi);
 		const auto &cc_a4_cVars = cc_mf_cVars.const_array(mfi);
-		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> fc_a4_cVars{};
+		quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> fc_a4_cVars{};
 		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			for (int wcomp = 0; wcomp < AMREX_SPACEDIM; ++wcomp) {
 				fc_a4_cVars[wcomp] = fc_mf_cVars[wcomp].const_array(mfi);
 			}
 		}
 		amrex::ParallelFor(box_cc, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-			cc_a4_out(i, j, k, out_comp) = ComputePressure(cc_a4_cVars, i, j, k, &fc_a4_cVars);
+			cc_a4_out(i, j, k, out_comp) = ComputePressure(cc_a4_cVars, i, j, k, quokka::facePtr(fc_a4_cVars));
 		});
 	}
 }
@@ -1292,17 +1302,19 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 				state_fc_x2_ref = state_fc_x2[bx];
 #endif
 			}
-			std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> state_fc{};
-			state_fc[0] = state_fc_x0_ref;
+			quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> state_fc{};
+			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+				state_fc[0] = state_fc_x0_ref;
 #if AMREX_SPACEDIM >= 2
-			state_fc[1] = state_fc_x1_ref;
+				state_fc[1] = state_fc_x1_ref;
 #endif
 #if AMREX_SPACEDIM == 3
-			state_fc[2] = state_fc_x2_ref;
+				state_fc[2] = state_fc_x2_ref;
 #endif
+			}
 
-			amrex::Real const Emag = ComputeMagneticEnergy(i, j, k, &state_fc);
-			amrex::Real const Eint = ComputeInternalEnergy(state[bx], i, j, k, &state_fc);
+			amrex::Real const Emag = ComputeMagneticEnergy(i, j, k, quokka::facePtr(state_fc));
+			amrex::Real const Eint = ComputeInternalEnergy(state[bx], i, j, k, quokka::facePtr(state_fc));
 			amrex::GpuArray<Real, nmscalars_> const massScalars = RadSystem<problem_t>::ComputeMassScalars(state[bx], i, j, k);
 			amrex::Real const primTemp = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho_new, Eint, massScalars);
 
@@ -1350,9 +1362,9 @@ void HydroSystem<problem_t>::AddInternalEnergyPdV(amrex::MultiFab &rhs_mf, amrex
 
 	amrex::ParallelFor(rhs_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) {
 		// get cell-centered pressure
-		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
+		quokka::FaceArrays<Physics_Traits<problem_t>::is_mhd_enabled> cons_fc{};
 
-		if (Physics_Traits<problem_t>::is_mhd_enabled) {
+		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 			cons_fc[0] = cons_fc_x0[bx];
 #if AMREX_SPACEDIM >= 2
 			cons_fc[1] = cons_fc_x1[bx];
@@ -1361,7 +1373,7 @@ void HydroSystem<problem_t>::AddInternalEnergyPdV(amrex::MultiFab &rhs_mf, amrex
 			cons_fc[2] = cons_fc_x2[bx];
 #endif
 		}
-		const amrex::Real Pgas = ComputePressure(consVar[bx], i, j, k, &cons_fc);
+		const amrex::Real Pgas = ComputePressure(consVar[bx], i, j, k, quokka::facePtr(cons_fc));
 
 		// compute div v from face-centered velocities
 		amrex::Real div_v = NAN;
