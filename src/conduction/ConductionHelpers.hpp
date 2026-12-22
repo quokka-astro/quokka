@@ -77,8 +77,9 @@ void ComputeConductionPrimVar(amrex::MultiFab const &state, std::array<amrex::Mu
 		const amrex::Real rho = cons(i, j, k, HydroSystem<problem_t>::density_index);
 		const amrex::Real Eint = HydroSystem<problem_t>::ComputeInternalEnergy(cons, i, j, k, &local_state_fc);
 		// Temperature always from EOS
-		amrex::GpuArray<amrex::Real, nmscalars_> const massScalarsArr = RadSystem<problem_t>::ComputeMassScalars(cons, i, j, k);
-		quokka::optional<amrex::GpuArray<amrex::Real, nmscalars_>> const massScalars = massScalarsArr;
+		amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> const massScalarsArr =
+		    RadSystem<problem_t>::ComputeMassScalars(cons, i, j, k);
+		quokka::optional<amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars>> const massScalars = massScalarsArr;
 		const amrex::Real Tgas = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho, Eint, massScalars);
 
 		primVar_arr[bx](i, j, k, 0) = rho;

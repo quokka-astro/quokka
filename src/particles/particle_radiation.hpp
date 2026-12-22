@@ -45,7 +45,11 @@ inline LuminosityTables<Nout, oob_policy> *g_luminosity_tables_ptr = nullptr; //
 // updateLuminosity reads this directly so that gpu_tables don't need to be threaded
 // through applyUpdate / updateProperties.
 template <int Nout = 1, quokka::OutOfBounds oob_policy = quokka::OutOfBounds::clamp>
+#ifdef AMREX_USE_LOOM								// no managed globals; kernels must not read this
+inline LuminosityGpuConstTables<Nout, oob_policy> g_device_luminosity_tables{}; // NOLINT
+#else
 AMREX_GPU_MANAGED inline LuminosityGpuConstTables<Nout, oob_policy> g_device_luminosity_tables{}; // NOLINT
+#endif
 
 // Class to handle luminosity updates for stellar particles.
 // Tables are accessed via g_device_luminosity_tables<Nout> (set by host before the GPU launch).

@@ -100,7 +100,6 @@ template <class Base, class... Args> struct Factory {
 	//! Class to handle registration of subclass for runtime selection
 	template <class T> struct Register : public Base {
 		friend T;
-		static bool registered;
 
 		static bool add_sub_type()
 		{
@@ -111,7 +110,9 @@ template <class Base, class... Args> struct Factory {
 			return true;
 		}
 
-		~Register() override
+		static inline bool registered = add_sub_type();
+
+		~Register()
 		{
 			if (registered) {
 				const auto &tbl = Factory::table();
@@ -155,10 +156,6 @@ template <class Base, class... Args> struct Factory {
 
 	Factory() = default;
 };
-
-template <class Base, class... Args>
-template <class T>
-bool Factory<Base, Args...>::Register<T>::registered = Factory<Base, Args...>::Register<T>::add_sub_type();
 
 } // namespace quokka
 #endif /* FACTORY_H */

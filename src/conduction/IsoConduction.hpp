@@ -115,12 +115,12 @@ template <typename problem_t> class IsoConduction
 			     , ReconstructPrimVar<FluxDir::X3>(primVar, leftState[2], rightState[2], ng_reconstruct, params);)
 
 		auto const evaluateFace = [=] AMREX_GPU_DEVICE(amrex::Real rho_L, amrex::Real T_L, amrex::Real rho_R, amrex::Real T_R,
-							       amrex::GpuArray<amrex::Real, nmscalars_> const &massFrac_L,
-							       amrex::GpuArray<amrex::Real, nmscalars_> const &massFrac_R, amrex::Real &kappa_face,
-							       amrex::Real &qsat_face) noexcept {
+							       amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> const &massFrac_L,
+							       amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> const &massFrac_R,
+							       amrex::Real &kappa_face, amrex::Real &qsat_face) noexcept {
 			const amrex::Real rho_face = 0.5 * (rho_L + rho_R);
 			const amrex::Real T_face = amrex::max(0.5 * (T_L + T_R), t_min);
-			amrex::GpuArray<amrex::Real, nmscalars_> massArray_face{};
+			amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massArray_face{};
 			amrex::Real sumFrac = 0.0;
 			for (int n = 0; n < nmscalars_; ++n) {
 				massArray_face[n] = 0.5 * (massFrac_L[n] + massFrac_R[n]);
@@ -130,7 +130,7 @@ template <typename problem_t> class IsoConduction
 			for (int n = 0; n < nmscalars_; ++n) {
 				massArray_face[n] *= invSum * rho_face;
 			}
-			quokka::optional<amrex::GpuArray<amrex::Real, nmscalars_>> massScalars = massArray_face;
+			quokka::optional<amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars>> massScalars = massArray_face;
 			const amrex::Real Eint_face = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_face, T_face, massScalars);
 			const amrex::Real Pgas_face = ::quokka::EOS<problem_t>::ComputePressure(rho_face, Eint_face, massScalars);
 			const amrex::Real cs_face = ::quokka::EOS<problem_t>::ComputeSoundSpeed(rho_face, Pgas_face, massScalars);
@@ -148,8 +148,8 @@ template <typename problem_t> class IsoConduction
 			const amrex::Real gradT = (temp[bx](i, j, k, 1) - temp[bx](i - 1, j, k, 1)) / dx[0];
 			amrex::Real kappa_face = 0.0;
 			amrex::Real q_sat_face = 0.0;
-			amrex::GpuArray<amrex::Real, nmscalars_> massFrac_L{};
-			amrex::GpuArray<amrex::Real, nmscalars_> massFrac_R{};
+			amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massFrac_L{};
+			amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massFrac_R{};
 			for (int n = 0; n < nmscalars_; ++n) {
 				massFrac_L[n] = left_x[bx](i, j, k, 2 + n);
 				massFrac_R[n] = right_x[bx](i, j, k, 2 + n);
@@ -169,8 +169,8 @@ template <typename problem_t> class IsoConduction
 			const amrex::Real gradT = (temp[bx](i, j, k, 1) - temp[bx](i, j - 1, k, 1)) / dx[1];
 			amrex::Real kappa_face = 0.0;
 			amrex::Real q_sat_face = 0.0;
-			amrex::GpuArray<amrex::Real, nmscalars_> massFrac_L{};
-			amrex::GpuArray<amrex::Real, nmscalars_> massFrac_R{};
+			amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massFrac_L{};
+			amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massFrac_R{};
 			for (int n = 0; n < nmscalars_; ++n) {
 				massFrac_L[n] = left_y[bx](i, j, k, 2 + n);
 				massFrac_R[n] = right_y[bx](i, j, k, 2 + n);
@@ -191,8 +191,8 @@ template <typename problem_t> class IsoConduction
 			const amrex::Real gradT = (temp[bx](i, j, k, 1) - temp[bx](i, j, k - 1, 1)) / dx[2];
 			amrex::Real kappa_face = 0.0;
 			amrex::Real q_sat_face = 0.0;
-			amrex::GpuArray<amrex::Real, nmscalars_> massFrac_L{};
-			amrex::GpuArray<amrex::Real, nmscalars_> massFrac_R{};
+			amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massFrac_L{};
+			amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massFrac_R{};
 			for (int n = 0; n < nmscalars_; ++n) {
 				massFrac_L[n] = left_z[bx](i, j, k, 2 + n);
 				massFrac_R[n] = right_z[bx](i, j, k, 2 + n);

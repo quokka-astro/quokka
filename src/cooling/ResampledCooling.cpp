@@ -107,7 +107,11 @@ auto resampled_tables::const_tables_host() const -> resampledGpuConstTables
 	};
 }
 
+#ifdef AMREX_USE_LOOM					  // no managed globals; kernels must not read this
+EOSTabulatedRegistry *g_eos_tabulated_registry = nullptr; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+#else
 AMREX_GPU_MANAGED EOSTabulatedRegistry *g_eos_tabulated_registry = nullptr; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+#endif
 
 /// Register (or re-register) resampled table sub-handles for the tabulated EOS backend.
 /// Lazily allocates the managed-memory registry on first call. Repeated calls overwrite

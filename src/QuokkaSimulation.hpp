@@ -98,6 +98,8 @@ auto computePhotoChemistry(amrex::MultiFab &mf, std::array<amrex::MultiFab const
 } // namespace quokka::photochemistry
 
 // Simulation class should be initialized only once per program (i.e., is a singleton)
+enum class QuokkaSourceOrder { forward, reverse };
+
 template <typename problem_t> class QuokkaSimulation : public AMRSimulation<problem_t>
 {
       public:
@@ -265,7 +267,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	amrex::Long radiationCellUpdates_ = 0; // total number of radiation cell-updates
 	std::unique_ptr<quokka::turbulence::turbulentDriving<problem_t>> td;
 
-	enum class SourceOrder { forward, reverse };
+	using SourceOrder = QuokkaSourceOrder;
 
 	// member functions
 	explicit QuokkaSimulation(amrex::Vector<amrex::BCRec> &BCs_cc, amrex::Vector<amrex::BCRec> &BCs_fc) : AMRSimulation<problem_t>(BCs_cc, BCs_fc)
@@ -567,7 +569,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::defineDefaultPlo
 	// Add all face-centered variables
 	if constexpr (Physics_Indices<problem_t>::nvarTotal_fc > 0) {
 		for (int icomp = 0; icomp < Physics_Indices<problem_t>::nvarTotal_fc; ++icomp) {
-			const std::string &varname = this->componentNames_fc_flat_[icomp];
+			const auto &varname = this->componentNames_fc_flat_[icomp];
 			this->plotfileVarsToInclude_cc_.push_back(varname);
 		}
 	}
@@ -1347,7 +1349,7 @@ auto QuokkaSimulation<problem_t>::makeExternalHeatingRate(int lev, amrex::Real c
 }
 
 template <typename problem_t>
-template <typename QuokkaSimulation<problem_t>::SourceOrder Order>
+template <QuokkaSourceOrder Order>
 auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiFab &state, std::array<amrex::MultiFab, AMREX_SPACEDIM> &state_fc,
 								   std::array<amrex::MultiFab, AMREX_SPACEDIM> *recal_fluxes, int lev, amrex::Real time,
 								   amrex::Real dt, amrex::MultiFab const *rhoA) -> bool

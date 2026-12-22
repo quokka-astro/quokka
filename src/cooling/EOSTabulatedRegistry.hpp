@@ -91,7 +91,11 @@ struct EOSTabulatedRegistry {
 	resampledGpuConstTables device;
 };
 
+#ifdef AMREX_USE_LOOM				       // no managed globals; kernels must not read this
+extern EOSTabulatedRegistry *g_eos_tabulated_registry; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+#else
 extern AMREX_GPU_MANAGED EOSTabulatedRegistry *g_eos_tabulated_registry; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+#endif
 
 inline AMREX_GPU_HOST_DEVICE auto getEOSTabulatedRegistry() -> EOSTabulatedRegistry * { return g_eos_tabulated_registry; }
 

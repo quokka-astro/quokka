@@ -365,11 +365,11 @@ void ComputeCornerCC(amrex::MultiFab &kappa_corner_mf, amrex::MultiFab &qsat_cor
 		AMREX_ASSERT(kappa_corner[1] <= kappa_corner[0]);
 		kappa_out[bx](i, j, k, 1) = kappa_corner[1];
 
-		amrex::GpuArray<amrex::Real, nmscalars_> massArray_corner{};
+		amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars> massArray_corner{};
 		for (int n = 0; n < nmscalars_; ++n) {
 			massArray_corner[n] = corner_avg(2 + n);
 		}
-		quokka::optional<amrex::GpuArray<amrex::Real, nmscalars_>> const massScalars = massArray_corner;
+		quokka::optional<amrex::GpuArray<amrex::Real, Physics_Traits<problem_t>::numMassScalars>> const massScalars = massArray_corner;
 
 		const amrex::Real Eint_corner = ::quokka::EOS<problem_t>::ComputeEintFromTgas(rho_corner, T_corner, massScalars);
 		const amrex::Real Pgas_corner = ::quokka::EOS<problem_t>::ComputePressure(rho_corner, Eint_corner, massScalars);
