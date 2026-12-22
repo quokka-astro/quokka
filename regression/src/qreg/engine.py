@@ -70,27 +70,38 @@ def _sh(cmd: list[str], logf: Path, cwd: Path, env: dict, timeout: float | None 
         try:
             return proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(proc.pid, sig)
-                except ProcessLookupError:
-                    break
-                try:
-                    proc.wait(timeout=10)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
+            _kill_group(proc)
             f.write(f"\n*** TIMEOUT after {timeout}s ***\n")
             return -999
+        except BaseException:                  # e.g. Ctrl-C: the group is in its own session, so stop it too
+            _kill_group(proc)
+            raise
+
+
+def _kill_group(proc: subprocess.Popen, grace: float = 10) -> None:
+    """SIGTERM the whole process group, then SIGKILL whatever is left of it after `grace` s (even if
+    the leader has exited: an MPI rank that ignores SIGTERM would otherwise keep the GPU)."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
 
 
 def _find_exe(build_dir: Path, target: str) -> Path | None:
-    for root, _dirs, files in os.walk(build_dir):
-        if target in files:
-            p = Path(root) / target
-            if os.access(p, os.X_OK):
-                return p
-    return None
+    """The newest executable named `target`: the build tree is reused across commits, so a target
+    that moved to another directory leaves a stale copy behind."""
+    found = [Path(root) / target for root, _dirs, files in os.walk(build_dir) if target in files]
+    found = [p for p in found if os.access(p, os.X_OK)]
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
 
 
 def _tail(path: Path, n=1) -> str:

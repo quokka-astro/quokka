@@ -17,10 +17,12 @@ case "${1:-}" in
     api "https://api.github.com/search/issues?q=$q&per_page=10" \
       | python3 -c 'import json,sys; [print("\t".join(str(i[k]) for k in ("number","title","html_url"))) for i in json.load(sys.stdin)["items"]]' ;;
   create)
-    body_json "$3" "$2" | api -X POST "https://api.github.com/repos/$REPO/issues" --data-binary @- \
+    body=$(qreg_run_file "${3:-}") || { echo "body file must be under $QR/runs/"; exit 2; }
+    body_json "$body" "$2" | api -X POST "https://api.github.com/repos/$REPO/issues" --data-binary @- \
       | python3 -c 'import json,sys; print(json.load(sys.stdin)["html_url"])' ;;
   comment)
-    body_json "$3" | api -X POST "https://api.github.com/repos/$REPO/issues/$2/comments" --data-binary @- \
+    body=$(qreg_run_file "${3:-}") || { echo "body file must be under $QR/runs/"; exit 2; }
+    body_json "$body" | api -X POST "https://api.github.com/repos/$REPO/issues/$2/comments" --data-binary @- \
       | python3 -c 'import json,sys; print(json.load(sys.stdin)["html_url"])' ;;
   *) sed -n '2,6p' "$0"; exit 2 ;;
 esac

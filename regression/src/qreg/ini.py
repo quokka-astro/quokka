@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Config
+from .gpu import InfraError
 
 _RESERVED = {"main", "AMReX", "source"}
 
@@ -50,7 +51,11 @@ def _opt_float(v):
 def load_tests(ini_path: Path, cfg: Config, only: list[str] | None = None) -> list[TestSpec]:
     cp = configparser.ConfigParser(interpolation=None, strict=False)
     cp.optionxform = str
-    cp.read(ini_path)
+    if not cp.read(ini_path):
+        raise InfraError(f"test list not readable: {ini_path}")
+    unknown = sorted(set(only or ()) - set(cp.sections()))
+    if unknown:                          # a misspelt --tests must not become an empty, all-green run
+        raise InfraError(f"unknown test(s) in {ini_path.name}: {', '.join(unknown)}")
     out = []
     for name in cp.sections():
         if name in _RESERVED:
@@ -89,4 +94,6 @@ def load_tests(ini_path: Path, cfg: Config, only: list[str] | None = None) -> li
             restart=_flag(s, "restartTest"),
             do_comparison=_flag(s, "doComparison", True),
         ))
+    if not out:
+        raise InfraError(f"no tests selected from {ini_path.name}")
     return out

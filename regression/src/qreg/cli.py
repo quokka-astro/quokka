@@ -22,7 +22,8 @@ def cmd_evaluate(cfg, a) -> int:
     gitutil.fetch(cfg.paths.quokka)
     sha = gitutil.resolve(cfg.paths.quokka, a.commit)
     out = Path(a.out) if a.out else cfg.paths.root / "evaluate" / sha[:10]
-    res = engine.evaluate(cfg, sha, out, _tests(cfg, a.tests), log)
+    gitutil.checkout(cfg.paths.quokka, sha)     # the test definitions come from the commit's own ini
+    res = engine.evaluate(cfg, sha, out, _tests(cfg, a.tests), log, checkout=False)
     print(json.dumps({k: v.as_dict() for k, v in res.items()}, indent=1))
     return 0
 

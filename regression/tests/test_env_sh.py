@@ -37,3 +37,34 @@ class EnvShTest(unittest.TestCase):
             self.assertEqual(args[args.index("--defaults") + 1], f"{ROOT}/defaults.toml")
             self.assertIn(f"PYTHONPATH={ROOT}/src,PYTHONUNBUFFERED=1", args)
             self.assertEqual(args[-1], "report")
+
+
+class AgentWrappersTest(unittest.TestCase):
+    """The agent's wrappers send or show nothing from outside <root>/runs/ (secrets/ above all)."""
+
+    def test_posting_wrappers_take_only_files_under_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "secrets").mkdir()
+            (d / "secrets" / "github.token").write_text("dummy\n")
+            (d / "runs" / "r1").mkdir(parents=True)
+            msg = d / "runs" / "r1" / "msg.txt"
+            msg.write_text("hello\n")
+            sneaky = d / "runs" / "r1" / "link.txt"
+            sneaky.symlink_to(d / "secrets" / "github.token")
+            env = {"QR_ROOT": str(d)}
+            for f in (d / "secrets" / "github.token", sneaky, d / "runs" / ".." / "secrets" / "github.token"):
+                p = run(f'"{ROOT}/scripts/agent-slack.sh" "{f}"', env)
+                self.assertEqual(p.returncode, 2, f)
+                p = run(f'"{ROOT}/scripts/agent-issue.sh" comment 1 "{f}"', env)
+                self.assertEqual(p.returncode, 2, f)
+                self.assertNotIn("dummy", p.stdout + p.stderr)
+            p = run(f'"{ROOT}/scripts/agent-slack.sh" "{msg}"', env)          # no webhook: accepted, not sent
+            self.assertEqual(p.returncode, 0)
+            self.assertIn("not configured", p.stdout)
+
+    def test_git_wrapper_refuses_no_index(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = run(f'"{ROOT}/scripts/agent-git.sh" diff --no-index /etc/hostname /dev/null', {"QR_ROOT": d})
+            self.assertEqual(p.returncode, 2)
+            self.assertIn("not allowed", p.stdout)

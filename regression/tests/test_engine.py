@@ -58,6 +58,31 @@ class TimeoutKillsGroupTest(unittest.TestCase):
             time.sleep(0.5)
             self.assertFalse(Path(f"/proc/{pid}").exists())
 
+    def test_timeout_kills_children_that_ignore_sigterm_after_the_leader_exits(self):
+        import tempfile, time, os
+        with tempfile.TemporaryDirectory() as d:
+            marker = Path(d) / "child.pid"
+            # the child ignores SIGTERM; the leader (bash) exits on it
+            cmd = ["bash", "-c", f"(trap '' TERM; sleep 30) & echo $! > {marker}; wait"]
+            rc = engine._sh(cmd, Path(d) / "log", Path(d), dict(os.environ), timeout=1)
+            self.assertEqual(rc, -999)
+            pid = int(marker.read_text())
+            time.sleep(0.5)
+            self.assertFalse(Path(f"/proc/{pid}").exists())
+
+
+class FindExeTest(unittest.TestCase):
+    def test_newest_copy_wins(self):
+        import tempfile, os
+        with tempfile.TemporaryDirectory() as d:
+            old, new = Path(d) / "a" / "T", Path(d) / "a" / "sub" / "T"
+            for p, t in ((old, 1000), (new, 2000)):
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("")
+                p.chmod(0o755)
+                os.utime(p, (t, t))
+            self.assertEqual(engine._find_exe(Path(d), "T"), new)
+
 
 class FailureReasonTest(unittest.TestCase):
     def _reason(self, text):

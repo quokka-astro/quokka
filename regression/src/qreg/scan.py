@@ -341,14 +341,15 @@ class Session:
         specs = [self.spec_by[t] for t in tests]
         if self._evaluate_fn:
             return self._evaluate_fn(key, specs, outdir)
-        out = reuse_benchmarks(self.cfg, sha, specs, outdir, lambda s: specs_at(self.cfg, s), self.log)
-        rest = [t for t in tests if t not in out]
-        if rest:
-            with workspace_lock(self.cfg):
+        # one lock scope: a nightly promotion must not replace a benchmark while it is being reused
+        with workspace_lock(self.cfg):
+            out = reuse_benchmarks(self.cfg, sha, specs, outdir, lambda s: specs_at(self.cfg, s), self.log)
+            rest = [t for t in tests if t not in out]
+            if rest:
                 gitutil.checkout(self.cfg.paths.quokka, sha)
                 # the ini may change between commits; use the test definitions given to the session
                 res = engine.evaluate(self.cfg, sha, outdir, [self.spec_by[t] for t in rest], self.log, checkout=False)
-            out.update({k: v.as_dict() for k, v in res.items()})
+                out.update({k: v.as_dict() for k, v in res.items()})
         for name, r in out.items():
             r.setdefault("run_key", run_key_json(self.spec_by[name]))
         return out

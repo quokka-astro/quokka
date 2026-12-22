@@ -48,6 +48,14 @@ class IniTest(unittest.TestCase):
             names = [t.name for t in ini.load_tests(DATA / "quokka-tests.ini", cfg, only=["Sedov-GPU"])]
             self.assertEqual(names, ["Sedov-GPU"])
 
+    def test_unknown_test_or_missing_ini_is_infrastructure(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _cfg(d)
+            with self.assertRaisesRegex(ini.InfraError, "Sedov-GPUU"):
+                ini.load_tests(DATA / "quokka-tests.ini", cfg, only=["Sedov-GPU", "Sedov-GPUU"])
+            with self.assertRaises(ini.InfraError):
+                ini.load_tests(Path(d) / "missing.ini", cfg)
+
 
 class NoNoisyFlagTest(unittest.TestCase):
     def test_tolerance_override_only(self):

@@ -258,8 +258,9 @@ def run(cfg: Config, commit: str | None = None, seed: bool = False, only: list[s
         prepare_bisect(cfg, summary, outdir, prev, results, log)   # needs the benchmarks BEFORE promotion
     # Record the result BEFORE any benchmark is replaced.
     (outdir / "summary.json").write_text(json.dumps(summary, indent=1))
-    if not promote_all(cfg, outdir / "summary.json", log):
-        summary = json.loads((outdir / "summary.json").read_text())
+    promoted_ok = promote_all(cfg, outdir / "summary.json", log)
+    summary = json.loads((outdir / "summary.json").read_text())   # promote_all set the "promoted" flags
+    if not promoted_ok:
         summary["exit_code"] = 3  # benchmark not rolled forward: needs a human
         (outdir / "summary.json").write_text(json.dumps(summary, indent=1))
     failed = {t["name"] for t in summary["tests"] if t.get("promote") and not t.get("promoted")}

@@ -10,8 +10,13 @@ class InfraError(RuntimeError):
 
 
 def used_mb() -> int:
-    p = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory",
-                        "--format=csv,noheader,nounits"], capture_output=True, text=True)
+    try:
+        p = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,used_memory",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True)
+    except OSError as e:
+        raise InfraError(f"nvidia-smi: {e}") from e
+    if p.returncode != 0:      # not "0 MB used": a broken driver would otherwise turn every test black
+        raise InfraError(f"nvidia-smi exit {p.returncode}: {(p.stderr or p.stdout).strip()[:300]}")
     total = 0
     for line in p.stdout.splitlines():
         parts = [x.strip() for x in line.split(",")]

@@ -11,3 +11,11 @@ QR="${QR_ROOT:-$QREG_CODE}"
 [ -f "$QR/qreg.env" ] && . "$QR/qreg.env"
 QREG_CONFIG="${QREG_CONFIG:-$QR/config.toml}"
 export QR_ROOT="$QR" QREG_CONFIG
+
+# Print the canonical path of a regular file inside <root>/runs/ (symlinks resolved), else fail.
+# The agent's posting wrappers send only such files, never secrets/ or other files on the host.
+qreg_run_file() {
+  local f runs
+  f=$(realpath -e -- "$1" 2>/dev/null) && runs=$(realpath -e -- "$QR/runs" 2>/dev/null) || return 1
+  case "$f" in "$runs"/*) [ -f "$f" ] && printf '%s\n' "$f" ;; *) return 1 ;; esac
+}

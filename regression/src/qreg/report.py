@@ -548,7 +548,8 @@ def render_scan(rep: dict, out: Path, repo: str = "quokka-astro/quokka", filenam
     title = f'<header class="top"><h1>Reproducibility scan <span class="mono">{e(label)}</span></h1>{nav}</header>'
     if running:
         tail = "\n".join(rep.get("log_tail") or [])
-        head = (title + f'<section class="card banner"><div>{RUNNING_BADGE.replace('class="badge', 'class="badge lg')}</div><div>'
+        running_lg = RUNNING_BADGE.replace('class="badge', 'class="badge lg')   # outside the f-string: Python 3.11
+        head = (title + f'<section class="card banner"><div>{running_lg}</div><div>'
                 f'<div class="alert-text" style="color:var(--ink)">Scan in progress</div>'
                 f'<div class="meta">Now: <b>{e(rep.get("current") or "")}</b></div>'
                 f'<div class="meta"><b>{rep["commits_total"]}</b> commits in range · <b>{rep["commits_evaluated"]}</b> '
