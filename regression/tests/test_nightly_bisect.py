@@ -135,3 +135,27 @@ class BisectRunTest(BisectFixture):
             nightly.bisect(self.cfg, "2026-12-10", log=lambda *a: None, specs=[])
         s = json.loads((self.outdir / "summary.json").read_text())
         self.assertEqual(s["bisect"]["status"], "pending")
+
+    def test_defined_tests_are_bisected_while_a_missing_one_keeps_it_pending(self):
+        from qreg import engine
+        nightly.prepare_bisect(self.cfg, self.summary, self.outdir, self.prev, self.results, log=lambda *a: None)
+        (self.outdir / "summary.json").write_text(json.dumps(self.summary))
+
+        def evaluate_fn(key, specs, outdir):
+            return {sp.name: {"name": sp.name, "status": "ok", "wall_s": 1, "log": None, "reason": "",
+                              "plotfile": {"path": f"/nonexistent/{sp.name}", "step": 10, "time": 1.0}}
+                    for sp in specs}
+
+        def compare_fn(a, b, spec):
+            return Comparison("green", "x", max_rel=0.0, max_abs=0.0)
+
+        specs = [TestSpec(name="T-GPU", target="T-GPU", input_file="i")]   # W-GPU has no definition
+        with self.assertRaises(engine.InfraError):
+            nightly.bisect(self.cfg, "2026-12-10", log=lambda *a: None, specs=specs,
+                           evaluate_fn=evaluate_fn, compare_fn=compare_fn)
+        s = json.loads((self.outdir / "summary.json").read_text())
+        self.assertEqual(s["bisect"]["status"], "pending")
+        self.assertEqual(s["bisect"]["missing"], ["W-GPU"])
+        self.assertIn("culprits", next(x for x in s["tests"] if x["name"] == "T-GPU"))
+        self.assertNotIn("culprits", next(x for x in s["tests"] if x["name"] == "W-GPU"))
+        self.assertFalse((self.outdir / "summary.json.tmp").exists())

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,14 @@ from .engine import TestRun
 from .plotfile import Plotfile
 
 _BLACK = {"build_failed", "setup_failed", "crashed", "timeout", "no_output"}
+
+
+def _write_json(path: Path, obj) -> None:
+    """Write via a sibling temporary file and rename, so an interrupted write never leaves a
+    truncated summary behind (deliver and the next nightly read every summary)."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=1))
+    os.replace(tmp, path)
 
 
 def judge(tr: TestRun, bench: Plotfile | None, spec: ini.TestSpec, seed: bool,
@@ -66,7 +75,7 @@ def promote_all(cfg: Config, summary_path: Path, log=print) -> bool:
             t["promote_error"] = str(exc)[:300]
             log(f"promotion failed for {t['name']}: {exc}")
             ok = False
-        summary_path.write_text(json.dumps(s, indent=1))
+        _write_json(summary_path, s)
     return ok
 
 
@@ -147,7 +156,7 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
         specs = list(scan.specs_at(cfg, s["quokka"]["sha"]).values())
     specs = [sp for sp in specs if sp.name in names]
     missing = sorted(set(names) - {sp.name for sp in specs})
-    if missing:   # keep the bisection pending rather than mark it done without looking
+    if not specs:   # keep the bisection pending rather than mark it done without looking
         raise engine.InfraError(f"no test definition for {', '.join(missing)} at {s['quokka']['sha'][:10]}")
     ses = scan.Session(cfg, path.parent / "bisect", shas, info, specs, log,
                        evaluate_fn=evaluate_fn, compare_fn=compare_fn)
@@ -170,11 +179,16 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
                 "light": d.get("light"), "reason": d.get("reason", ""), "max_rel": d.get("max_rel"),
                 "max_abs": d.get("max_abs"), "worst": d.get("worst"), "before_light": before_light})
         log(f"{t['name']}: broken by " + (", ".join(c["after"][:10] for c in t["culprits"]) or "nothing found"))
+    if missing:   # bisect what is defined; stay pending (seeds kept) until the rest can be bisected too
+        b["missing"] = missing
+        _write_json(path, s)
+        raise engine.InfraError(f"no test definition for {', '.join(missing)} at {s['quokka']['sha'][:10]}")
+    b.pop("missing", None)
     b["status"] = "done"
     b["runs"] = {k: sorted(n for n, r in v.items() if not r.get("seeded"))
                  for k, v in ses.st.data["evals"].items() if any(not r.get("seeded") for r in v.values())}
     ses.cleanup(breaks)
-    path.write_text(json.dumps(s, indent=1))
+    _write_json(path, s)
     return s
 
 
@@ -260,12 +274,12 @@ def run(cfg: Config, commit: str | None = None, seed: bool = False, only: list[s
     if not seed:
         prepare_bisect(cfg, summary, outdir, prev, results, log)   # needs the benchmarks BEFORE promotion
     # Record the result BEFORE any benchmark is replaced.
-    (outdir / "summary.json").write_text(json.dumps(summary, indent=1))
+    _write_json(outdir / "summary.json", summary)
     promoted_ok = promote_all(cfg, outdir / "summary.json", log)
     summary = json.loads((outdir / "summary.json").read_text())   # promote_all set the "promoted" flags
     if not promoted_ok:
         summary["exit_code"] = 3  # benchmark not rolled forward: needs a human
-        (outdir / "summary.json").write_text(json.dumps(summary, indent=1))
+        _write_json(outdir / "summary.json", summary)
     failed = {t["name"] for t in summary["tests"] if t.get("promote") and not t.get("promoted")}
     # Plotfiles are now either promoted (copied) or identical to the benchmark: purge them.
     for spec in specs:
@@ -302,7 +316,7 @@ def deliver(cfg: Config, post_fn=None, log=print) -> bool:
         payload = slack.nightly_message(s, page_url(cfg, s["run_id"]), cfg.github.get("repo", "quokka-astro/quokka"))
         if post_fn(payload, p.parent / "slack.json"):
             s["undelivered"] = False
-            p.write_text(json.dumps(s, indent=1))
+            _write_json(p, s)
         else:
             all_ok = False
     return all_ok
