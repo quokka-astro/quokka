@@ -71,3 +71,27 @@ class AgentWrappersTest(unittest.TestCase):
             p = run(f'"{ROOT}/scripts/agent-git.sh" diff --no-index /etc/hostname /dev/null', {"QR_ROOT": d})
             self.assertEqual(p.returncode, 2)
             self.assertIn("not allowed", p.stdout)
+
+    def test_git_wrapper_takes_pathspecs_and_refuses_outside_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            q = Path(d) / "quokka"
+            q.mkdir()
+            g = ["git", "-C", str(q), "-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run(g + ["init", "-q"], check=True)
+            for i in (1, 2):
+                (q / "f.txt").write_text(f"v{i}\n")
+                subprocess.run(g + ["add", "f.txt"], check=True)
+                subprocess.run(g + ["commit", "-qm", f"c{i}"], check=True)
+            marker = Path(d) / "ran"
+            subprocess.run(g + ["config", "diff.external", f"touch {marker}; true"], check=True)
+            (Path(d) / "secret").write_text("dummy\n")
+            env = {"QR_ROOT": d}
+            for args in ("diff HEAD~1 HEAD f.txt", "diff HEAD~1 HEAD -- f.txt", "log -n 1 f.txt"):
+                p = run(f'"{ROOT}/scripts/agent-git.sh" {args}', env)
+                self.assertEqual(p.returncode, 0, (args, p.stderr))
+            self.assertFalse(marker.exists())                    # diff.external never runs
+            for path in (f"{d}/secret", "../secret", "sub/../../secret", "~/x"):
+                p = run(f'"{ROOT}/scripts/agent-git.sh" diff \'{path}\' /dev/null', env)
+                self.assertEqual(p.returncode, 2, path)
+                self.assertIn("outside the Quokka clone", p.stdout)
+                self.assertNotIn("dummy", p.stdout + p.stderr)

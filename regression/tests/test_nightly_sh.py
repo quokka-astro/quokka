@@ -62,6 +62,9 @@ esac''')
         self.assertIn("secrets/**", line)
         self.assertIn("Write(//", line)
         self.assertNotIn("Bash(git", line)  # git only through the guarded wrapper
+        # the skill runs the helpers as scripts/agent-*.sh from the code directory
+        for h in ("agent-git.sh", "agent-slack.sh", "agent-issue.sh"):
+            self.assertIn(f"Bash(scripts/{h}:*)", line)
 
     def test_red_bisects_before_slack_with_lock_held(self):
         rc, calls, _ = self.run_sh(test_rc=1, deliver_rc=0)

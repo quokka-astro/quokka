@@ -26,11 +26,14 @@ run_agent() {
   local run_dir="$1" dry=""
   [ $NO_PUBLISH -eq 1 ] && dry=" DRY RUN: do not post to Slack or open issues; only write agent.md."
   # Absolute-path permission rules use a leading // in Claude Code. The agent starts in the code
-  # directory (where its skill lives) and gets the deployment root as an extra directory.
+  # directory (where its skill lives) and gets the deployment root as an extra directory. The skill
+  # calls the helpers as scripts/agent-*.sh (relative to that directory): allow that form and the
+  # absolute one, since Bash rules match the command as written.
   ( cd "$QREG_CODE" && timeout 30m "$CLAUDE" -p \
-      "Use the quokka-regression skill to investigate the failed nightly run in $run_dir and report it. The deployment root (QR) is $QR.$dry" \
+      "Use the quokka-regression skill to investigate the failed nightly run in $run_dir and report it. The deployment root (QR) is $QR. Run the helpers as scripts/agent-git.sh, scripts/agent-slack.sh and scripts/agent-issue.sh from $QREG_CODE.$dry" \
       --add-dir "$QR" \
       --allowedTools "Read" "Grep" "Glob" "Write(/${run_dir}/**)" \
+        "Bash(scripts/agent-git.sh:*)" "Bash(scripts/agent-slack.sh:*)" "Bash(scripts/agent-issue.sh:*)" \
         "Bash($SCRIPTS/agent-git.sh:*)" "Bash($SCRIPTS/agent-slack.sh:*)" "Bash($SCRIPTS/agent-issue.sh:*)" \
       --disallowedTools "Read(/$QR/secrets/**)" "Grep(/$QR/secrets/**)" "Glob(/$QR/secrets/**)" \
       > "$run_dir/agent.log" 2>&1 )
