@@ -97,7 +97,8 @@ template <> void QuokkaSimulation<TurbulentBox>::refineGrid(int lev, amrex::TagB
 
 template <> void QuokkaSimulation<TurbulentBox>::computeAfterTimestep()
 {
-	const auto disp = quokka::turbulence::calculate_dispersion<TurbulentBox>(state_new_cc_[0]).dispersion;
+	// volume-weighted, matching the dispersion that the default turbulence.vdisp_weighting drives to target_vdisp
+	const auto disp = quokka::turbulence::calculate_dispersion<TurbulentBox>(state_new_cc_[0]).volume_dispersion;
 	const amrex::Real disp3d = std::sqrt(disp[0] * disp[0] + disp[1] * disp[1] + disp[2] * disp[2]);
 
 	if (amrex::ParallelDescriptor::IOProcessor()) {
