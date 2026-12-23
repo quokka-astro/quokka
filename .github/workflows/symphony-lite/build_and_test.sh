@@ -11,8 +11,8 @@
 #   build_and_test.sh <cpu|cuda|rocm> full
 #   build_and_test.sh <cpu|cuda|rocm> quick <problem>...
 #
-# full builds everything and runs the whole suite with canary. quick, like
-# Azure's quick pipelines, builds only the given problems (directories under
+# full builds everything and runs the whole suite with canary. quick
+# builds only the given problems (directories under
 # src/problems/) and runs their tests with ctest; a problem that defines no
 # target in 3D is skipped. Both leave out the tests in SKIP.
 set -euo pipefail
@@ -26,7 +26,7 @@ case $SUITE in
     *) echo "unknown suite $SUITE" >&2; exit 2 ;;
 esac
 # Tests left out, by exact name: HydroWaveConvergence is slow and has its own
-# workflow; RadMatterCoupling* are excluded by the Azure GPU pipelines too.
+# workflow.
 SKIP=(HydroWaveConvergence RadMatterCoupling RadMatterCouplingRSLA)
 JOBS=${SPUR_CPUS_ON_NODE:-$(nproc)}
 STAGE=${CI_STAGE:-all}
