@@ -13,5 +13,6 @@ for a in "$@"; do
     /*|"~"*|..|../*|*/..|*/../*) echo "path outside the Quokka clone not allowed: $a"; exit 2;;
   esac
 done
-# --no-ext-diff right after the subcommand: before any revision, pathspec or `--`
-exec git -C "$QR/quokka" --no-pager -c core.pager=cat "$sub" --no-ext-diff "$@"
+# --no-ext-diff / --no-textconv right after the subcommand, before any revision, pathspec or `--`:
+# a configured external diff or textconv driver would otherwise run a program
+exec git -C "$QR/quokka" --no-pager -c core.pager=cat "$sub" --no-ext-diff --no-textconv "$@"

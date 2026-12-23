@@ -68,6 +68,16 @@ class RenderTest(unittest.TestCase):
             run = (Path(d) / "runs" / "2026-12-10" / "index.html").read_text()
         self.assertIn("Bisecting", run)
 
+    def test_partly_done_bisection_shows_culprits_and_missing_tests(self):
+        s = nights()
+        s[1]["bisect"].update(status="pending", tests=["T0-GPU", "T1-GPU"], missing=["T1-GPU"])
+        with tempfile.TemporaryDirectory() as d:
+            report.render_nightly(s, Path(d))
+            run = (Path(d) / "runs" / "2026-12-10" / "index.html").read_text()
+        self.assertIn(">#102<", run)                       # the finished test's culprit
+        self.assertIn("Still pending for T1-GPU", run)
+        self.assertNotIn("results appear here when it finishes", run)
+
 
 class SlackTest(unittest.TestCase):
     def test_red_line_names_breaking_pr(self):

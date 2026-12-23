@@ -82,16 +82,21 @@ class AgentWrappersTest(unittest.TestCase):
                 (q / "f.txt").write_text(f"v{i}\n")
                 subprocess.run(g + ["add", "f.txt"], check=True)
                 subprocess.run(g + ["commit", "-qm", f"c{i}"], check=True)
-            marker = Path(d) / "ran"
+            marker, conv = Path(d) / "ran", Path(d) / "conv"
             subprocess.run(g + ["config", "diff.external", f"touch {marker}; true"], check=True)
+            subprocess.run(g + ["config", "diff.conv.textconv", f"touch {conv}; cat"], check=True)
+            (q / ".gitattributes").write_text("*.txt diff=conv\n")
             (Path(d) / "secret").write_text("dummy\n")
             env = {"QR_ROOT": d}
-            for args in ("diff HEAD~1 HEAD f.txt", "diff HEAD~1 HEAD -- f.txt", "log -n 1 f.txt"):
+            for args in ("diff HEAD~1 HEAD f.txt", "diff HEAD~1 HEAD -- f.txt", "log -n 1 f.txt",
+                         "log -p -n 1 f.txt", "show HEAD"):
                 p = run(f'"{ROOT}/scripts/agent-git.sh" {args}', env)
                 self.assertEqual(p.returncode, 0, (args, p.stderr))
             self.assertFalse(marker.exists())                    # diff.external never runs
+            self.assertFalse(conv.exists())                      # nor a textconv driver
             for path in (f"{d}/secret", "../secret", "sub/../../secret", "~/x"):
-                p = run(f'"{ROOT}/scripts/agent-git.sh" diff \'{path}\' /dev/null', env)
+                # the second operand is inside the clone, so each path must be refused on its own
+                p = run(f'"{ROOT}/scripts/agent-git.sh" diff \'{path}\' f.txt', env)
                 self.assertEqual(p.returncode, 2, path)
                 self.assertIn("outside the Quokka clone", p.stdout)
                 self.assertNotIn("dummy", p.stdout + p.stderr)

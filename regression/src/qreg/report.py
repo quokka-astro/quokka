@@ -236,7 +236,8 @@ def _bisect_section(s: dict, repo: str) -> str:
     if not b:
         return ""
     head = '<section class="card" id="bisect"><h2>Breaking PRs</h2>'
-    if b["status"] == "pending":
+    missing = b.get("missing") or []
+    if b["status"] == "pending" and not missing:
         return head + f'<p class="meta">Bisecting {e(", ".join(b["tests"]))}: results appear here when it finishes.</p></section>'
     if b["status"] == "none":
         return head + f'<p class="meta">{e(b.get("reason", ""))}</p></section>'
@@ -260,6 +261,9 @@ def _bisect_section(s: dict, repo: str) -> str:
             f'(run {e(b.get("base_run", ""))}) and {_commit_link(repo, s["quokka"]["sha"], s["quokka"].get("subject"))}: '
             f'{n_runs} test run{"s" if n_runs != 1 else ""} at the PRs in between, failing tests only. '
             'Light and errors compare the breaking PR with the one before it.</p>')
+    if missing:   # partly done: the defined tests are bisected, these wait for a definition
+        note += (f'<p class="meta">Still pending for {e(", ".join(missing))}: no test definition at '
+                 f'{_commit_link(repo, s["quokka"]["sha"], s["quokka"].get("subject"))}, so they were not bisected.</p>')
     if not rows:
         return head + note + '<p class="meta">No single PR found: see the tests above.</p></section>'
     return (head + note + '<div class="tbl-wrap"><table><thead><tr><th>Test</th><th>Last reproducible PR</th>'

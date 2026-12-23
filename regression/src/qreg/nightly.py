@@ -179,14 +179,14 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
                 "light": d.get("light"), "reason": d.get("reason", ""), "max_rel": d.get("max_rel"),
                 "max_abs": d.get("max_abs"), "worst": d.get("worst"), "before_light": before_light})
         log(f"{t['name']}: broken by " + (", ".join(c["after"][:10] for c in t["culprits"]) or "nothing found"))
+    b["runs"] = {k: sorted(n for n, r in v.items() if not r.get("seeded"))
+                 for k, v in ses.st.data["evals"].items() if any(not r.get("seeded") for r in v.values())}
     if missing:   # bisect what is defined; stay pending (seeds kept) until the rest can be bisected too
         b["missing"] = missing
         _write_json(path, s)
         raise engine.InfraError(f"no test definition for {', '.join(missing)} at {s['quokka']['sha'][:10]}")
     b.pop("missing", None)
     b["status"] = "done"
-    b["runs"] = {k: sorted(n for n, r in v.items() if not r.get("seeded"))
-                 for k, v in ses.st.data["evals"].items() if any(not r.get("seeded") for r in v.values())}
     ses.cleanup(breaks)
     _write_json(path, s)
     return s
