@@ -4932,7 +4932,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::ReadMetadataFile(st
 	}
 
 	// keys that describe the executable keep the values from this build, not from the checkpoint
-	for (char const *key : {"quokka_version", "git_hash_quokka", "git_hash_amrex", "units", "constants", "eos"}) {
+	for (char const *key : {"quokka_version", "git_hash_quokka", "git_hash_amrex", "units", "constants", "physics", "eos"}) {
 		metadata.remove(key);
 	}
 
