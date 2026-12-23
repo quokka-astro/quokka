@@ -4882,6 +4882,34 @@ template <typename problem_t> void AMRSimulation<problem_t>::WriteMetadataFile(s
 	}
 }
 
+namespace quokka::detail
+{
+/// Return true if every scalar in the saved metadata map has the same value in the current map; the current map may hold extra keys.
+/// Reals compare numerically, so NaN matches NaN.
+inline auto MetadataMapMatchesCurrent(YAML::Node const &saved, YAML::Node const &current) -> bool
+{
+	if (!saved.IsMap() || !current.IsMap()) {
+		return false;
+	}
+	return std::all_of(saved.begin(), saved.end(), [&current](auto const &entry) -> bool {
+		YAML::Node const other = current[entry.first.template as<std::string>()];
+		if (!entry.second.IsScalar() || !other.IsDefined() || !other.IsScalar()) {
+			return false;
+		}
+		if (entry.second.Scalar() == other.Scalar()) {
+			return true;
+		}
+		const std::optional<double> saved_value = YAML::as_if<double, std::optional<double>>(entry.second)();
+		const std::optional<double> current_value = YAML::as_if<double, std::optional<double>>(other)();
+		if (!saved_value || !current_value) {
+			return false;
+		}
+		const bool both_nan = std::isnan(saved_value.value()) && std::isnan(current_value.value());
+		return both_nan || (saved_value.value() == current_value.value());
+	});
+}
+} // namespace quokka::detail
+
 template <typename problem_t> void AMRSimulation<problem_t>::ReadMetadataFile(std::string const &chkfilename)
 {
 	fenv_t orig_feenv;
@@ -4892,6 +4920,22 @@ template <typename problem_t> void AMRSimulation<problem_t>::ReadMetadataFile(st
 
 	// read YAML file into simulationMetadata_
 	YAML::Node metadata = YAML::LoadFile(MetadataFileName);
+
+	// a run cannot change its equation of state or units midway, so these must match the checkpoint
+	YAML::Node const &current_metadata = simulationMetadata_;
+	for (char const *key : {"eos", "units"}) {
+		YAML::Node const saved = static_cast<YAML::Node const &>(metadata)[key];
+		if (saved.IsDefined() && !quokka::detail::MetadataMapMatchesCurrent(saved, current_metadata[key])) {
+			amrex::Abort(std::format("The '{}' metadata in {} does not match this executable; restarting with a different '{}' is not supported.",
+						 key, MetadataFileName, key));
+		}
+	}
+
+	// keys that describe the executable keep the values from this build, not from the checkpoint
+	for (char const *key : {"quokka_version", "git_hash_quokka", "git_hash_amrex", "units", "constants", "eos"}) {
+		metadata.remove(key);
+	}
+
 	prepareRestartMetadata(metadata);
 	amrex::Print() << "Reading " << MetadataFileName << "...\n";
 
