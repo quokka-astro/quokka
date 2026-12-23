@@ -52,12 +52,15 @@ class AgentWrappersTest(unittest.TestCase):
             msg.write_text("hello\n")
             sneaky = d / "runs" / "r1" / "link.txt"
             sneaky.symlink_to(d / "secrets" / "github.token")
-            env = {"QR_ROOT": str(d)}
+            (d / "config.toml").write_text('repo = "example/repo"\n')   # so agent-issue.sh gets to the path guard
+            env = {"QR_ROOT": str(d), "QREG_CONFIG": str(d / "config.toml")}
             for f in (d / "secrets" / "github.token", sneaky, d / "runs" / ".." / "secrets" / "github.token"):
                 p = run(f'"{ROOT}/scripts/agent-slack.sh" "{f}"', env)
                 self.assertEqual(p.returncode, 2, f)
+                self.assertIn("message-file under", p.stdout)
                 p = run(f'"{ROOT}/scripts/agent-issue.sh" comment 1 "{f}"', env)
                 self.assertEqual(p.returncode, 2, f)
+                self.assertIn("must be under", p.stdout)
                 self.assertNotIn("dummy", p.stdout + p.stderr)
             p = run(f'"{ROOT}/scripts/agent-slack.sh" "{msg}"', env)          # no webhook: accepted, not sent
             self.assertEqual(p.returncode, 0)

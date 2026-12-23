@@ -56,6 +56,14 @@ class IniTest(unittest.TestCase):
             with self.assertRaises(ini.InfraError):
                 ini.load_tests(Path(d) / "missing.ini", cfg)
 
+    def test_historical_lookup_with_nothing_selected_is_empty_not_an_error(self):
+        from unittest import mock
+        from qreg import scan
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _cfg(d, 'include = ["Only-In-New-Commits"]\n')
+            with mock.patch.object(scan.gitutil, "git", return_value=(DATA / "quokka-tests.ini").read_text()):
+                self.assertEqual(scan.specs_at(cfg, "abc"), {})
+
 
 class NoNoisyFlagTest(unittest.TestCase):
     def test_tolerance_override_only(self):

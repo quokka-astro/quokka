@@ -267,6 +267,8 @@ def specs_at(cfg: Config, sha: str) -> dict:
         f.write(text)
     try:
         return {t.name: t for t in ini.load_tests(Path(f.name), cfg)}
+    except engine.InfraError:          # e.g. nothing selected at that commit: no metadata, nothing to reuse
+        return {}
     finally:
         os.unlink(f.name)
 
