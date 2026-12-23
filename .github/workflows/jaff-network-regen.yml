@@ -7,8 +7,10 @@ on:
     paths:
       # jaffgen inputs and regenerate.sh, which pins the jaff commit and sympy version
       - 'src/networks/photoionization_H_caseB_config/**'
+      - 'src/networks/primordial_chem_config/**'
       # committed output, to catch hand-edits to generated files
       - 'src/networks/photoionization_H_caseB/**'
+      - 'src/networks/primordial_chem/**'
       # clang-format style applied to the generated files
       - 'src/.clang-format'
       # this workflow pins the clang-format version
@@ -18,7 +20,9 @@ on:
       - development
     paths:
       - 'src/networks/photoionization_H_caseB_config/**'
+      - 'src/networks/primordial_chem_config/**'
       - 'src/networks/photoionization_H_caseB/**'
+      - 'src/networks/primordial_chem/**'
       - 'src/.clang-format'
       - '.github/workflows/jaff-network-regen.yml'
   workflow_dispatch:
@@ -30,28 +34,51 @@ jobs:
   regen-check:
     runs-on: ubuntu-24.04
 
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - network: photoionization_H_caseB
+            # hand-written files in the output directory, which jaff does not generate
+            keep: ''
+          - network: primordial_chem
+            keep: 'tables.hpp h2_escape_omukai_data.hpp'
+
+    name: regen-check (${{ matrix.network }})
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
 
       - name: Install clang-format
         run: pipx install "clang-format==22.1.8"
 
-      - name: Regenerate photoionization_H_caseB network
+      - name: Regenerate ${{ matrix.network }} network
+        env:
+          NETWORK: ${{ matrix.network }}
+          KEEP: ${{ matrix.keep }}
         run: |
           set -euo pipefail
-          git rm -r -f --ignore-unmatch --quiet -- src/networks/photoionization_H_caseB
-          git clean -fdx -- src/networks/photoionization_H_caseB
-          mkdir -p src/networks/photoionization_H_caseB
-          src/networks/photoionization_H_caseB_config/regenerate.sh
+          out="src/networks/${NETWORK}"
+          git rm -r -f --ignore-unmatch --quiet -- "${out}"
+          git clean -fdx -- "${out}"
+          mkdir -p "${out}"
+          # restore the hand-written files, so that only the generated ones are checked
+          for f in ${KEEP}; do
+            git checkout HEAD -- "${out}/${f}"
+          done
+          "src/networks/${NETWORK}_config/regenerate.sh"
 
       - name: Fail if regeneration produced a diff
+        env:
+          NETWORK: ${{ matrix.network }}
         run: |
           set -euo pipefail
-          git add -A -- src/networks/photoionization_H_caseB
-          if [[ -n "$(git status --porcelain --untracked-files=all -- src/networks/photoionization_H_caseB)" ]]; then
-            git status --porcelain --untracked-files=all -- src/networks/photoionization_H_caseB
-            echo "::error::Regenerating the photoionization_H_caseB network produced a diff." \
-                 "The committed network is out of sync with src/networks/photoionization_H_caseB_config/." \
+          out="src/networks/${NETWORK}"
+          git add -A -- "${out}"
+          if [[ -n "$(git status --porcelain --untracked-files=all -- "${out}")" ]]; then
+            git status --porcelain --untracked-files=all -- "${out}"
+            echo "::error::Regenerating the ${NETWORK} network produced a diff." \
+                 "The committed network is out of sync with src/networks/${NETWORK}_config/." \
                  "Re-run regenerate.sh and commit the result, or check for hand-edits to generated files."
             exit 1
           fi
