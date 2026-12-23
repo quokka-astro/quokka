@@ -212,7 +212,9 @@ The continuous Lorentz force does no dissipative work on the relative motion. A 
 
 By default both stages use the coefficients at the start of the source substep. Set `dust.enable_coefficient_iteration = true` for state-dependent drag or charge. Quokka then recomputes the coefficients from each stage's momenta and gas thermal state.
 
-Depth-one Anderson acceleration (AA(1)) uses logarithmic coordinates for positive stopping rates and linear coordinates for signed charge-to-mass ratios. At iteration \\(k\\), the vector \\(\boldsymbol{x}_k\\) contains the current coefficients in these coordinates. To evaluate \\(g(\boldsymbol{x}_k)\\), Quokka solves the GIRK stage equations with the current coefficients, recomputes the physical coefficients from the stage states (subscript \\(\mathrm{eval}\\)), and transforms them back to the same coordinates.
+Following Walker & Ni (2011), Quokka uses depth-one Anderson acceleration (AA(1)) to combine information from the current and previous iterations. The iteration uses logarithmic coordinates for positive stopping rates and linear coordinates for signed charge-to-mass ratios.
+
+At iteration \\(k\\), the vector \\(\boldsymbol{x}_k\\) contains the current coefficients in these coordinates. To evaluate \\(g(\boldsymbol{x}_k)\\), Quokka solves the GIRK stage equations with the current coefficients, recomputes the physical coefficients from the stage states (subscript \\(\mathrm{eval}\\)), and transforms them back to the same coordinates.
 
 For stage \\(a\\) and nonempty dust group \\(i\\), when the current and recomputed stopping rates are both positive, the coefficient and residual blocks are
 
