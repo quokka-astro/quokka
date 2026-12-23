@@ -1,0 +1,2 @@
+# Exercise the synthetic SSP tables and their device views.
+problem.mode = "synthetic"
