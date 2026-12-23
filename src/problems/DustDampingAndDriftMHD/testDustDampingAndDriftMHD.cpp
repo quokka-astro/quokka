@@ -97,8 +97,7 @@ auto exactState(double time) -> Sample
 }
 } // namespace uniform_dust
 
-struct DustDampingAndDriftMHD {
-};
+struct DustDampingAndDriftMHD {};
 
 template <> struct SimulationData<DustDampingAndDriftMHD> {
 	std::vector<uniform_dust::Sample> history;
@@ -126,8 +125,8 @@ using UniformHydro = HydroSystem<DustDampingAndDriftMHD>;
 constexpr int dust_stride = Physics_Indices<DustDampingAndDriftMHD>::numDustVarsPerGroup;
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustDampingAndDriftMHD>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustDampingAndDriftMHD>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return {1.0 / uniform_dust::stopping_times[0], 1.0 / uniform_dust::stopping_times[1]};
 }

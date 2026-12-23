@@ -189,8 +189,8 @@ template <typename problem_t> class DustSources
 		amrex::GpuArray<amrex::Real, 2> dragHeatingRates{};
 		amrex::GpuArray<amrex::Real, 3> fullGram{};
 		amrex::GpuArray<amrex::Real, 3> dragGram{};
-		AMREX_GPU_HOST_DEVICE auto evaluate(GirkCoefficients const &c, amrex::Real weight1, amrex::Real weight2,
-						    amrex::Real h) const -> EnergyDecomposition
+		AMREX_GPU_HOST_DEVICE auto evaluate(GirkCoefficients const &c, amrex::Real weight1, amrex::Real weight2, amrex::Real h) const
+		    -> EnergyDecomposition
 		{
 			amrex::Real const m11 = 2.0 * weight1 * c.gamma1 - weight1 * weight1;
 			amrex::Real const m12 = weight1 * c.beta1 + weight2 * c.beta2 - weight1 * weight2;
@@ -200,13 +200,12 @@ template <typename problem_t> class DustSources
 			return {h * (weight1 * dragHeatingRates[0] + weight2 * dragHeatingRates[1]), drag_residual, residual - drag_residual};
 		}
 	};
-	AMREX_GPU_HOST_DEVICE static auto ComputeEnergyProducts(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d, Vec3 const &pg1,
-								Vec3 const &pg2, amrex::GpuArray<Vec3, nDustGroups_> const &pd1,
-								amrex::GpuArray<Vec3, nDustGroups_> const &pd2,
-								amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1,
-								amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2, Vec3 const &kg1, Vec3 const &kg2,
-								amrex::GpuArray<Vec3, nDustGroups_> const &kd1,
-								amrex::GpuArray<Vec3, nDustGroups_> const &kd2) -> EnergyProducts;
+	AMREX_GPU_HOST_DEVICE static auto
+	ComputeEnergyProducts(amrex::Real rho_g, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d, Vec3 const &pg1, Vec3 const &pg2,
+			      amrex::GpuArray<Vec3, nDustGroups_> const &pd1, amrex::GpuArray<Vec3, nDustGroups_> const &pd2,
+			      amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha1, amrex::GpuArray<amrex::Real, nDustGroups_> const &alpha2,
+			      Vec3 const &kg1, Vec3 const &kg2, amrex::GpuArray<Vec3, nDustGroups_> const &kd1, amrex::GpuArray<Vec3, nDustGroups_> const &kd2)
+	    -> EnergyProducts;
 	struct SourceTimescales {
 		amrex::Real fast;
 		amrex::Real slow;

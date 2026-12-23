@@ -171,8 +171,8 @@ template <> struct Physics_Traits<DustGyroForced> : DustGyroPhysicsTraits {};
 template <> struct Physics_Traits<DustGyroDynamicCharge> : DustGyroPhysicsTraits {};
 
 template <typename problem_t>
-AMREX_GPU_HOST_DEVICE auto
-computeDustGyroReciprocalStoppingTime(typename DustSources<problem_t>::DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, 1>
+AMREX_GPU_HOST_DEVICE auto computeDustGyroReciprocalStoppingTime(typename DustSources<problem_t>::DustCoefficientState const &state)
+    -> amrex::GpuArray<amrex::Real, 1>
 {
 	if constexpr (GyroCaseParams<problem_t>::enable_epstein_drag) {
 		return DustSources<problem_t>::ComputeReciprocalStoppingTimeKwok(state.rhoGas, state.rhoDust, state.relativeVelocityMagnitude, state.soundSpeed,
@@ -185,50 +185,50 @@ computeDustGyroReciprocalStoppingTime(typename DustSources<problem_t>::DustCoeff
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroEpsteinNoB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinNoB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroEpsteinNoB>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroNoDrag>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroNoDrag>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroNoDrag>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroEpsteinWithB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinWithB>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroEpsteinWithB>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroForced>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroForced>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroForced>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroDynamicCharge>::ComputeReciprocalStoppingTime(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroDynamicCharge>::ComputeReciprocalStoppingTime(DustCoefficientState const &state)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return computeDustGyroReciprocalStoppingTime<DustGyroDynamicCharge>(state);
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroEpsteinNoB>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinNoB>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return {dimensionless_charge_to_mass_ratio};
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroNoDrag>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroNoDrag>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return {dimensionless_charge_to_mass_ratio};
 }
@@ -241,15 +241,15 @@ AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroEpsteinWithB>::ComputeDustDimensi
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroForced>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroForced>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const & /*state*/)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return {dimensionless_charge_to_mass_ratio};
 }
 
 template <>
-AMREX_GPU_HOST_DEVICE auto
-DustSources<DustGyroDynamicCharge>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const &state) -> amrex::GpuArray<amrex::Real, nDustGroups_>
+AMREX_GPU_HOST_DEVICE auto DustSources<DustGyroDynamicCharge>::ComputeDustDimensionlessChargeToMassRatio(DustCoefficientState const &state)
+    -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	return {dynamicChargeFromDrift(state.relativeVelocityMagnitude[0])};
 }
@@ -402,8 +402,8 @@ template <> void QuokkaSimulation<DustGyroForced>::addStrangSplitSources(amrex::
 }
 
 template <typename problem_t>
-auto runDustGyroSimulation(GirkScheme scheme, double constant_dt, double stop_time, bool enable_coefficient_iteration,
-			   double coefficient_tolerance) -> SimulationData<problem_t>
+auto runDustGyroSimulation(GirkScheme scheme, double constant_dt, double stop_time, bool enable_coefficient_iteration, double coefficient_tolerance)
+    -> SimulationData<problem_t>
 {
 	auto BCs_cc = quokka::BC<problem_t>(quokka::BCType::int_dir, quokka::BCType::int_dir, quokka::BCType::int_dir);
 	using quokka::BCType::mathematicalBndryTypes;
