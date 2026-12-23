@@ -1,0 +1,34 @@
+# Jeans wave along a uniform Bx with self-gravity and the global Boris correction (gamma_A = 5): an oscillating wave, k_J / k = 1/2, run for half a period
+# The reference is the linear dispersion relation omega^2 = (c_s^2 k^2 - 4 pi G rho0) / gamma_A.
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 0.125, 0.125]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v = 0
+amr.n_cell = [64, 8, 8]
+amr.max_level = 0
+amr.max_grid_size = 64
+amr.blocking_factor = 8
+
+do_reflux = 0
+do_subcycle = 0
+plotfile_interval = -1
+checkpoint_interval = -1
+cfl = 0.3
+stop_time = 1.2909944487358056
+max_timesteps = 100000
+poisson_reltol = 1.0e-12
+poisson_abstol = 1.0e-12
+
+hydro.rk_integrator_order = 2
+hydro.reconstruction_order = 3
+hydro.use_dual_energy = 0
+
+mhd.boris_correction = "global"
+mhd.boris_speed = 1.0
+
+problem.rho0 = 1.0
+problem.B0 = 2.0
+problem.eps = 1.0e-4
+problem.label = "jeans"
+problem.error_tol = 2.0e-3 # measured 4.0e-4 (the same without the correction)

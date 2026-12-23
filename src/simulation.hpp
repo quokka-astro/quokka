@@ -319,6 +319,9 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 #endif // AMREX_SPACEDIM == 3
 	virtual void computeBeforeTimestep() = 0;
 	virtual void computeAfterTimestep() = 0;
+	// called right before / after the flux-register correction of the cell-centered state on level lev
+	virtual void preRefluxHook(int /*lev*/) {}
+	virtual void postRefluxHook(int /*lev*/) {}
 	virtual void computeAfterEvolve(amrex::Vector<amrex::Real> &initSumCons) = 0;
 	virtual void fillPoissonRhsAtLevel(amrex::MultiFab &rhs, int lev) = 0;
 	virtual void applyPoissonGravityAtLevel(amrex::MultiFab const &phi, int lev, amrex::Real dt) = 0;
@@ -847,7 +850,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::initialize()
 	// print version and git hashes to stdout
 	amrex::Print() << std::format("\nQuokka version {} (git: {})\n", QUOKKA_VERSION, getGitHashForQuokka());
 	amrex::Print() << std::format("\tAMReX git: {}\n", getGitHashForAmrex());
-	amrex::Print() << std::format("\tMicrophysics git: {}\n", MICROPHYSICS_GIT_HASH);
 #if AMREX_SPACEDIM == 3
 	amrex::Print() << std::format("\tAMReX-Hydro git: {}\n", AMREX_HYDRO_GIT_HASH);
 #endif
@@ -2441,7 +2443,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::timeStepWithSubcycl
 
 		if (do_reflux != 0) {
 			if (flux_reg_[lev + 1] != nullptr) {
+				preRefluxHook(lev);
 				flux_reg_[lev + 1]->Reflux(state_new_cc_[lev], 1.0, 0, 0, state_new_cc_[lev].nComp(), geom[lev]);
+				postRefluxHook(lev);
 			}
 			if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 				if (emf_reg_[lev + 1] != nullptr) {

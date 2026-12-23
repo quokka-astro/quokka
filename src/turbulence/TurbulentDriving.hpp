@@ -58,7 +58,7 @@ template <typename problem_t> auto calculate_dispersion(amrex::MultiFab &state) 
 /// Domain totals of density and density-weighted forcing, used to correct the forcing's own mean bias.
 struct ForcingTotals {
 	amrex::Real total_density;					///< sum of rho over the domain
-	amrex::GpuArray<amrex::Real, 3> total_density_weighted_forcing; ///< sum of rho*a_turb, per component
+	amrex::GpuArray<amrex::Real, 3> total_density_weighted_forcing; ///< sum of w*a_turb, per component (w = rho, or rho^2/(rho+rhoA) with Boris)
 };
 
 template <typename problem_t> class turbulentDriving
@@ -114,8 +114,12 @@ template <typename problem_t> class turbulentDriving
 		tg.init_driving(turb_params);
 	}
 
+	/// rhoA (optional): the Boris extra inertia of each cell. The Boris correction rescales the momentum a source gives a
+	/// cell by rho / (rho + rhoA), so the gas gets the impulse (rho^2 / (rho + rhoA)) a dt. The mean acceleration removed
+	/// by remove_mean_flow, and the bias reported, are weighted by that factor so that the gas momentum stays unbiased.
 	auto applyDriving(amrex::MultiFab &state, const amrex::Real time, const amrex::Real dt_in,
-			  amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &cellSizes, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &probLo) -> bool
+			  amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &cellSizes, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &probLo,
+			  amrex::MultiFab const *rhoA = nullptr) -> bool
 	{
 		update(time, state);
 		const amrex::Real dt = dt_in;
@@ -123,8 +127,9 @@ template <typename problem_t> class turbulentDriving
 		amrex::MultiFab forcing(state.boxArray(), state.DistributionMap(), AMREX_SPACEDIM, 0);
 
 		// domain totals needed to remove the net mean flow the forcing would otherwise inject
-		amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum> reduce_op;
-		amrex::ReduceData<amrex::Real, amrex::Real, amrex::Real, amrex::Real> reduce_data(reduce_op);
+		amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum> reduce_op;
+		amrex::ReduceData<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> reduce_data(reduce_op);
+		const bool use_boris = (rhoA != nullptr);
 
 		for (amrex::MFIter mf(state); mf.isValid(); ++mf) {
 			const amrex::Box &bx = mf.validbox();
@@ -133,44 +138,53 @@ template <typename problem_t> class turbulentDriving
 			amrex::FArrayBox &axFab = forcing[mf];
 			tg.get_turb_vector_unigrid(axFab, cellSizes, probLo);
 			auto const &ax = forcing.const_array(mf);
+			auto const rhoA_arr = use_boris ? rhoA->const_array(mf) : amrex::Array4<const amrex::Real>{};
 
-			reduce_op.eval(bx, reduce_data,
-				       [=] AMREX_GPU_DEVICE(int i, int j, int k) -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
-					       const amrex::Real rho = data(i, j, k, HydroSystem<problem_t>::density_index);
+			reduce_op.eval(
+			    bx, reduce_data,
+			    [=] AMREX_GPU_DEVICE(int i, int j, int k) -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
+				    const amrex::Real rho = data(i, j, k, HydroSystem<problem_t>::density_index);
+				    // weight of the impulse the gas actually gets (rho without the Boris correction)
+				    const amrex::Real w = use_boris ? rho * rho / (rho + rhoA_arr(i, j, k)) : rho;
 
-					       return {rho, rho * ax(i, j, k, 0), (AMREX_SPACEDIM > 1) ? rho * ax(i, j, k, 1) : 0.0,
-						       (AMREX_SPACEDIM > 2) ? rho * ax(i, j, k, 2) : 0.0};
-				       });
+				    return {rho, w, w * ax(i, j, k, 0), (AMREX_SPACEDIM > 1) ? w * ax(i, j, k, 1) : 0.0,
+					    (AMREX_SPACEDIM > 2) ? w * ax(i, j, k, 2) : 0.0};
+			    });
 		}
 
-		const auto [sum_rho, sum_rax, sum_ray, sum_raz] = reduce_data.value();
+		const auto [sum_rho, sum_w, sum_wax, sum_way, sum_waz] = reduce_data.value();
 
-		amrex::GpuArray<amrex::Real, 4> volume_summed_quantities = {sum_rho, sum_rax, sum_ray, sum_raz};
-		amrex::ParallelDescriptor::ReduceRealSum(volume_summed_quantities.data(), 4);
+		amrex::GpuArray<amrex::Real, 5> volume_summed_quantities = {sum_rho, sum_w, sum_wax, sum_way, sum_waz};
+		amrex::ParallelDescriptor::ReduceRealSum(volume_summed_quantities.data(), 5);
 
 		const ForcingTotals forcing_totals{
 		    .total_density = volume_summed_quantities[0],
-		    .total_density_weighted_forcing = {volume_summed_quantities[1], volume_summed_quantities[2], volume_summed_quantities[3]}};
+		    .total_density_weighted_forcing = {volume_summed_quantities[2], volume_summed_quantities[3], volume_summed_quantities[4]}};
+		const amrex::Real total_weight = volume_summed_quantities[1];
 
+		// mean velocity this step's forcing gives the gas (its momentum over the total mass)
 		const amrex::GpuArray<amrex::Real, 3> forcing_bias_increment = {
 		    dt * forcing_totals.total_density_weighted_forcing[0] / forcing_totals.total_density,
 		    dt * forcing_totals.total_density_weighted_forcing[1] / forcing_totals.total_density,
 		    dt * forcing_totals.total_density_weighted_forcing[2] / forcing_totals.total_density,
 		};
 
-		// mean velocity this step's forcing would inject; subtracting this keeps the forcing's own
-		// contribution to the domain-mean velocity at zero every step, without touching any
-		// pre-existing bulk motion from other sources (initial conditions, gravity, feedback)
+		// uniform velocity kick whose weighted impulse cancels the forcing's; subtracting it keeps the
+		// forcing's own contribution to the gas momentum at zero every step, without touching any
+		// pre-existing bulk motion from other sources (initial conditions, gravity, feedback).
+		// Without the Boris correction the weight is rho, and this is forcing_bias_increment.
 		amrex::GpuArray<amrex::Real, 3> mean_correction = {0.0, 0.0, 0.0};
 		if (remove_mean_flow) {
-			mean_correction = forcing_bias_increment;
+			for (int m = 0; m < 3; ++m) {
+				mean_correction[m] = dt * forcing_totals.total_density_weighted_forcing[m] / total_weight;
+			}
 		}
 
-		// residual bias left uncorrected this step; zero by construction when remove_mean_flow is
-		// enabled, so a nonzero residual there signals the correction itself has broken
-		accumulated_forcing_bias[0] += forcing_bias_increment[0] - mean_correction[0];
-		accumulated_forcing_bias[1] += forcing_bias_increment[1] - mean_correction[1];
-		accumulated_forcing_bias[2] += forcing_bias_increment[2] - mean_correction[2];
+		// residual mean gas velocity left uncorrected this step; zero (to rounding) when remove_mean_flow
+		// is enabled, so a nonzero residual there signals the correction itself has broken
+		for (int m = 0; m < 3; ++m) {
+			accumulated_forcing_bias[m] += forcing_bias_increment[m] - mean_correction[m] * (total_weight / forcing_totals.total_density);
+		}
 
 		for (amrex::MFIter mf(state); mf.isValid(); ++mf) {
 			const amrex::Box &bx = mf.validbox();
