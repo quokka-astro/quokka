@@ -1,0 +1,13 @@
+
+-----------------------------------------------------------------------
+tracer_particles
+tracer_particles_position_x         0.00000000e+00        0.00000000e+00        
+tracer_particles_position_y         0.00000000e+00        0.00000000e+00        
+tracer_particles_position_z         0.00000000e+00        0.00000000e+00        
+tracer_particles_real_comp0         0.00000000e+00        0.00000000e+00        
+tracer_particles_real_comp1         0.00000000e+00        0.00000000e+00        
+tracer_particles_real_comp2         0.00000000e+00        0.00000000e+00        
+tracer_particles_id                 0.00000000e+00        0.00000000e+00        
+tracer_particles_cpu                0.00000000e+00        0.00000000e+00        
+
+ PARTICLES AGREE to relative tolerance 0
