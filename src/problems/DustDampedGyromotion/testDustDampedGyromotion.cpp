@@ -565,7 +565,7 @@ void writeHistory(std::ofstream &out, std::string_view name, GirkScheme scheme, 
 	}
 	for (size_t i = 0; i < data.t_vec_.size(); ++i) {
 		out << name << ',' << quokka::dust::girkSchemeName(scheme) << ',' << treatment << ',';
-		writeDrift(out, data.t_vec_[i], scale, {data.wx_vec_[i], data.wy_vec_[i]}, name == "dynamic_charge");
+		writeDrift(out, data.t_vec_[i], scale, {.wx = data.wx_vec_[i], .wy = data.wy_vec_[i]}, name == "dynamic_charge");
 	}
 }
 
@@ -622,7 +622,7 @@ auto stiffDrift(std::ofstream &history, std::ofstream &reference, std::ofstream 
 	Complex w = initial_drift;
 	if (reference.is_open()) {
 		reference << "stiff,ODE,";
-		writeDrift(reference, 0.0, alpha0, {initial_drift, 0.0}, false);
+		writeDrift(reference, 0.0, alpha0, {.wx = initial_drift, .wy = 0.0}, false);
 	}
 	for (int i = 1; i <= static_cast<int>(gyro_stop_time / dt) * substeps; ++i) {
 		const auto k1 = rhs(w);
@@ -635,7 +635,7 @@ auto stiffDrift(std::ofstream &history, std::ofstream &reference, std::ofstream 
 		}
 		if (reference.is_open() && i % 20 == 0) {
 			reference << "stiff,ODE,";
-			writeDrift(reference, h * i, alpha0, {w.real(), w.imag()}, false);
+			writeDrift(reference, h * i, alpha0, {.wx = w.real(), .wy = w.imag()}, false);
 		}
 	}
 	bool passed = std::abs(exact.back() - equilibrium) < 1.e-10;

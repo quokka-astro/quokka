@@ -9,6 +9,7 @@
 #include <complex>
 #include <fstream>
 #include <iomanip>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -215,8 +216,8 @@ auto checkSourceTimescales() -> bool
 	const amrex::GpuArray<amrex::Real, 2> rates = {5.0, 5.0e5};
 	const amrex::GpuArray<amrex::Real, 2> zero = {0.0, 0.0};
 	auto const scales = Source::ComputeSourceTimescales(1.0, density, rates, rates);
-	bool passed = std::abs(scales.fast * std::sqrt(2.0) * (1.0e6 + 5.0) - 1.0) < 1.0e-14;
-	passed = passed && std::abs(scales.slow * std::sqrt(2.0) * 5.0 - 1.0) < 1.0e-14;
+	bool passed = std::abs(scales.fast * std::numbers::sqrt2 * (1.0e6 + 5.0) - 1.0) < 1.0e-14;
+	passed = passed && std::abs(scales.slow * std::numbers::sqrt2 * 5.0 - 1.0) < 1.0e-14;
 	passed = passed && Source::SelectGirkScheme(scales.fast * 0.5, scales) == Scheme::GL4;
 	passed = passed && Source::SelectGirkScheme(scales.fast, scales) == Scheme::T2A1;
 	passed = passed && Source::SelectGirkScheme(scales.slow, scales) == Scheme::T1A2;
@@ -328,7 +329,7 @@ auto runDampingAndDrift(std::string const &case_name, double timestep, quokka::d
 				const double wy = last.velocity[g + 1][1] - last.velocity[0][1];
 				const double wz = last.velocity[g + 1][2] - last.velocity[0][2];
 				final_drift_error =
-				    std::max(final_drift_error, std::hypot(wy + 0.5 * scale, wz - 0.5 * scale) / (std::abs(scale) / std::sqrt(2.0)));
+				    std::max(final_drift_error, std::hypot(wy + 0.5 * scale, wz - 0.5 * scale) / (std::abs(scale) / std::numbers::sqrt2));
 			}
 		}
 		// Check the actual step spacing, including the final step, rather than only the requested dt.
