@@ -126,3 +126,12 @@ class BisectRunTest(BisectFixture):
         self.assertTrue(runs)
         self.assertTrue(all(k in (C1, C2, C3) for k, _ in runs))
         self.assertTrue(all(n in ("T-GPU", "W-GPU") for _, n in runs))
+
+    def test_missing_test_definitions_keep_the_bisection_pending(self):
+        from qreg import engine
+        nightly.prepare_bisect(self.cfg, self.summary, self.outdir, self.prev, self.results, log=lambda *a: None)
+        (self.outdir / "summary.json").write_text(json.dumps(self.summary))
+        with self.assertRaises(engine.InfraError):
+            nightly.bisect(self.cfg, "2026-12-10", log=lambda *a: None, specs=[])
+        s = json.loads((self.outdir / "summary.json").read_text())
+        self.assertEqual(s["bisect"]["status"], "pending")

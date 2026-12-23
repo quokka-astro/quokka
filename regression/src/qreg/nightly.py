@@ -146,6 +146,9 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
     if specs is None:
         specs = list(scan.specs_at(cfg, s["quokka"]["sha"]).values())
     specs = [sp for sp in specs if sp.name in names]
+    missing = sorted(set(names) - {sp.name for sp in specs})
+    if missing:   # keep the bisection pending rather than mark it done without looking
+        raise engine.InfraError(f"no test definition for {', '.join(missing)} at {s['quokka']['sha'][:10]}")
     ses = scan.Session(cfg, path.parent / "bisect", shas, info, specs, log,
                        evaluate_fn=evaluate_fn, compare_fn=compare_fn)
     breaks = ses.find_breaks([sp.name for sp in specs])
