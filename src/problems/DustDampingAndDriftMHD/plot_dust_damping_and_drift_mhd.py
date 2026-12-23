@@ -76,8 +76,11 @@ SCHEMES = (
     ("T2A1", "C3", "D"),
     ("T1A2", "C9", "v"),
 )
-REGIMES = ("resolved", "mixed", "stiff")
-MARKER_INTERVAL = 0.5
+REGIMES = (
+    ("resolved", 0.1, r"$\Delta t < t_{s,2} < t_{s,1}$"),
+    ("mixed", 2.0, r"$t_{s,2} < \Delta t < t_{s,1}$"),
+    ("stiff", 4.0, r"$t_{s,2} < t_{s,1} < \Delta t$"),
+)
 
 
 def speed(data, fluid):
@@ -85,65 +88,55 @@ def speed(data, fluid):
 
 
 def make_figure(history, analytic, output_dir, forced):
-    fig, axes = plt.subplots(3, 4, figsize=(DOUBLE_COLUMN_WIDTH, 4.3), sharex=True)
-    fig.subplots_adjust(left=0.055, right=0.99, bottom=0.10, top=0.93, hspace=0.08, wspace=0.30)
-    titles = ([r"$v_g$", r"$w_{1,y}/t_{s,1}$", r"$w_{2,z}/t_{s,2}$", r"$E_g$"] if forced else
+    fig, axes = plt.subplots(4, 3, figsize=(DOUBLE_COLUMN_WIDTH, 5.6), sharex='col')
+    fig.subplots_adjust(left=0.09, right=0.985, bottom=0.08, top=0.94, hspace=0.12, wspace=0.23)
+    labels = ([r"$v_g$", r"$w_{1,y}/t_{s,1}$", r"$w_{2,z}/t_{s,2}$", r"$E_g$"] if forced else
               [r"$v_g$", r"$v_{d,1}$", r"$v_{d,2}$", r"$E_g$"])
-    for col, title in enumerate(titles):
-        axes[0, col].set_title(title, pad=5)
-    for row, regime in enumerate(REGIMES):
+    for ax, label in zip(axes[:, 0], labels):
+        ax.set_ylabel(label)
+    for col, (regime, end, ordering) in enumerate(REGIMES):
+        axes[0, col].set_title(f"{regime} ({ordering})", fontsize=9.5, pad=6)
         case = f"{'drift' if forced else 'damping'}_{regime}"
-        reference = analytic[analytic["case"] == case]
-        curves = [(name, color, marker, history[(history["case"] == case) & (history["scheme"] == name)])
+        reference = analytic[(analytic["case"] == case) & (analytic["t"] <= end)]
+        samples = history[(history["case"] == case) & (history["t"] <= end + 1.e-12)]
+        curves = [(name, color, marker, samples[samples["scheme"] == name])
                   for name, color, marker in SCHEMES]
-        ts = (curves[0][3]['ts1'][0], curves[0][3]['ts2'][0])
-        dt = curves[0][3]['dt'][0]
-        ts2 = f"{ts[1]:g}" if regime == "resolved" else rf"{ts[1] * 1e6:g}\times10^{{-6}}"
-        label = (rf"{regime}, $\Delta t={dt:g}$" "\n"
-                 rf"$t_{{s,1}}={ts[0]:g},\ t_{{s,2}}={ts2}$")
-        first = axes[row, 0]
-        if forced:
-            first.margins(y=0.18)
-        first.text(0.05 if forced else 0.95, 0.95 if forced else 0.05, label, transform=first.transAxes,
-                   fontsize=7, ha="left" if forced else "right", va="top" if forced else "bottom",
-                   bbox={"boxstyle": "round,pad=0.2", "facecolor": "0.92", "edgecolor": "none"})
-        for col, ax in enumerate(axes[row]):
-            drift = forced and col in (1, 2)
+        ts = (samples['ts1'][0], samples['ts2'][0])
+        for row, ax in enumerate(axes[:, col]):
+            drift = forced and row in (1, 2)
             if drift:
-                ref_key = 'w1_y' if col == 1 else 'w2_z'
-                exact = reference[ref_key] / ts[col - 1]
+                exact = reference['w1_y' if row == 1 else 'w2_z'] / ts[row - 1]
             else:
-                ref_key = ('vg', 'vd1', 'vd2', 'gas_energy')[col]
-                exact = reference[ref_key]
+                exact = reference[('vg', 'vd1', 'vd2', 'gas_energy')[row]]
             ax.plot(reference['t'], exact, color='black', linestyle='--', linewidth=1.2,
                     label='analytic', zorder=4)
             for name, color, marker, data in curves:
                 if drift:
-                    component = col
-                    values = (data[f'v{col}_{component}'] - data[f'v0_{component}']) / ts[col - 1]
+                    values = (data[f'v{row}_{row}'] - data[f'v0_{row}']) / ts[row - 1]
                 else:
-                    values = data['gas_energy'] if col == 3 else speed(data, col)
-                # Lines retain every step; symbols sample a common physical interval, not the integration dt.
-                stride = round(MARKER_INTERVAL / dt)
+                    values = data['gas_energy'] if row == 3 else speed(data, row)
                 ax.plot(data['t'], values, color=color, marker=marker, linestyle='-',
-                        markevery=stride, markersize=3, label=name, zorder=3)
-            ax.set_xlim(0, 4)
-            ax.set_xticks([0, 2, 4])
+                        markersize=3, clip_on=False, label=name, zorder=3)
             ax.tick_params(axis='both', labelsize=8, pad=2)
-            ax.tick_params(axis='x', labelbottom=row == 2)
-            ax.yaxis.set_major_locator(MaxNLocator(nbins=3))
-            if drift and max(abs(x) for x in ax.get_ylim()) > 2:
+            if drift and col > 0:
                 ax.set_yscale('symlog', linthresh=0.2, linscale=1.2)
-                ax.set_yticks([-1e5, -1e3, -10, -1/6, 1/6, 10, 1e3, 1e5],
-                              labels=[r'$-10^5$', r'$-10^3$', r'$-10$', r'$-1/6$',
-                                      r'$1/6$', r'$10$', r'$10^3$', r'$10^5$'])
-                ax.autoscale(enable=True, axis='y')
-            if row == 2:
-                ax.set_xlabel(r'$t$', labelpad=2)
-    if not forced:
-        axes[0, 3].legend(loc='lower right', fontsize=7.2, handlelength=1.5)
+            else:
+                ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
+            ax.margins(y=0.08)
+        axes[-1, col].set_xlabel(r'$t$', labelpad=2)
+        axes[-1, col].set_xlim(0, end)
+        axes[-1, col].set_xticks([0, end / 2, end])
+    if forced:
+        axes[1, 1].set_yticks([-5, -1, -1/6, 0], labels=[r'$-5$', r'$-1$', r'$-1/6$', '0'])
+        axes[1, 2].set_yticks([-10, -1, -1/6, 0, 1], labels=[r'$-10$', r'$-1$', r'$-1/6$', '0', '1'])
+        axes[2, 1].set_yticks([-1e3, -10, 0, 1/6, 1], labels=[r'$-10^3$', r'$-10$', '0', r'$1/6$', '1'])
+        axes[2, 2].set_yticks([-100, -10, 0, 1/6, 1], labels=[r'$-100$', r'$-10$', '0', r'$1/6$', '1'])
+    else:
+        axes[0, 0].set_ylim(top=1.08)
+        axes[0, 0].legend(loc='upper center', ncol=3, fontsize=7.2, handlelength=1.4)
+    fig.align_ylabels(axes[:, 0])
     output = output_dir / ('dust_terminal_drift.pdf' if forced else 'dust_drag_relaxation.pdf')
-    fig.savefig(output)
+    fig.savefig(output, bbox_inches=fig.bbox_inches)
     plt.close(fig)
     return output
 
