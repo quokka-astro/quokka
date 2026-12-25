@@ -36,8 +36,9 @@ template <typename problem_t> class RadiationInterp final : public amrex::MFCell
 		constexpr R floor = RT::Erad_floor_;
 		for (unsigned int corner = 0; corner < (1U << Offsets::size()); ++corner) {
 			State v = u;
-			for (unsigned int d = 0; d < Offsets::size(); ++d) {
-				R const x = offsets[d][(corner >> d) & 1U];
+			for (int d = 0; d < dim; ++d) {
+				int const side = static_cast<int>((corner >> static_cast<unsigned int>(d)) & 1U);
+				R const x = offsets[d][side];
 				for (int n = 0; n < 4; ++n) {
 					v[n] += x * (theta * du[d][n]);
 				}
