@@ -34,10 +34,10 @@ template <typename problem_t> class RadiationInterp final : public amrex::MFCell
 	AMREX_GPU_HOST_DEVICE static auto admissible(State const &u, Slopes const &du, Offsets const &offsets, R theta) noexcept -> bool
 	{
 		constexpr R floor = RT::Erad_floor_;
-		for (int corner = 0; corner < (1 << dim); ++corner) {
+		for (unsigned int corner = 0; corner < (1U << Offsets::size()); ++corner) {
 			State v = u;
-			for (int d = 0; d < dim; ++d) {
-				R const x = offsets[d][(corner >> d) & 1];
+			for (unsigned int d = 0; d < Offsets::size(); ++d) {
+				R const x = offsets[d][(corner >> d) & 1U];
 				for (int n = 0; n < 4; ++n) {
 					v[n] += x * (theta * du[d][n]);
 				}
@@ -45,7 +45,8 @@ template <typename problem_t> class RadiationInterp final : public amrex::MFCell
 			// Never raise the minimum above the parent. The primitive
 			// conversion needs strictly positive E even with a zero floor.
 			R const ce = RT::c_light_ * v[0];
-			if (!(v[0] > 0 && v[0] >= amrex::min(u[0], floor) && ce > 0 && std::isfinite(ce))) {
+			bool const validEnergy = v[0] > 0 && v[0] >= amrex::min(u[0], floor) && ce > 0 && std::isfinite(ce);
+			if (!validEnergy) {
 				return false;
 			}
 			// Normalize before squaring so that very small moments do not
@@ -87,7 +88,7 @@ template <typename problem_t> class RadiationInterp final : public amrex::MFCell
 			R lo = 0;
 			R hi = 1;
 			for (int it = 0; it < 20; ++it) {
-				R const mid = (lo + hi) * R(0.5);
+				R const mid = (lo + hi) * R{0.5};
 				if (admissible(u, du, offsets, mid)) {
 					lo = mid;
 				} else {
@@ -98,13 +99,13 @@ template <typename problem_t> class RadiationInterp final : public amrex::MFCell
 			// interpolation. Fall back to the parent for the entire group.
 			for (auto &axis : du) {
 				for (auto &value : axis) {
-					value = lo > 0 ? lo * value : R(0);
+					value = lo > 0 ? lo * value : R{0};
 				}
 			}
 			bool const useSlopes = lo > 0 && admissible(u, du, offsets, 1);
 			for (int d = 0; d < dim; ++d) {
 				for (int n = 0; n < 4; ++n) {
-					slope(i, j, k, start + n + d * nc) = useSlopes ? du[d][n] : R(0);
+					slope(i, j, k, start + n + d * nc) = useSlopes ? du[d][n] : R{0};
 				}
 			}
 		}
@@ -128,8 +129,8 @@ template <typename problem_t> class RadiationInterp final : public amrex::MFCell
 		amrex::IntVect halo(0);
 		for (int d = 0; d < dim; ++d) {
 			halo[d] = ratio[d] > 1 ? 1 : 0;
-			offsets[d][0] = R(0.5) / ratio[d] - R(0.5);
-			offsets[d][1] = (ratio[d] - R(0.5)) / ratio[d] - R(0.5);
+			offsets[d][0] = R{0.5} / ratio[d] - R{0.5};
+			offsets[d][1] = (ratio[d] - R{0.5}) / ratio[d] - R{0.5};
 		}
 
 		// On the CPU match the original per-box scratch allocation and threading.
@@ -156,9 +157,17 @@ template <typename problem_t> class RadiationInterp final : public amrex::MFCell
 						amrex::mf_cell_cons_lin_interp_limit_minmax_llslope(i, j, k, s, in, 0, nc, domain, ratio, pbc);
 						limit(i, j, k, in, s, offsets);
 					});
-					amrex::LoopConcurrentOnCpu(fb, nc, [&](int i, int j, int k, int n) noexcept {
-						amrex::mf_cell_cons_lin_interp(i, j, k, n, out, 0, cs, in, 0, nc, ratio);
-					});
+					// Dispatch once per box so AMReX can fold the index and offset
+					// calculations for the common 2:1 refinement ratio.
+					if (ratio == amrex::IntVect(2)) {
+						amrex::LoopConcurrentOnCpu(fb, nc, [&](int i, int j, int k, int n) noexcept {
+							amrex::mf_cell_cons_lin_interp(i, j, k, n, out, 0, cs, in, 0, nc, amrex::IntVect(2));
+						});
+					} else {
+						amrex::LoopConcurrentOnCpu(fb, nc, [&](int i, int j, int k, int n) noexcept {
+							amrex::mf_cell_cons_lin_interp(i, j, k, n, out, 0, cs, in, 0, nc, ratio);
+						});
+					}
 				}
 			}
 			return;
