@@ -234,8 +234,8 @@ template <typename problem_t> class DustSources
 	// Update conserved variables. GSD properties are prepared from the current spectrum.
 	static void computeDustSource(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
 				      quokka::dust::GirkScheme requested_scheme, quokka::dust::CoefficientIterationConfig iteration_config,
-				      bool print_dust_counter_, bool include_lorentz_force, quokka::dust::EnergyWeights energy_weights,
-				      amrex::MultiFab const *gsd_properties = nullptr);
+				      bool print_dust_counter_, bool include_lorentz_force, quokka::dust::EnergyWeights energy_weights, bool use_dual_energy,
+				      amrex::MultiFab const *gsd_properties);
 };
 
 template <typename problem_t>
@@ -593,7 +593,7 @@ template <typename problem_t>
 void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
 					       quokka::dust::GirkScheme requested_scheme, quokka::dust::CoefficientIterationConfig iteration_config,
 					       bool print_dust_counter_, bool include_lorentz_force, quokka::dust::EnergyWeights energy_weights,
-					       amrex::MultiFab const *gsd_properties)
+					       bool use_dual_energy, amrex::MultiFab const *gsd_properties)
 {
 	amrex::Gpu::Buffer<amrex::Long> iteration_counter({0, 0, 0, 0, 0, 0}); // sum, cells, maximum, unconverged, at limit, invalid
 	auto *p_iteration_counter = iteration_counter.data();
@@ -694,11 +694,20 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			q_n[g] = p_d_old[g] - epsilon[g] * p_g_old;
 		}
 
-		auto const thermalEnergy = [&](Vec3 const &pg, amrex::Real energy) -> amrex::Real {
-			return energy - 0.5 * pg.dot(pg) / rho_g - magnetic_energy;
+		auto const kineticChange = [&](Vec3 const &pg) -> amrex::Real { return (pg - p_g_old).dot(pg + p_g_old) / (2.0 * rho_g); };
+		auto const thermalEnergy = [&](Vec3 const &pg, amrex::Real energy_change, amrex::Real auxiliary_base) -> amrex::Real {
+			amrex::Real const energy = E_tot + energy_change;
+			amrex::Real const thermal = energy - 0.5 * pg.dot(pg) / rho_g - magnetic_energy;
+			if constexpr (!HydroSystem<problem_t>::is_eos_isothermal()) {
+				if (use_dual_energy && energy > 0.0 && amrex::Math::isfinite(thermal) &&
+				    !HydroSystem<problem_t>::isInternalEnergyReliable(thermal, energy)) {
+					return auxiliary_base + (energy_change - kineticChange(pg));
+				}
+			}
+			return thermal;
 		};
-		auto const validThermalEnergy = [](amrex::Real thermal) {
-			return amrex::Math::isfinite(thermal) && (HydroSystem<problem_t>::is_eos_isothermal() || thermal > 0.0);
+		auto const validThermalEnergy = [](amrex::Real thermal, bool require_positive) {
+			return amrex::Math::isfinite(thermal) && (!require_positive || HydroSystem<problem_t>::is_eos_isothermal() || thermal > 0.0);
 		};
 		auto const soundSpeed = [&](amrex::Real thermal) { return ComputeSoundSpeedFromGasState(rho_g, thermal, massScalars); };
 		auto const evaluateCoefficients = [&](Vec3 const &pg, amrex::GpuArray<Vec3, nDustGroups_> const &pd, amrex::Real cs, DustCoefficients &result) {
@@ -721,8 +730,9 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			return true;
 		};
 
-		auto const initial_thermal = thermalEnergy(p_g_old, E_tot);
-		if (!validThermalEnergy(initial_thermal)) {
+		// Use the selected entrance thermal energy to avoid propagating a stale auxiliary value.
+		auto const initial_thermal = thermalEnergy(p_g_old, 0.0, E_int);
+		if (!amrex::Math::isfinite(E_int) || !validThermalEnergy(initial_thermal, true)) {
 			return invalidState();
 		}
 		auto const initial_cs = soundSpeed(initial_thermal);
@@ -795,7 +805,7 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			auto const gasEnergyChange = [&](amrex::GpuArray<Vec3, nDustGroups_> const &dust_momenta, Vec3 const &gas_momentum, amrex::Real weight1,
 							 amrex::Real weight2) -> amrex::Real {
 				if constexpr (HydroSystem<problem_t>::is_eos_isothermal()) {
-					return (gas_momentum - p_g_old).dot(gas_momentum + p_g_old) / (2.0 * rho_g);
+					return kineticChange(gas_momentum);
 				} else {
 					amrex::Real energy_change = 0.0;
 					for (int g = 0; g < nDustGroups_; ++g) {
@@ -815,32 +825,31 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			amrex::Real stage1_energy_change = NAN;
 			if (scheme == quokka::dust::GirkScheme::T2A1) {
 				// Interpolate internal energy at c1; at q = 1/2, stage 1 retains its initial value.
-				amrex::Real const kinetic_change1 = (p_g_stage1 - p_g_old).dot(p_g_stage1 + p_g_old) / (2.0 * rho_g);
-				amrex::Real const kinetic_change2 = (p_g_stage2 - p_g_old).dot(p_g_stage2 + p_g_old) / (2.0 * rho_g);
+				amrex::Real const kinetic_change1 = kineticChange(p_g_stage1);
+				amrex::Real const kinetic_change2 = kineticChange(p_g_stage2);
 				stage1_energy_change = kinetic_change1 + c1 * (stage2_energy_change - kinetic_change2);
 			} else {
 				stage1_energy_change = gasEnergyChange(p_d_stage1, p_g_stage1, coefficients.gamma1, coefficients.beta1);
 			}
-			amrex::Real const E_g_stage1 = E_tot + stage1_energy_change;
-			amrex::Real const E_g_stage2 = E_tot + stage2_energy_change;
 
 			amrex::Real const gas_energy_change =
 			    stiffly_accurate ? stage2_energy_change : gasEnergyChange(p_d_final, p_g_final, coefficients.b, 1.0 - coefficients.b);
 			E_tot_final = E_tot + gas_energy_change;
-			if constexpr (!HydroSystem<problem_t>::is_eos_isothermal()) {
-				amrex::Real const gas_kinetic_change = (p_g_final - p_g_old).dot(p_g_final + p_g_old) / (2.0 * rho_g);
-				E_int_final = E_int + (gas_energy_change - gas_kinetic_change);
-			}
 
-			// At c1 = 0, retain the entrance thermal state without subtracting K1 from E1.
-			// The coefficient evaluation still uses the actual stage momenta.
-			auto const thermal1 = reuse_initial_thermal ? initial_thermal : thermalEnergy(p_g_stage1, E_g_stage1);
-			auto const thermal2 = thermalEnergy(p_g_stage2, E_g_stage2);
-			if (reuse_initial_thermal && (!amrex::Math::isfinite(E_g_stage1) || !amrex::Math::isfinite(p_g_stage1.dot(p_g_stage1)))) {
+			// At c1 = 0, reuse the entrance thermal state but keep the actual stage momenta.
+			auto const thermal1 = reuse_initial_thermal ? initial_thermal : thermalEnergy(p_g_stage1, stage1_energy_change, initial_thermal);
+			auto const thermal2 = thermalEnergy(p_g_stage2, stage2_energy_change, initial_thermal);
+			auto const thermal_final = stiffly_accurate ? thermal2 : thermalEnergy(p_g_final, gas_energy_change, initial_thermal);
+			if constexpr (!HydroSystem<problem_t>::is_eos_isothermal()) {
+				E_int_final = use_dual_energy ? thermal_final : E_int + (gas_energy_change - kineticChange(p_g_final));
+			}
+			if (reuse_initial_thermal &&
+			    (!amrex::Math::isfinite(E_tot + stage1_energy_change) || !amrex::Math::isfinite(p_g_stage1.dot(p_g_stage1)))) {
 				return invalidState();
 			}
-			if (!validThermalEnergy(thermal1) || !validThermalEnergy(thermal2) || !amrex::Math::isfinite(E_int_final) ||
-			    (!stiffly_accurate && !validThermalEnergy(thermalEnergy(p_g_final, E_tot_final)))) {
+			// Frozen intermediate stages need only be finite. Always validate the final state, including stiffly accurate stage 2.
+			if (!validThermalEnergy(thermal1, iteration_enabled) || (!stiffly_accurate && !validThermalEnergy(thermal2, iteration_enabled)) ||
+			    !validThermalEnergy(thermal_final, true) || !amrex::Math::isfinite(E_int_final)) {
 				return invalidState();
 			}
 			if (!iteration_enabled) {

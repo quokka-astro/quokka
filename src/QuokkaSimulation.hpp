@@ -1389,7 +1389,8 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 		}
 		if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
 			DustSources<problem_t>::computeDustSource(state, state_fc, dt, dustGirkScheme_, dustCoefficientIteration_, print_dust_counter_,
-								  Physics_Traits<problem_t>::is_mhd_enabled, dustEnergyWeights_, gsdProperties);
+								  Physics_Traits<problem_t>::is_mhd_enabled, dustEnergyWeights_, useDualEnergy_ == 1,
+								  gsdProperties);
 		}
 	};
 
