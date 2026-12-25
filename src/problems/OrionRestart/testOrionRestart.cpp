@@ -29,23 +29,29 @@
 #include "AMReX_REAL.H"
 
 #include "QuokkaSimulation.hpp"
+#include "util/fundamental_constants.hpp"
 #include "hydro/hydro_system.hpp"
+#include "particles/deuterium_stellar_model.hpp"
+#include "particles/particle_types.hpp"
 #include "physics_info.hpp"
-#include "radiation/radiation_system.hpp"
+///#include "radiation/radiation_system.hpp"
 #include "util/BC.hpp"
 
 struct OrionRestart {}; // dummy type to allow compile-type polymorphism via template specialization
 
-constexpr double T_gas = 10.0;		// K; isothermal gas temperature
+constexpr double T_gas = 10.0;		// K; initial molecular gas temperature
 constexpr double mu_gas = 2.33;		// mean molecular weight of molecular gas
 constexpr double kappa0 = 0.1;		// cm^2 g^-1; constant grey opacity
 constexpr double rho_default = 1.0e-20; // g cm^-3; uniform density used only when starting without a checkpoint
 
 template <> struct quokka::EOS_Traits<OrionRestart> {
-	static constexpr double gamma = 1.0;
-	static constexpr double mean_molecular_weight = mu_gas * C::m_u;
-	static constexpr double cs_isothermal = 18890.3; // = sqrt(k_B * T_gas / (mu_gas * m_u)) in cm s^-1
+  static constexpr double gamma = (5. / 3.);
+  static constexpr double mean_molecular_weight = mu_gas * C::m_u;
+  static constexpr double cs_isothermal = 18890.3; // = sqrt(k_B * T_gas / (mu_gas * m_u)) in cm s^-1
 };
+
+constexpr double gamma_gas = quokka::EOS_Traits<OrionRestart>::gamma;
+constexpr double c_v = quokka::constants::k_B / ((C::m_p + C::m_e) * (gamma_gas - 1.0)); // specific heat [erg g^-1 K^-1]
 
 template <> struct RadSystem_Traits<OrionRestart> {
 	// reduced speed of light (30 km/s): radiation substeps must stay affordable on a pc-scale grid
@@ -58,6 +64,7 @@ template <> struct Physics_Traits<OrionRestart> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr bool is_mhd_enabled = true;
 	static constexpr bool is_radiation_enabled = true;
+	static constexpr bool is_self_gravity_enabled = true;
 	static constexpr int nGroups = 1;
 	static constexpr int nDustGroups = 0;
 	static constexpr int numMassScalars = 0;
@@ -66,7 +73,7 @@ template <> struct Physics_Traits<OrionRestart> : DefaultPhysicsTraits {
 };
 
 template <> struct HydroSystem_Traits<OrionRestart> {
-	static constexpr bool reconstruct_eint = false; // isothermal: no internal energy to reconstruct
+	static constexpr bool reconstruct_eint = true;
 };
 
 template <> AMREX_GPU_HOST_DEVICE auto RadSystem<OrionRestart>::ComputePlanckOpacity(const double /*rho*/, const double /*Tgas*/) -> amrex::Real
@@ -77,6 +84,11 @@ template <> AMREX_GPU_HOST_DEVICE auto RadSystem<OrionRestart>::ComputePlanckOpa
 template <> AMREX_GPU_HOST_DEVICE auto RadSystem<OrionRestart>::ComputeFluxMeanOpacity(const double /*rho*/, const double /*Tgas*/) -> amrex::Real
 {
 	return kappa0;
+}
+
+template <> AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto RadSystem<OrionRestart>::ComputeEddingtonFactor(double /*f*/) -> double
+{
+	return (1. / 3.); // Eddington approximation
 }
 
 // Only used when no restartfile is given: a uniform, unmagnetised, static state.

@@ -111,9 +111,9 @@ template <> void QuokkaSimulation<ParticleStar>::setInitialConditionsOnGrid(quok
 	const double jeans_density = quokka::ParticleUtils::computeJeansDensity(cs, base_dx[0]);
 	const double Emag = 0.5 * B0 * B0;
 
-	const double rho_peak  = 11.5 * jeans_density;
+	const double rho_peak  = 14.9 * jeans_density;
 	const double rho_floor = 0.5 * jeans_density;
-	const double a_core    = 8.0 * base_dx[0];    // flat core = 2 BASE cells
+	const double a_core    = 4.0 * base_dx[0];    // flat core = 2 BASE cells
 	const double power     = 1.0;
 	double xp1 = 0.0 - 2.0e18;
         double yp1 = 0.0 - 2.0e18;

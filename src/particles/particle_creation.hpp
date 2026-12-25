@@ -226,7 +226,7 @@ AMREX_GPU_DEVICE inline auto checkSinkCreation(amrex::Array4<const amrex::Real> 
 	const double accretion_rate_cell = accretion_rate_arr(i, j, k);
 
 	// Only form a particle if:
-	// 1. Cell density is above Jeans density
+	// 1. Cell density is above Jeans density by more than 1.9331e-19 (equivalent to 0.01 Msun)
 	// 2. Cell accretion rate (a non-positive number) is zero
 	// 3. Cell density is the local maximum density
 	if (cell_density > rho_J && accretion_rate_cell >= 0.0) {

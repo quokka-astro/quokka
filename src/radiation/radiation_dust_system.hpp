@@ -355,7 +355,7 @@ AMREX_GPU_DEVICE auto RadSystem<problem_t>::SolveGasDustRadiationEnergyExchange(
 	T_gas = ::quokka::EOS<problem_t>::ComputeTgasFromEint(rho, Egas_guess, massScalars);
 	AMREX_ASSERT(T_gas >= 0.);
 
-	const int maxIter = 100;
+	const int maxIter = 1000;
 	// Rebasing an optically thin group onto Erad_g (see newton_erad_base_tau_threshold) is applied only in
 	// the decoupled branch. With dust_model == 1 the dust temperature is itself a function of sum(Rvec), and
 	// ComputeJacobianForGasAndDust has already eliminated that coupling in the R_g unknowns, so the columns
@@ -833,7 +833,7 @@ AMREX_GPU_DEVICE auto RadSystem<problem_t>::SolveGasDustRadiationEnergyExchangeW
 	const double H_num_den = ComputeNumberDensityH(rho, massScalars);
 	const double PE_heating_energy_derivative = dt * DefinePhotoelectricHeatingE1Derivative(T_gas, H_num_den);
 
-	const int maxIter = 100;
+	const int maxIter = 1000;
 	int n = 0;
 	for (; n < maxIter; ++n) { // NOSONAR
 		// if relative change is within tol, break
