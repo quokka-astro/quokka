@@ -109,6 +109,7 @@ namespace filesystem = experimental::filesystem;
 #endif
 #include "io/io_utils.hpp"
 #include "physics_info.hpp"
+#include "radiation/radiation_interpolation.hpp"
 
 // Quokka version string to be stored in metadata. This is used in post-processing tools like YT to do version checks.
 static constexpr auto QUOKKA_VERSION = "25.03";
@@ -2576,6 +2577,11 @@ template <typename problem_t> auto AMRSimulation<problem_t>::getAmrInterpolaterC
 		//     -- including in directions where the field is exactly flat, e.g. y/z for a 1D-in-3D problem)
 		// 2. should be conservative
 		// 3. preserves linear combinations of variables in each cell
+		if constexpr (Physics_Traits<problem_t>::is_radiation_enabled) {
+			// Further limit the four moments of each radiation group together.
+			static quokka::RadiationInterp<problem_t> radiationInterp;
+			return &radiationInterp;
+		}
 		return &amrex::mf_linear_slope_minmax_interp;
 	}
 	if (amrInterpMethod_ == 2) { // linear conservative interpolation (gentler limiter, no min/max reversion)
