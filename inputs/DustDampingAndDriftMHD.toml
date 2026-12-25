@@ -1,3 +1,4 @@
+# Six uniform cases share this grid; the driver sets each regime timestep and t_end=4.
 # *****************************************************************
 # Problem size and geometry
 # *****************************************************************
@@ -15,9 +16,14 @@ amr.v = 0
 # *****************************************************************
 amr.n_cell = [8, 8, 8]
 amr.max_level = 0
+amr.blocking_factor = 8
+amr.max_grid_size = 8
 
 do_reflux = 0
 do_subcycle = 0
 suppress_output = 0
 
 max_timesteps = 1000
+
+# Run all schemes and write CSV data for plotting.
+# problem.generate_plot_data = true

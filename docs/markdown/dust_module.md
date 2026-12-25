@@ -89,8 +89,6 @@ The Lorentz work term in the gas total-energy equation accounts for energy excha
 \end{aligned}
 </script>
 
-In `DustSources::computeDustDragAndLorentz`, Quokka splits the deposited gas-energy increment into a drag-like contribution controlled by `dust.omega_drag_heating` and a gyrofrequency-dependent residual contribution controlled by `dust.omega_gyro_residual`. The defaults are `dust.omega_drag_heating = 1` and `dust.omega_gyro_residual = 0`: drag-like heating is deposited in the gas, while the gyrofrequency-dependent Runge–Kutta residual is not treated as physical heating. Setting both parameters to unity applies the full discrete energy compensation and conserves the sum of gas internal energy and gas-dust kinetic energy during the local source update. With the default choice, this sum is not strictly conserved when the gyrofrequency-dependent residual is nonzero.
-
 ### Dimensionless dust charge-to-mass ratio
 
 The equations above use dimensional Heaviside–Lorentz variables. In ideal MHD,
@@ -151,27 +149,123 @@ This is implemented in `src/dust/dustRiemannSolver.hpp` and called in `DustSyste
 
 ## Time Integrator
 
-Without grain-size collisions, a Strang-split method integrates the dust-gas source terms together with the explicit transport update:
+### Drag and Lorentz source update
+
+For dust coupled to gas by drag and the Lorentz force, Quokka uses Strang splitting (CHC),
 
 <script type="math/tex; mode=display">
-\mathbf{u}^{n+1} = \mathcal{C}_{\Delta t/2} \mathcal{H}_{\Delta t} \mathcal{C}_{\Delta t/2} \mathbf{u}^n
+\mathbf{u}^{n+1} = \mathcal{C}_{\Delta t/2} \mathcal{H}_{\Delta t} \mathcal{C}_{\Delta t/2} \mathbf{u}^n.
 </script>
 
-where \\(\mathcal{H}\\) is the explicit gas/MHD and dust transport update, and \\(\mathcal{C}\\) denotes the local combined drag-plus-Lorentz update. In non-MHD runs, \\(\mathcal{C}\\) reduces to a drag-only update; in MHD runs, it integrates aerodynamic drag and the charged-dust Lorentz force in the same solve. The \\(\mathcal{C}\\) update is implemented in `src/dust/DustSources.hpp` and called from `QuokkaSimulation::addStrangSplitSourcesWithBuiltin`:
+Here \\(\mathcal{H}\\) advances gas and dust transport, including MHD when enabled. In each \\(\mathcal{C}\\) half-step, `DustSources::computeDustSource` jointly integrates drag and the Lorentz force, including the back-reaction on the gas. The two-stage generalized implicit Runge–Kutta (GIRK) method conserves total gas and dust momentum to roundoff. It averages the face-centered magnetic field to the cell center. Without MHD, the same method integrates drag alone.
 
-- If `Physics_Traits<problem_t>::is_dust_enabled = true` and MHD is disabled, Quokka calls `DustSources::computeDustDrag`, following Tedeschi-Prades et al. (2025).
-- If both `Physics_Traits<problem_t>::is_dust_enabled = true` and `Physics_Traits<problem_t>::is_mhd_enabled = true`, Quokka calls `DustSources::computeDustDragAndLorentz`.
+User-defined forces enter separately through `QuokkaSimulation::addStrangSplitSources`. Optional [grain-size collisions](#grain-size-collision-integration) surround the CHC update.
 
-`DustSources::computeDustDragAndLorentz` integrates drag and Lorentz forces in the same source solve; it does not operator-split the Lorentz force from drag. The method uses a two-stage generalized implicit Runge-Kutta (GIRK) update for the local gas and dust momenta, with a conservative momentum exchange between the gas and dust that preserves the total gas-dust momentum to roundoff. The magnetic field used by the local source update is obtained by arithmetically averaging each face-centered magnetic-field component to the cell center.
+### Automatic scheme selection
 
-For dust species \\(n\\) and GIRK stage \\(a\\), the relevant local rates in code units are the drag rate \\(\alpha_{a,n} = 1/t_{\mathrm{s},a,n}\\) and the gyrofrequency \\(\Omega_{\mathrm{L},a,n} = \xi_{a,n} |\mathbf{B}|\\). The branch timescale is
+With `dust.girk_scheme = "automatic"`, Quokka selects a tableau in each cell at the start of each \\(\mathcal{C}\\) substep of duration \\(h\\). Selection uses the **full level timestep** \\(\Delta t=2h\\) and the coefficients at entry. The tableau stays fixed during coefficient iteration. The two half-steps may select different tableaux.
+
+In code units, dust group \\(i\\) has stopping rate \\(\alpha_i=1/t_{\mathrm{s},i}\\), signed gyrofrequency \\(\Omega_{\mathrm{L},i}=\xi_i|\mathbf B|\\) and dust-to-gas mass ratio \\(\epsilon_i=\rho_{\mathrm{d},i}/\rho_{\mathrm g}\\). The local timescales are
 
 <script type="math/tex; mode=display">
-\tau_{\mathrm{DL}} = \max_{a=1,2}\max_{n=1}^{N}
-\left(\alpha_{a,n}^2+\Omega_{\mathrm{L},a,n}^2\right)^{-1/2}.
+r_i = \sqrt{\alpha_i^2+\Omega_{\mathrm{L},i}^2}, \qquad
+\tau_{\rm fast} = \frac{1}{\max_i r_i + \sum_i \epsilon_i r_i}, \qquad
+\tau_{\rm slow} = \frac{1}{\min_i r_i}.
 </script>
 
-The resolved coefficients are used when the full transport timestep satisfies \\(\Delta t < \tau_{\mathrm{DL}}\\); otherwise, the stiff coefficients are used. Because both branches are implicit, the drag and gyrofrequency timescales do not impose an additional explicit timestep restriction. The resolved coefficients may be selected at runtime with `dust.resolved_rk_scheme`: `GL4` chooses the current two-stage Gauss-Legendre coefficients, `Midpoint` chooses the implicit midpoint coefficients, and `TP2025` reuses the resolved-branch coefficients from `DustSources::computeDustDrag`.
+Empty groups and groups with \\(r_i=0\\) are excluded. If no groups remain, both timescales are infinite.
+
+| Regime | Full timestep | Scheme |
+|---|---|---|
+| Resolved | \\(\Delta t < \tau_{\rm fast}\\) | `GL4` |
+| Mixed | \\(\tau_{\rm fast} \leq \Delta t < \tau_{\rm slow}\\) | `T2A1` |
+| Stiff | \\(\Delta t \geq \tau_{\rm slow}\\) | `T1A2` |
+
+Set `dust.girk_scheme` to a scheme name to use that tableau in every cell and substep. `TP25-R` and `Midpoint` are available only as fixed schemes. Scheme selection leaves the [dust CFL condition](#cfl-condition-for-dust) unchanged.
+
+### Gas energy update
+
+For an adiabatic gas, the change in gas total energy density over a source substep is
+
+<script type="math/tex; mode=display">
+\begin{aligned}
+\Delta E_{\rm g}
+={}&-\sum_i \Delta K_{\mathrm{d},i}\\
+&-(1-\omega_{\rm drag})
+\left(\Delta E_{\rm heat,RK}^{\rm drag}+\Delta E_{\rm res}^{\rm drag}\right)\\
+&-(1-\omega_\Omega)\Delta E_{\rm res}^{\Omega}.
+\end{aligned}
+</script>
+
+Here \\(\Delta K_{\mathrm{d},i}\\) is the change in kinetic energy density of dust group \\(i\\). The Runge–Kutta (RK) quadrature of the drag heating rate gives \\(\Delta E_{\rm heat,RK}^{\rm drag}\\). The RK residual is the difference between the discrete loss of gas and dust kinetic energy and this quadrature.
+
+- `dust.omega_drag` weights the drag heating quadrature and the drag-only part of the residual.
+- `dust.omega_Omega` weights the remaining residual \\(\Delta E_{\rm res}^{\Omega}\\), including mixed drag–Lorentz terms.
+
+Both weights default to unity, so the local update conserves gas total energy plus dust kinetic energy. Other weights can change this energy budget. The auxiliary gas internal energy changes by \\(\Delta E_{\rm g}-\Delta K_{\rm g}\\), where \\(K_{\rm g}\\) is the gas kinetic energy density. For an isothermal gas, only the gas kinetic energy change enters the total energy update and the auxiliary internal energy stays fixed.
+
+Stage energies use the same prescription with the corresponding stage weights, except at the first stage of `T2A1`. This stage has \\(c_1=0\\) and retains the initial internal energy and sound speed while using the computed stage momenta.
+
+The continuous Lorentz force does no dissipative work on the relative motion. A conservative discrete update can still convert unresolved gyromotion into gas heat. Splitting strong external forces from drag can also introduce heating errors even when the terminal drift is accurate.
+
+### Optional coefficient iteration
+
+By default both stages use the coefficients at the start of the source substep. Set `dust.enable_coefficient_iteration = true` for state-dependent drag or charge. Quokka then recomputes the coefficients from each stage's momenta and gas thermal state.
+
+Following Walker & Ni (2011), Quokka uses depth-one Anderson acceleration (AA(1)) to combine information from the current and previous iterations. The iteration uses logarithmic coordinates for positive stopping rates and linear coordinates for signed charge-to-mass ratios.
+
+At iteration \\(k\\), the vector \\(\boldsymbol{x}_k\\) contains the current coefficients in these coordinates. To evaluate \\(g(\boldsymbol{x}_k)\\), Quokka solves the GIRK stage equations with the current coefficients, recomputes the physical coefficients from the stage states (subscript \\(\mathrm{eval}\\)), and transforms them back to the same coordinates.
+
+For stage \\(a\\) and nonempty dust group \\(i\\), when the current and recomputed stopping rates are both positive, the coefficient and residual blocks are
+
+<script type="math/tex; mode=display">
+\begin{aligned}
+(\boldsymbol{x}_k)_{a,i} &=
+\begin{pmatrix}
+\ln\alpha_{a,i}^{(k)}\\
+\xi_{a,i}^{(k)}
+\end{pmatrix},
+\qquad
+[g(\boldsymbol{x}_k)]_{a,i} =
+\begin{pmatrix}
+\ln\alpha_{a,i,\mathrm{eval}}^{(k)}\\
+\xi_{a,i,\mathrm{eval}}^{(k)}
+\end{pmatrix},\\
+(\boldsymbol{r}_k)_{a,i} &=
+\begin{pmatrix}
+\ln\alpha_{a,i,\mathrm{eval}}^{(k)}-\ln\alpha_{a,i}^{(k)}\\
+\xi_{a,i,\mathrm{eval}}^{(k)}-\xi_{a,i}^{(k)}
+\end{pmatrix}.
+\end{aligned}
+</script>
+
+If both stopping rates are zero, their residual component is zero and no logarithm is evaluated. When the iteration history is valid and \\(\lVert\Delta\boldsymbol{r}_k\rVert_2 > 0\\), AA(1) uses a single \\(\beta_k\\) for both stages and all nonempty dust groups in the cell.
+
+<script type="math/tex; mode=display">
+\begin{aligned}
+\boldsymbol{r}_k &= g(\boldsymbol{x}_k)-\boldsymbol{x}_k,
+\qquad \Delta\boldsymbol{r}_k = \boldsymbol{r}_k-\boldsymbol{r}_{k-1},\\
+\beta_k &= \frac{\boldsymbol{r}_k^{\mathrm T}\Delta\boldsymbol{r}_k}
+{\lVert\Delta\boldsymbol{r}_k\rVert_2^2},\\
+\boldsymbol{x}_{k+1} &= g(\boldsymbol{x}_k)
+-\beta_k\left[g(\boldsymbol{x}_k)-g(\boldsymbol{x}_{k-1})\right].
+\end{aligned}
+</script>
+
+When no valid acceleration step is available, Quokka uses the ordinary fixed-point update. It resets the history if a stopping rate switches between zero and a positive value or if the extrapolation is invalid.
+
+Before extrapolation, Quokka checks convergence in physical coordinates for each stage and nonempty group. Omitting the stage, group and iteration indices, the criteria are
+
+<script type="math/tex; mode=display">
+\begin{aligned}
+|\alpha_{\rm eval}-\alpha| &\leq \epsilon_\alpha \alpha,\\
+|\xi_{\rm eval}-\xi| &\leq \epsilon_{\xi,\rm abs}+\epsilon_{\xi,\rm rel}|\xi|.
+\end{aligned}
+</script>
+
+The [iteration tolerances](parameters.md#dust) are relative for \\(\alpha\\) and both absolute and relative for \\(\xi\\). Quokka aborts on an invalid physical state or coefficient, or if any cell remains unconverged at the iteration limit. Failed cells retain their input state.
+
+To diagnose convergence problems, check the callbacks and try a smaller timestep. For successful updates, `dust.print_iteration_counts = true` reports the mean and maximum iteration counts and the number of cells that converged on the last allowed iteration.
 
 ### Grain-size collision integration
 
@@ -200,36 +294,16 @@ L_{M,k}=\sum_{i\leq j}\mathcal{R}_{ij}
 
 The collision event rate \\(\mathcal{R}_{ij}\\) is defined under [Collision events and bin updates](#collision-events-and-bin-updates). Invalid trial states are retried with shorter substeps and do not contribute to cumulative budgets.
 
-### Optional Picard iteration for dust–gas source update
-
-Picard iteration can be enabled with `dust.enable_coefficient_iteration` when the stopping time or dust charge depends on the state updated by \\(\mathcal{C}\\). If iteration is disabled, both stages use coefficients evaluated from the input state. If it is enabled, Quokka iterates the two GIRK stage states and evaluates the coefficients separately at each stage.
-
-For each active dust species and stage, both source paths check the reciprocal stopping time \\(\alpha_{a,n}=1/t_{\mathrm{s},a,n}\\):
-
-<script type="math/tex; mode=display">
-\left|\alpha_{a,n}^{(k+1)}-\alpha_{a,n}^{(k)}\right|
-\leq \epsilon_\alpha\alpha_{a,n}^{(k)},
-\qquad a=1,2.
-</script>
-
-`DustSources::computeDustDragAndLorentz` also checks \\(\xi_{a,n}\\) at both stages when the magnetic field is nonzero:
-
-<script type="math/tex; mode=display">
-\left|\xi_{a,n}^{(k+1)}-\xi_{a,n}^{(k)}\right|
-\leq \epsilon_{\xi,\mathrm{abs}}
-+\epsilon_{\xi,\mathrm{rel}}\left|\xi_{a,n}^{(k)}\right|,
-\qquad a=1,2.
-</script>
-
-Both source paths also require the updated stage coefficients to select the same resolved or stiff branch as the coefficients used by the current iterate.
-
-The defaults are \\(\epsilon_\alpha=\epsilon_{\xi,\mathrm{rel}}=10^{-6}\\) and \\(\epsilon_{\xi,\mathrm{abs}}=10^{-12}\\), and the default maximum is 20 iterations. If a cell does not converge, Quokka prints a warning and uses the final iterate. See [Runtime parameters](parameters.md) for the corresponding controls.
-
 ### User-defined dust stopping time and charge
 
-For a given problem, users must define a problem-specific dust stopping time by implementing `DustSources::ComputeReciprocalStoppingTime`, which returns the reciprocal stopping time for each dust group. The stopping-time and charge callbacks receive a `DustCoefficientState` containing the gas density, dust densities, gas-dust relative speeds, and gas sound speed. This state is recomputed during coefficient iteration, so either callback may define state-dependent coefficients.
+Specialize the following `DustSources` callbacks as needed. Each takes a `DustCoefficientState const &` and returns one value per dust group. Both default to zero.
 
-Users can directly use the dust stopping time calculation helper `DustSources::ComputeReciprocalStoppingTimeKwok` to compute the physical dust stopping time, following Kwok (1975) with an optional supersonic correction. Problem setups that use this helper must provide the dust grain radius \\(a\\) and material density \\(\rho_{\mathrm{gr}}\\) for each dust group. These values can be read from the optional runtime parameters `dust.grain_radius` and `dust.grain_density` by calling `quokka::dust::readDustGrainParams`. The stopping time of dust \\(t_{\mathrm{s}}\\) is given by:
+- `ComputeReciprocalStoppingTime` returns the finite, nonnegative stopping rate \\(\alpha_i\\) in inverse code time units.
+- `ComputeDustDimensionlessChargeToMassRatio` returns the finite, signed [dimensionless charge-to-mass ratio](#dimensionless-dust-charge-to-mass-ratio) \\(\xi_i\\). Quokka skips this callback when the magnetic field is zero.
+
+The state contains gas and dust densities, relative speeds, the gas sound speed and, with GSD, effective drag radii and grain material densities. Use `AMREX_GPU_HOST_DEVICE` for both callbacks. Handle empty groups safely even though Quokka ignores their return values. See `src/problems/DustDampedGyromotion` for constant and state-dependent charge examples.
+
+`DustSources::ComputeReciprocalStoppingTimeKwok` returns the inverse of the Kwok (1975) stopping time with an optional supersonic correction. Problem setups that use this helper must provide the dust grain radius \\(a\\) and material density \\(\rho_{\mathrm{gr}}\\) for each dust group. These values can be read from the optional runtime parameters `dust.grain_radius` and `dust.grain_density` by calling `quokka::dust::readDustGrainParams`. The stopping time of dust \\(t_{\mathrm{s}}\\) is given by:
 
 <script type="math/tex; mode=display">
 t_{\mathrm{s}} = \frac{\sqrt{\pi \gamma}}{2\sqrt{2}} \frac{a \rho_{\mathrm{gr}}}{\rho_{\mathrm{g}} c_{\mathrm{s}}} \times 
@@ -240,8 +314,6 @@ t_{\mathrm{s}} = \frac{\sqrt{\pi \gamma}}{2\sqrt{2}} \frac{a \rho_{\mathrm{gr}}}
 </script>
 
 When \\(\gamma=1\\), this expression reduces exactly to the isothermal \\(t_{\mathrm{s}}\\). An example using this helper can be found in `src/problems/DustDampingIteration`.
-
-For charged dust in MHD, users must also specialize `DustSources::ComputeDustDimensionlessChargeToMassRatio`. This function returns the signed dimensionless \\(\xi_n\\) defined above for each dust group. The default implementation returns zero for all groups, so dust behaves as neutral dust unless a problem overrides it. Examples of both constant and state-dependent charge can be found in `src/problems/DustDampedGyromotion`.
 
 With GSD, the Kwok stopping time can be evaluated by replacing \\(a\\) in the formula above with the effective grain radius
 
@@ -437,15 +509,15 @@ See `src/problems/` and `inputs/DustGsd*.toml`. The collision parameters are cho
 
 The following input parameters tune the dust module and are documented in more detail in [Runtime parameters](parameters.md):
 
-- `dust.enable_coefficient_iteration` – enables Picard iteration for state-dependent stopping-time and charge coefficients.
-- `dust.picard_alpha_rtol` – relative convergence tolerance for the reciprocal stopping time.
-- `dust.picard_charge_atol` – absolute convergence tolerance for the dimensionless charge-to-mass ratio.
-- `dust.picard_charge_rtol` – relative convergence tolerance for the dimensionless charge-to-mass ratio.
-- `dust.picard_max_iterations` – maximum number of coefficient iterations per source update.
-- `dust.omega_drag_heating` – controls deposition of the drag-like heating contribution in the dust source update.
-- `dust.omega_gyro_residual` – controls deposition of the gyrofrequency-dependent residual contribution in `computeDustDragAndLorentz`.
-- `dust.resolved_rk_scheme` – selects the GIRK coefficients in resolved branch used by `DustSources::computeDustDragAndLorentz`. Supported values are `TP2025`, `GL4`, and `Midpoint`.
-- `dust.print_iteration_counts` - switch to turn on/off printing of dust source iteration counts for debugging.
+- `dust.girk_scheme` – selects the GIRK tableau automatically or fixes it for all source updates.
+- `dust.enable_coefficient_iteration` – enables iteration for state-dependent stopping rates and charges.
+- `dust.coefficient_iteration_alpha_rtol` – relative convergence tolerance for the reciprocal stopping time.
+- `dust.coefficient_iteration_charge_atol` – absolute convergence tolerance for the dimensionless charge-to-mass ratio.
+- `dust.coefficient_iteration_charge_rtol` – relative convergence tolerance for the dimensionless charge-to-mass ratio.
+- `dust.coefficient_iteration_limit` – maximum number of iterations per cell per source half-step.
+- `dust.omega_drag` – weights RK drag heating and the drag-only energy residual.
+- `dust.omega_Omega` – weights the remaining energy residual, including drag–Lorentz cross terms.
+- `dust.print_iteration_counts` – prints dust source iteration statistics.
 - `dust.density_floor` - the minimum dust density value allowed in the simulation.
 - `dust.grain_radius` - optional dust grain radius values for problem setups that use the Kwok stopping-time helper.
 - `dust.grain_density` - optional dust grain material density values for problem setups that use the Kwok stopping-time helper.
