@@ -108,6 +108,7 @@ namespace filesystem = experimental::filesystem;
 #include "io/projection.hpp"
 #endif
 #include "io/io_utils.hpp"
+#include "math/StateConservativeInterp.hpp"
 #include "physics_info.hpp"
 
 // Quokka version string to be stored in metadata. This is used in post-processing tools like YT to do version checks.
@@ -210,12 +211,15 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	bool skipInitialPlotfile_ = false;			     // skip writing plotfile at t=0
 	amrex::Real checkpointTimeInterval_ = -1.0;		     // time interval for checkpoints
 	int checkpointInterval_ = -1;				     // -1 == no output
-	int amrInterpMethod_ = 1;				     // 0 == piecewise constant, 1 == lincc_interp
-	int restartRefineFactor_ = 1;				     // 1 == don't refine, >1 == refine by this factor on restart
-	amrex::Real reltolPoisson_ = 1.0e-5;			     // default
-	amrex::Real abstolPoisson_ = 1.0e-5;			     // default (scaled by minimum RHS value)
-	int poissonSupercycleInterval_ = 1;			     // number of coarse steps between Poisson solves (default: 1)
-	bool splitParticlesOnRestartRefine_ = true;		     // whether to split particles when restarting with refinement
+	int amrInterpMethod_ =
+	    1; // 0 == piecewise constant, 1 == admissibility-limited minmax, 2 == lincc, 3 == cell_cons, 4 == method 1 + specific ratio bounds
+	quokka::StateConservativeInterp<problem_t> stateInterp_{false};
+	quokka::StateConservativeInterp<problem_t> stateSpecificBoundedInterp_{true};
+	int restartRefineFactor_ = 1;		    // 1 == don't refine, >1 == refine by this factor on restart
+	amrex::Real reltolPoisson_ = 1.0e-5;	    // default
+	amrex::Real abstolPoisson_ = 1.0e-5;	    // default (scaled by minimum RHS value)
+	int poissonSupercycleInterval_ = 1;	    // number of coarse steps between Poisson solves (default: 1)
+	bool splitParticlesOnRestartRefine_ = true; // whether to split particles when restarting with refinement
 	amrex::Vector<amrex::MultiFab> phi;
 
 	// SFH parameters
@@ -2569,14 +2573,11 @@ template <typename problem_t> auto AMRSimulation<problem_t>::getAmrInterpolaterC
 	if (amrInterpMethod_ == 0) { // piecewise-constant interpolation
 		return &amrex::mf_pc_interp;
 	}
-	if (amrInterpMethod_ == 1) { // slope-limited linear interpolation
-		//  It has the following important properties:
-		// 1. should NOT produce new extrema
-		//    (will revert to piecewise constant if any component has a local min/max
-		//     -- including in directions where the field is exactly flat, e.g. y/z for a 1D-in-3D problem)
-		// 2. should be conservative
-		// 3. preserves linear combinations of variables in each cell
-		return &amrex::mf_linear_slope_minmax_interp;
+	if (amrInterpMethod_ == 1) { // slope-limited linear interpolation with physics admissibility checks
+		// Built on amrex::mf_linear_slope_minmax_interp, with per-subsystem conservative slope limiting
+		// to prevent floating-point positivity failures (e.g. trace mass scalars, shielded FUV energy)
+		// and enforce radiation M1 realizability (|F_r| <= c E_r) and dust consistency.
+		return &stateInterp_;
 	}
 	if (amrInterpMethod_ == 2) { // linear conservative interpolation (gentler limiter, no min/max reversion)
 		// preserves linear combinations of variables in each cell, without the no-new-extrema
@@ -2586,6 +2587,9 @@ template <typename problem_t> auto AMRSimulation<problem_t>::getAmrInterpolaterC
 	}
 	if (amrInterpMethod_ == 3) { // pure linear conservative interpolation, no limiting at all
 		return &amrex::mf_cell_cons_interp;
+	}
+	if (amrInterpMethod_ == 4) { // method 1 + no new extrema of velocity, specific internal energy, mass fractions, or dust ratios
+		return &stateSpecificBoundedInterp_;
 	}
 
 	amrex::Abort("Invalid AMR interpolation method specified!");

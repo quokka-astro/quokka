@@ -5,10 +5,16 @@
 /// \brief Unit tests of the math utilities (ODE integration and bracketing root finding) and of the gamma-law EOS, on host and device.
 ///
 
+#include "AMReX_BCRec.H"
+#include "AMReX_BoxArray.H"
+#include "AMReX_DistributionMapping.H"
+#include "AMReX_Geometry.H"
 #include "AMReX_Gpu.H"
 #include "AMReX_GpuContainers.H"
+#include "AMReX_MultiFab.H"
 
 #include "math/ODEIntegrate.hpp"
+#include "math/StateConservativeInterp.hpp"
 #include "math/bracketing_root_finding.hpp"
 #include "math/linear_algebra.hpp"
 #include "math/root_finding.hpp"
@@ -56,6 +62,30 @@ template <> struct quokka::EOS_Traits<EOSTestIso> {
 	static constexpr double gamma = 1.0;
 	static constexpr double cs_isothermal = 2.0e5;
 	static constexpr double mean_molecular_weight = NAN;
+};
+
+// full-physics tag used by TestStateConservativeInterp
+struct InterpTestProblem {};
+template <> struct Physics_Traits<InterpTestProblem> : DefaultPhysicsTraits {
+	static constexpr bool is_hydro_enabled = true;
+	static constexpr int numMassScalars = 2;
+	static constexpr int numPassiveScalars = 2;
+	static constexpr bool is_dust_enabled = true;
+	static constexpr bool is_dust_gsd_enabled = true;
+	static constexpr int nDustGroups = 1;
+	static constexpr bool is_radiation_enabled = true;
+	static constexpr int nGroups = 2;
+	static constexpr UnitSystem unit_system = UnitSystem::CONSTANTS;
+	static constexpr double c_light = 1.0;
+	static constexpr double radiation_constant = 1.0;
+};
+template <> struct RadSystem_Traits<InterpTestProblem> {
+	static constexpr double c_hat_over_c = 1.0;
+	static constexpr double Erad_floor = 0.0;
+	static constexpr double energy_unit = C::ev2erg;
+	static constexpr double beta_order = 1;
+	static constexpr OpacityModel opacity_model = OpacityModel::piecewise_constant_opacity;
+	static constexpr amrex::GpuArray<double, 3> thermalRadBoundaries{0.0, 1.0, 10.0};
 };
 
 struct ODEUserData {
@@ -634,6 +664,401 @@ auto TestRosenbrock() -> int
 	return status;
 }
 
+auto TestStateConservativeInterp() -> int
+{
+	using PI = Physics_Indices<InterpTestProblem>;
+	constexpr int nc = PI::nvarTotal_cc;
+	constexpr int dens = PI::hydroFirstIndex;
+	constexpr int px = dens + 1;
+	constexpr int etot = dens + 4;
+	constexpr int eint = dens + 5;
+	constexpr int s0 = PI::pscalarFirstIndex;
+	constexpr int s1 = s0 + 1;
+	constexpr int dust_rho = PI::dustFirstIndex;
+	constexpr int dust_px = dust_rho + 1;
+	constexpr int dust_n = dust_rho + 4;
+	constexpr int rad0 = PI::radFirstIndex;
+	constexpr int rad1 = rad0 + 4;
+
+	amrex::Box const cdom(amrex::IntVect(AMREX_D_DECL(0, 0, 0)), amrex::IntVect(AMREX_D_DECL(2, 2, 2)));
+	amrex::IntVect const ratio(2);
+	amrex::Box const fdom = amrex::refine(cdom, ratio);
+	amrex::RealBox const rb(amrex::Array<Real, AMREX_SPACEDIM>{AMREX_D_DECL(0.0, 0.0, 0.0)},
+				amrex::Array<Real, AMREX_SPACEDIM>{AMREX_D_DECL(3.0, 3.0, 3.0)});
+	amrex::Array<int, AMREX_SPACEDIM> const is_per{AMREX_D_DECL(0, 0, 0)};
+	amrex::Geometry const cgeom(cdom, rb, amrex::CoordSys::cartesian, is_per);
+	amrex::Geometry const fgeom(fdom, rb, amrex::CoordSys::cartesian, is_per);
+
+	// Coarse patch covering the 3^d stencil around parent cell (1,1,1); fine patch covering its 2^d children.
+	amrex::Box const cvalid(amrex::IntVect(AMREX_D_DECL(1, 1, 1)), amrex::IntVect(AMREX_D_DECL(1, 1, 1)));
+	amrex::Box const fvalid = amrex::refine(cvalid, ratio);
+	amrex::BoxArray const cba(cvalid);
+	amrex::BoxArray const fba(fvalid);
+	amrex::DistributionMapping const dm(cba);
+
+	amrex::Vector<amrex::BCRec> bcs(nc);
+	for (int n = 0; n < nc; ++n) {
+		for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+			bcs[n].setLo(d, amrex::BCType::foextrap);
+			bcs[n].setHi(d, amrex::BCType::foextrap);
+		}
+	}
+
+	auto run_interp = [&](amrex::MFInterpolater &interp, amrex::MultiFab const &cmf, amrex::Box const &dest) -> amrex::MultiFab {
+		amrex::MultiFab fmf(fba, dm, cmf.nComp(), 0);
+		fmf.setVal(0.0);
+		interp.interp(cmf, 0, fmf, 0, cmf.nComp(), amrex::IntVect(0), cgeom, fgeom, dest, ratio, bcs, 0);
+		return fmf;
+	};
+
+	auto check_conservation = [&](amrex::MultiFab const &cmf, amrex::MultiFab const &fmf, char const *label) -> bool {
+		amrex::FArrayBox chost(cmf[0].box(), nc, amrex::The_Pinned_Arena());
+		amrex::FArrayBox fhost(fmf[0].box(), nc, amrex::The_Pinned_Arena());
+		chost.copy<amrex::RunOn::Device>(cmf[0]);
+		fhost.copy<amrex::RunOn::Device>(fmf[0]);
+		amrex::Gpu::streamSynchronize();
+		auto const ca = chost.const_array();
+		auto const fa = fhost.const_array();
+
+		constexpr Real inv_nchildren = Real(1.0) / static_cast<Real>(1 << AMREX_SPACEDIM);
+		for (int n = 0; n < nc; ++n) {
+			Real avg = 0.0;
+			amrex::LoopOnCpu(fvalid, [&](int i, int j, int k) { avg += fa(i, j, k, n); });
+			avg *= inv_nchildren;
+			Real const parent = ca(cvalid.smallEnd(), n);
+			Real const scale = std::max(std::abs(parent), Real(1.0e-300));
+			if (std::abs(avg - parent) > Real(1.0e-13) * scale) {
+				std::cout << std::format("StateConservativeInterp [{}]: conservation failed for comp {} (avg={:.17e}, parent={:.17e})\n", label,
+							 n, avg, parent);
+				return false;
+			}
+		}
+		return true;
+	};
+
+	int status = 0;
+	quokka::StateConservativeInterp<InterpTestProblem> interp_m1(false);
+	quokka::StateConservativeInterp<InterpTestProblem> interp_m4(true);
+
+	// -------------------------------------------------------------------------
+	// Case 1: Mechanism 2 (coupled M1 cone |F| > c E and hydro/dust ratio overshoot)
+	// Works in 1D, 2D, and 3D.
+	// -------------------------------------------------------------------------
+	{
+		amrex::MultiFab cmf(cba, dm, nc, 1);
+		auto const ca = cmf.arrays();
+		amrex::ParallelFor(cmf, cmf.nGrowVect(), [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
+			for (int n = 0; n < nc; ++n) {
+				ca[b](i, j, k, n) = 0.0;
+			}
+			Real rho = 1.0;
+			Real mom = 0.95;
+			Real x0 = 0.7;
+			Real erad = 1.0;
+			Real frad = 0.95;
+			if (i == 0) {
+				rho = 0.1;
+				mom = 0.05;
+				x0 = 0.5;
+				erad = 0.1;
+				frad = 0.05;
+			} else if (i == 2) {
+				rho = 10.0;
+				mom = 1.0;
+				x0 = 0.1;
+				erad = 10.0;
+				frad = 1.0;
+			}
+			ca[b](i, j, k, dens) = rho;
+			ca[b](i, j, k, px) = mom;
+			ca[b](i, j, k, etot) = 2.0 * rho;
+			ca[b](i, j, k, eint) = rho * x0;
+			ca[b](i, j, k, s0) = rho * x0;
+			ca[b](i, j, k, s1) = rho * (1.0 - x0);
+
+			ca[b](i, j, k, dust_rho) = rho;
+			ca[b](i, j, k, dust_px) = mom;
+			ca[b](i, j, k, dust_n) = rho * x0;
+
+			ca[b](i, j, k, rad0) = erad;
+			ca[b](i, j, k, rad0 + 1) = frad;
+			// Smooth independent second radiation group should remain unflattened.
+			ca[b](i, j, k, rad1) = 1.0 + 0.1 * static_cast<Real>(i);
+			ca[b](i, j, k, rad1 + 1) = 0.2;
+		});
+
+		// Verify raw AMReX minmax reproduces both superluminal flux and velocity/ratio overshoot.
+		amrex::MultiFab const fraw = run_interp(amrex::mf_linear_slope_minmax_interp, cmf, fdom);
+		amrex::FArrayBox raw_h(fraw[0].box(), nc, amrex::The_Pinned_Arena());
+		raw_h.copy<amrex::RunOn::Device>(fraw[0]);
+		amrex::Gpu::streamSynchronize();
+		auto const ra = raw_h.const_array();
+		Real raw_max_f = 0.0;
+		Real raw_max_v = 0.0;
+		amrex::LoopOnCpu(fvalid, [&](int i, int j, int k) {
+			raw_max_f = std::max(raw_max_f, std::abs(ra(i, j, k, rad0 + 1)) / ra(i, j, k, rad0));
+			raw_max_v = std::max(raw_max_v, ra(i, j, k, px) / ra(i, j, k, dens));
+		});
+		if (!(raw_max_f > 1.0 && raw_max_v > 0.95)) {
+			std::cout << std::format("StateConservativeInterp [Case1]: raw minmax did not reproduce violation (f={:.4f}, v={:.4f})\n", raw_max_f,
+						 raw_max_v);
+			status += 1;
+		}
+
+		// Method 1: must preserve radiation realizability and exact conservation, without flattening rad1.
+		amrex::MultiFab const fm1 = run_interp(interp_m1, cmf, fdom);
+		if (!check_conservation(cmf, fm1, "Case1-m1")) {
+			status += 1;
+		}
+		amrex::FArrayBox m1_h(fm1[0].box(), nc, amrex::The_Pinned_Arena());
+		m1_h.copy<amrex::RunOn::Device>(fm1[0]);
+		amrex::Gpu::streamSynchronize();
+		auto const a1 = m1_h.const_array();
+		bool m1_ok = true;
+		amrex::LoopOnCpu(fvalid, [&](int i, int j, int k) {
+			Real const e0 = a1(i, j, k, rad0);
+			Real const f0 = std::abs(a1(i, j, k, rad0 + 1)) / e0;
+			if (!(e0 > 0.0 && f0 <= 1.0)) {
+				m1_ok = false;
+			}
+			Real const sum_err = std::abs((a1(i, j, k, s0) + a1(i, j, k, s1)) - a1(i, j, k, dens)) / a1(i, j, k, dens);
+			if (!(sum_err < 1.0e-13)) {
+				m1_ok = false;
+			}
+		});
+		if (!m1_ok) {
+			std::cout << "StateConservativeInterp [Case1-m1]: radiation realizability or scalar sum FAILED\n";
+			status += 1;
+		}
+
+		// Method 4: must bound velocity, specific internal energy, mass fractions, dust ratios, AND radiation.
+		amrex::MultiFab const fm4 = run_interp(interp_m4, cmf, fdom);
+		if (!check_conservation(cmf, fm4, "Case1-m4")) {
+			status += 1;
+		}
+		amrex::FArrayBox m4_h(fm4[0].box(), nc, amrex::The_Pinned_Arena());
+		m4_h.copy<amrex::RunOn::Device>(fm4[0]);
+		amrex::Gpu::streamSynchronize();
+		auto const a4 = m4_h.const_array();
+		bool m4_ok = true;
+		constexpr Real tol = 1.0e-12;
+		amrex::LoopOnCpu(fvalid, [&](int i, int j, int k) {
+			Real const r = a4(i, j, k, dens);
+			Real const v = a4(i, j, k, px) / r;
+			Real const e = a4(i, j, k, eint) / r;
+			Real const x0_f = a4(i, j, k, s0) / r;
+			Real const x1_f = a4(i, j, k, s1) / r;
+			Real const dr = a4(i, j, k, dust_rho);
+			Real const dv = a4(i, j, k, dust_px) / dr;
+			Real const dn_ratio = a4(i, j, k, dust_n) / dr;
+			Real const e0 = a4(i, j, k, rad0);
+			Real const f0 = std::abs(a4(i, j, k, rad0 + 1)) / e0;
+			if (!(r > 0.0 && v >= 0.1 - tol && v <= 0.95 + tol && e >= 0.1 - tol && e <= 0.7 + tol && x0_f >= 0.1 - tol && x0_f <= 0.7 + tol &&
+			      x1_f >= 0.3 - tol && x1_f <= 0.9 + tol && dv >= 0.1 - tol && dv <= 0.95 + tol && dn_ratio >= 0.1 - tol && dn_ratio <= 0.7 + tol &&
+			      e0 > 0.0 && f0 <= 1.0)) {
+				m4_ok = false;
+			}
+			Real const sum_err = std::abs((a4(i, j, k, s0) + a4(i, j, k, s1)) - r) / r;
+			if (!(sum_err < 1.0e-13)) {
+				m4_ok = false;
+			}
+		});
+		if (!m4_ok) {
+			std::cout << "StateConservativeInterp [Case1-m4]: specific ratio or radiation bounds FAILED\n";
+			status += 1;
+		}
+
+		// Partial ghost fill: filling a single fine cell must match the full-box result bit-for-bit.
+		amrex::Box const single_cell(fvalid.smallEnd(), fvalid.smallEnd());
+		amrex::MultiFab const fpartial = run_interp(interp_m4, cmf, single_cell);
+		amrex::FArrayBox part_h(fpartial[0].box(), nc, amrex::The_Pinned_Arena());
+		part_h.copy<amrex::RunOn::Device>(fpartial[0]);
+		amrex::Gpu::streamSynchronize();
+		auto const ap = part_h.const_array();
+		bool partial_ok = true;
+		auto const lo = fvalid.smallEnd();
+		for (int n = 0; n < nc; ++n) {
+			if (ap(lo, n) != a4(lo, n)) {
+				partial_ok = false;
+			}
+		}
+		if (!partial_ok) {
+			std::cout << "StateConservativeInterp [Case1-partial]: partial fill disagreed with full fill\n";
+			status += 1;
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Case 2: Mechanism 1 (floating-point cancellation on >18-decade Pop III trace
+	// scalar and shielded FUV E_r, plus dust zero-density consistency) in 2D/3D.
+	// -------------------------------------------------------------------------
+#if AMREX_SPACEDIM >= 2
+	{
+		bool raw_reproduced_neg_or_zero = false;
+		bool m1_all_ok = true;
+		bool m4_all_ok = true;
+
+		// Sweep a small family of steep stencils so floating-point rounding hits both 0.0 and <0.0.
+		for (int trial = 1; trial <= 12; ++trial) {
+			Real const uc = Real(2.47e-23) * (Real(1.0) + Real(0.013) * static_cast<Real>(trial));
+			Real const umin = Real(1.4e-41);
+			Real const uhi = uc * (Real(100.0) + static_cast<Real>(trial));
+
+			amrex::MultiFab cmf(cba, dm, nc, 1);
+			auto const ca = cmf.arrays();
+			amrex::ParallelFor(cmf, cmf.nGrowVect(), [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
+				for (int n = 0; n < nc; ++n) {
+					ca[b](i, j, k, n) = 0.0;
+				}
+				Real e = uc;
+				bool const is_lo_side = (i == 0) || (j == 0)
+#if AMREX_SPACEDIM == 3
+							|| (k == 0)
+#endif
+				    ;
+				bool const is_hi_axis = (i == 2 && j == 1
+#if AMREX_SPACEDIM == 3
+							 && k == 1
+#endif
+							 ) ||
+							(j == 2 && i == 1
+#if AMREX_SPACEDIM == 3
+							 && k == 1
+#endif
+							 )
+#if AMREX_SPACEDIM == 3
+							|| (k == 2 && i == 1 && j == 1)
+#endif
+				    ;
+				if (is_lo_side) {
+					e = umin;
+				} else if (is_hi_axis) {
+					e = uhi;
+				}
+
+				Real const rho = Real(1.0e-18);
+				ca[b](i, j, k, dens) = rho;
+				ca[b](i, j, k, px) = Real(0.25) * rho;
+				ca[b](i, j, k, etot) = Real(1.0) * rho;
+				ca[b](i, j, k, eint) = Real(0.5) * rho;
+				// Pop III-like trace species (s1 << rho) + dominant species (s0 = rho - s1).
+				ca[b](i, j, k, s1) = e;
+				ca[b](i, j, k, s0) = rho - e;
+
+				// Dust with steep density drop down to exact zero on low side.
+				Real const drho = is_lo_side ? Real(0.0) : e;
+				ca[b](i, j, k, dust_rho) = drho;
+				ca[b](i, j, k, dust_px) = Real(0.5) * drho;
+				ca[b](i, j, k, dust_n) = Real(2.0) * drho;
+
+				// Smooth IR group 0 + steep shielded FUV group 1.
+				ca[b](i, j, k, rad0) = Real(1.0);
+				ca[b](i, j, k, rad0 + 1) = Real(0.2);
+				ca[b](i, j, k, rad1) = e;
+				ca[b](i, j, k, rad1 + 1) = Real(0.5) * e;
+			});
+
+			amrex::MultiFab const fraw = run_interp(amrex::mf_linear_slope_minmax_interp, cmf, fdom);
+			amrex::FArrayBox raw_h(fraw[0].box(), nc, amrex::The_Pinned_Arena());
+			raw_h.copy<amrex::RunOn::Device>(fraw[0]);
+			amrex::Gpu::streamSynchronize();
+			auto const ra = raw_h.const_array();
+			amrex::LoopOnCpu(fvalid, [&](int i, int j, int k) {
+				if (ra(i, j, k, rad1) <= Real(0.0) || ra(i, j, k, s1) <= Real(0.0)) {
+					raw_reproduced_neg_or_zero = true;
+				}
+			});
+
+			auto verify_steep = [&](amrex::MFInterpolater &interp, char const *label) -> bool {
+				amrex::MultiFab const fmf = run_interp(interp, cmf, fdom);
+				if (!check_conservation(cmf, fmf, label)) {
+					return false;
+				}
+				amrex::FArrayBox fh(fmf[0].box(), nc, amrex::The_Pinned_Arena());
+				fh.copy<amrex::RunOn::Device>(fmf[0]);
+				amrex::Gpu::streamSynchronize();
+				auto const fa = fh.const_array();
+				bool ok = true;
+				amrex::LoopOnCpu(fvalid, [&](int i, int j, int k) {
+					Real const r = fa(i, j, k, dens);
+					Real const ms0 = fa(i, j, k, s0);
+					Real const ms1 = fa(i, j, k, s1);
+					Real const dr = fa(i, j, k, dust_rho);
+					Real const dpx = fa(i, j, k, dust_px);
+					Real const dn = fa(i, j, k, dust_n);
+					Real const efuv = fa(i, j, k, rad1);
+					Real const ffuv = std::abs(fa(i, j, k, rad1 + 1)) / efuv;
+					if (!(r > 0.0 && ms0 > 0.0 && ms1 > 0.0 && std::abs((ms0 + ms1) - r) <= Real(1.0e-13) * r)) {
+						ok = false;
+					}
+					if (!(dr >= 0.0 && dn >= 0.0 && ((dr == 0.0) == (dn == 0.0)) && (dr > 0.0 || dpx == 0.0))) {
+						ok = false;
+					}
+					if (!(efuv > 0.0 && std::isfinite(ffuv) && ffuv <= 1.0)) {
+						ok = false;
+					}
+				});
+				return ok;
+			};
+
+			if (!verify_steep(interp_m1, "Case2-m1")) {
+				m1_all_ok = false;
+			}
+			if (!verify_steep(interp_m4, "Case2-m4")) {
+				m4_all_ok = false;
+			}
+		}
+
+		if (!raw_reproduced_neg_or_zero) {
+			std::cout << "StateConservativeInterp [Case2]: raw minmax did not reproduce <=0 cancellation\n";
+			status += 1;
+		}
+		if (!m1_all_ok || !m4_all_ok) {
+			std::cout << std::format("StateConservativeInterp [Case2]: steep positivity/realizability FAILED (m1={}, m4={})\n", m1_all_ok,
+						 m4_all_ok);
+			status += 1;
+		}
+	}
+#endif
+
+	// -------------------------------------------------------------------------
+	// Case 3: Non-full-state fallback (1-component MultiFab must match AMReX minmax)
+	// -------------------------------------------------------------------------
+	{
+		amrex::MultiFab cmf1(cba, dm, 1, 1);
+		auto const ca = cmf1.arrays();
+		amrex::ParallelFor(cmf1, cmf1.nGrowVect(), [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept {
+			ca[b](i, j, k, 0) = 1.0 + 0.5 * static_cast<Real>(i) + 0.25 * static_cast<Real>(j) + 0.125 * static_cast<Real>(k);
+		});
+		amrex::Vector<amrex::BCRec> bcs1(1, bcs[0]);
+		amrex::MultiFab fref(fba, dm, 1, 0);
+		amrex::MultiFab ftest(fba, dm, 1, 0);
+		amrex::mf_linear_slope_minmax_interp.interp(cmf1, 0, fref, 0, 1, amrex::IntVect(0), cgeom, fgeom, fdom, ratio, bcs1, 0);
+		interp_m4.interp(cmf1, 0, ftest, 0, 1, amrex::IntVect(0), cgeom, fgeom, fdom, ratio, bcs1, 0);
+
+		amrex::FArrayBox ref_h(fref[0].box(), 1, amrex::The_Pinned_Arena());
+		amrex::FArrayBox test_h(ftest[0].box(), 1, amrex::The_Pinned_Arena());
+		ref_h.copy<amrex::RunOn::Device>(fref[0]);
+		test_h.copy<amrex::RunOn::Device>(ftest[0]);
+		amrex::Gpu::streamSynchronize();
+		auto const r_arr = ref_h.const_array();
+		auto const t_arr = test_h.const_array();
+		bool fallback_ok = true;
+		amrex::LoopOnCpu(fvalid, [&](int i, int j, int k) {
+			if (r_arr(i, j, k, 0) != t_arr(i, j, k, 0)) {
+				fallback_ok = false;
+			}
+		});
+		if (!fallback_ok) {
+			std::cout << "StateConservativeInterp [Case3]: non-full-state fallback disagreed with AMReX minmax\n";
+			status += 1;
+		}
+	}
+
+	std::cout << (status == 0 ? "StateConservativeInterp: all tests passed.\n" : "StateConservativeInterp: FAILED.\n");
+	return status;
+}
+
 } // namespace
 
 auto problem_main() -> int
@@ -642,6 +1067,7 @@ auto problem_main() -> int
 	const int root_status = TestRootFinding();
 	const int eos_status = TestEOSIdeal();
 	const int rosenbrock_status = TestRosenbrock();
+	const int interp_status = TestStateConservativeInterp();
 	if (ode_status != 0) {
 		std::cout << "MathUnitTests: ODE integration test FAILED.\n";
 	}
@@ -654,5 +1080,8 @@ auto problem_main() -> int
 	if (rosenbrock_status != 0) {
 		std::cout << "MathUnitTests: Rosenbrock test FAILED.\n";
 	}
-	return ((ode_status != 0) || (root_status != 0) || (eos_status != 0) || (rosenbrock_status != 0)) ? 1 : 0;
+	if (interp_status != 0) {
+		std::cout << "MathUnitTests: StateConservativeInterp test FAILED.\n";
+	}
+	return ((ode_status != 0) || (root_status != 0) || (eos_status != 0) || (rosenbrock_status != 0) || (interp_status != 0)) ? 1 : 0;
 }
