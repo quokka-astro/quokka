@@ -1064,7 +1064,7 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 		static_assert(!Microphysics_Traits<problem_t>::chemistry && !Microphysics_Traits<problem_t>::photochemistry,
 			      "Cosmology is not supported with chemistry or photochemistry: rates need physical densities.");
 		static_assert(std::is_same_v<quokka::EOS<problem_t>, quokka::EOSIdeal<problem_t>>,
-	      "Cosmology supports only the ideal-gas EOS: other EOS need the physical density rho_c / a^3.");
+			      "Cosmology supports only the ideal-gas EOS: other EOS need the physical density rho_c / a^3.");
 
 		// --- cosmology guards: runtime options not consistent with a single global scale factor ---
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,

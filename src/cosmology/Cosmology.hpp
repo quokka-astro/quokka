@@ -110,7 +110,7 @@ template <typename problem_t> void applyCosmologicalSourceTerms(amrex::MultiFab 
 	if (a_old == a_new) {
 		return;
 	}
-	
+
 	// Ratio of scale factors
 	const amrex::Real ratio = a_old / a_new;
 
