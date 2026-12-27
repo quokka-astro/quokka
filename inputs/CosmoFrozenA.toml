@@ -1,0 +1,32 @@
+# *****************************************************************
+# Problem size and geometry
+# *****************************************************************
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 1.0, 1.0]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+# *****************************************************************
+# Resolution and refinement
+# *****************************************************************
+amr.n_cell          = [32, 32, 32]
+amr.max_level       = 0
+amr.blocking_factor = 8
+
+max_timesteps     = 100000
+cfl               = 0.3
+temperature_floor = 0
+density_floor     = 1e-10   # well below rho0 = 1: must never intervene
+
+problem.t_phys = 0.15
+
+# *****************************************************************
+# Cosmology
+# *****************************************************************
+cosmology.hubble_constant = 0.0   # static table: a(t) = a_init, H = 0
+cosmology.a_init          = 0.1   # identity test: cosmology.a_init=1.0 on the command line
+
+# *****************************************************************
+# Simulation control
+# *****************************************************************
+plotfile_interval = -1            # default: no plotfiles, no overwriting between comoving and physical run
+problem.negative_control = 0      # 1: forget the factor a in the comoving time on purpose, the test must see it

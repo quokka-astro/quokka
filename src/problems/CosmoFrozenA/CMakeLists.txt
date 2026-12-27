@@ -1,0 +1,1 @@
+quokka_add_problem(JOB_NAME CosmoFrozenA ADD_TEST OFF)

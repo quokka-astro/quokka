@@ -106,6 +106,11 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto HubbleFactor(amrex::Real a, Cosmol
 /// \param a_new  Scale factor at the end of this sub-step
 template <typename problem_t> void applyCosmologicalSourceTerms(amrex::MultiFab &state, amrex::Real const a_old, amrex::Real const a_new)
 {
+	// No expansion -> no modifications: the operator is the identity (keeps the state bitwise)
+	if (a_old == a_new) {
+		return;
+	}
+	
 	// Ratio of scale factors
 	const amrex::Real ratio = a_old / a_new;
 

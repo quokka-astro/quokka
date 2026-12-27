@@ -31,7 +31,7 @@ cosmology.a_max           = 10     # table coverage: must be >= a_final
 # *****************************************************************
 problem.rho0  = 1.0e-30      # initial density (comoving)
 problem.P0    = 1.0e-25      # initial pressure (for small dt)
-problem.vx0   = 5.77e4       # (5*10^5)/3
+problem.vx0   = 5.77e4       # 10^5/sqrt(3)
 problem.vy0   = 5.77e4        
 problem.vz0   = 5.77e4
 

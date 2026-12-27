@@ -17,6 +17,7 @@
 #include <format>
 #include <iostream>
 #include <set>
+#include <type_traits>
 #if __has_include(<filesystem>)
 #include <filesystem>
 #elif __has_include(<experimental/filesystem>)
@@ -1062,6 +1063,8 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 			      "Cosmology supports only CIC (dark matter) particles: star formation, accretion and feedback are not comoving.");
 		static_assert(!Microphysics_Traits<problem_t>::chemistry && !Microphysics_Traits<problem_t>::photochemistry,
 			      "Cosmology is not supported with chemistry or photochemistry: rates need physical densities.");
+		static_assert(std::is_same_v<quokka::EOS<problem_t>, quokka::EOSIdeal<problem_t>>,
+	      "Cosmology supports only the ideal-gas EOS: other EOS need the physical density rho_c / a^3.");
 
 		// --- cosmology guards: runtime options not consistent with a single global scale factor ---
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(max_level == 0,
@@ -1070,9 +1073,6 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 						 "Restart is not supported with cosmology: the scale factor is not read back from the checkpoint.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableConduction_ == 0, "Conduction is not supported with cosmology.");
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableTurbulence_ == 0, "Turbulence driving is not supported with cosmology.");
-		if constexpr (quokka::EOS<problem_t>::is_tabulated) {
-			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(enableCooling_ == 0, "Cooling is not supported with cosmology: rates need physical densities.");
-		}
 		if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(this->poissonSupercycleInterval_ == 1,
 							 "Cosmology requires poisson_supercycle_interval = 1: phi must be solved with the current a.");
