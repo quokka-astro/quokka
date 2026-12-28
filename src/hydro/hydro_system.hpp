@@ -238,8 +238,7 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	// largest signal speed normal to a face, for the primitive state q(i, j, k) with the transverse field b(i, j, k), the
 	// normal field bx1 and the extra inertia rhoA
 	template <FluxDir DIR, typename ArrayType>
-	AMREX_GPU_DEVICE static auto ComputeNormalSignalSpeed(ArrayType const &q, ArrayType const &b, int i, int j, int k, double bx1, double rhoA)
-	    -> double;
+	AMREX_GPU_DEVICE static auto ComputeNormalSignalSpeed(ArrayType const &q, ArrayType const &b, int i, int j, int k, double bx1, double rhoA) -> double;
 
 	/// Boris correction with an inertia that depends on the density of the cell (modes adaptive and rempel): replace the
 	/// reconstructed state on a side of a face by the state of its cell, where the reconstructed state has a signal speed
@@ -1209,8 +1208,8 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::ComputeNormalSi
 		s.P = s.rho * (cs_iso_ * cs_iso_);
 	} else if constexpr (reconstruct_eint) {
 		// pressure_index is actually the specific internal energy
-		s.P = ::quokka::EOS<problem_t>::ComputePressure(s.rho, s.rho * q(i, j, k, pressure_index),
-								RadSystem<problem_t>::ComputeMassScalars(q, i, j, k));
+		s.P =
+		    ::quokka::EOS<problem_t>::ComputePressure(s.rho, s.rho * q(i, j, k, pressure_index), RadSystem<problem_t>::ComputeMassScalars(q, i, j, k));
 	} else {
 		s.P = q(i, j, k, pressure_index);
 	}

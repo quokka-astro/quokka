@@ -3500,8 +3500,8 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 	// interface-centered kernel
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
 		if (rhoA != nullptr && std::isfinite(borisFaceSpeedMax)) {
-			HydroSystem<problem_t>::template LimitBorisFaceStates<DIR>(primVar_mf, cc_bfield_perp_comps_mf, consVar_fc[static_cast<int>(DIR)], *rhoA,
-										   leftState, rightState, leftState_bfield, rightState_bfield,
+			HydroSystem<problem_t>::template LimitBorisFaceStates<DIR>(primVar_mf, cc_bfield_perp_comps_mf, consVar_fc[static_cast<int>(DIR)],
+										   *rhoA, leftState, rightState, leftState_bfield, rightState_bfield,
 										   borisFaceSpeedMax, nghost_Riemann, nVarsToReconstruct);
 		}
 		HydroSystem<problem_t>::template ComputeFluxes<RiemannSolver::HLLD, DIR>(
