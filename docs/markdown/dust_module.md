@@ -163,9 +163,9 @@ User-defined forces enter separately through `QuokkaSimulation::addStrangSplitSo
 
 ### Automatic scheme selection
 
-With `dust.girk_scheme = "automatic"`, Quokka selects a tableau in each cell at the start of each \\(\mathcal{C}\\) substep of duration \\(h\\). Selection uses the **full level timestep** \\(\Delta t=2h\\) and the coefficients at entry. The tableau stays fixed during coefficient iteration. The two half-steps may select different tableaux.
+With `dust.girk_scheme = "automatic"`, Quokka selects a tableau in each cell at the start of each \\(\mathcal{C}\\) substep of duration \\(\Delta t\_{\mathcal C}=\Delta t/2\\). Selection uses the **full level timestep** \\(\Delta t\\) and the coefficients at entry. The tableau stays fixed during coefficient iteration. The two half-steps may select different tableaux.
 
-In code units, dust group \\(i\\) has stopping rate \\(\alpha_i=1/t_{\mathrm{s},i}\\), signed gyrofrequency \\(\Omega_{\mathrm{L},i}=\xi_i|\mathbf B|\\) and dust-to-gas mass ratio \\(\epsilon_i=\rho_{\mathrm{d},i}/\rho_{\mathrm g}\\). The local timescales are
+In code units, dust group \\(i\\) has stopping rate \\(\alpha\_i=1/t\_{\mathrm{s},i}\\), signed gyrofrequency \\(\Omega\_{\mathrm{L},i}=\xi\_i|\mathbf B|\\) and dust-to-gas mass ratio \\(\epsilon\_i=\rho\_{\mathrm{d},i}/\rho\_{\mathrm g}\\). The local timescales are
 
 <script type="math/tex; mode=display">
 r_i = \sqrt{\alpha_i^2+\Omega_{\mathrm{L},i}^2}, \qquad
@@ -173,13 +173,45 @@ r_i = \sqrt{\alpha_i^2+\Omega_{\mathrm{L},i}^2}, \qquad
 \tau_{\rm slow} = \frac{1}{\min_i r_i}.
 </script>
 
-Empty groups and groups with \\(r_i=0\\) are excluded. If no groups remain, both timescales are infinite.
+Empty groups and groups with \\(r\_i=0\\) are excluded. If no groups remain, both timescales are infinite.
 
 | Regime | Full timestep | Scheme |
 |---|---|---|
-| Resolved | \\(\Delta t < \tau_{\rm fast}\\) | `GL4` |
-| Mixed | \\(\tau_{\rm fast} \leq \Delta t < \tau_{\rm slow}\\) | `T2A1` |
-| Stiff | \\(\Delta t \geq \tau_{\rm slow}\\) | `T1A2` |
+| Resolved | \\(\Delta t < \tau\_{\rm fast}\\) | `GL4` |
+| Mixed | \\(\tau\_{\rm fast} \leq \Delta t < \tau\_{\rm slow}\\) | `T2A1` |
+| Stiff | \\(\Delta t \geq \tau\_{\rm slow}\\) | `T1A2` |
+
+For each active group, let \\(\mathbf w\_i=\mathbf v\_{\mathrm{d},i}-\mathbf v\_{\mathrm g}\\). With the coefficients frozen at entry and the \\(z\\)-axis aligned with \\(\mathbf B\\), the transverse components \\(u\_{i,\pm}=w\_{i,x}\pm\mathrm{i}w\_{i,y}\\) satisfy
+
+<script type="math/tex; mode=display">
+\frac{\mathrm d\boldsymbol u_\pm}{\mathrm dt}
+=\mathcal M_{\mathrm{rel},\pm}\boldsymbol u_\pm,\qquad
+\mathcal M_{\mathrm{rel},\pm}=(I+\mathbf 1\boldsymbol\epsilon^{\mathsf T})D_\pm,
+</script>
+
+where \\(\boldsymbol u\_\pm\\) and \\(\boldsymbol\epsilon\\) collect the values of \\(u\_{i,\pm}\\) and \\(\epsilon\_i\\), and \\(\mathbf 1\\) is the vector of ones. The diagonal matrix \\(D\_\pm\\) has entries \\(d\_{i,\pm}=-\alpha\_i\mp\mathrm{i}\Omega\_{\mathrm{L},i}\\) with \\(|d\_{i,\pm}|=r\_i\\).
+
+Each eigenvalue \\(\lambda\\) of \\(\mathcal M\_{\mathrm{rel},\pm}\\) satisfies \\(\operatorname{Re}(\lambda)\leq 0\\) and
+
+<script type="math/tex; mode=display">
+\min_i r_i \leq |\lambda| \leq \max_i r_i + \sum_i\epsilon_i r_i.
+</script>
+
+The upper bound follows from the maximum absolute row sum. For the lower bound, \\(\mathcal M\_{\mathrm{rel},\pm}\\) is similar to \\((I+\mathbf s\mathbf s^{\mathsf T})D\_\pm\\), where \\(s\_i=\sqrt{\epsilon\_i}\\). The first factor has minimum singular value at least one. The upper bound also applies to parallel drag modes since \\(\alpha\_i\leq r\_i\\).
+
+For this linear source problem, `GL4` is fourth-order accurate. The second-order, L-stable `T2A1` damps fast modes in the mixed regime. The stability function of `T1A2` is
+
+<script type="math/tex; mode=display">
+R(z)=\frac{1-z}{1-2z+2z^2},\qquad z=\Delta t_{\mathcal C}\lambda.
+</script>
+
+For \\(\operatorname{Re}(z)\leq 0\\) and \\(|z|\geq 1/2\\), \\(|R(z)|\leq 1\\). At \\(\Delta t\geq\tau\_{\rm slow}\\), all active transverse modes satisfy
+
+<script type="math/tex; mode=display">
+|z|\geq\frac{\Delta t}{2}\min_i r_i\geq\frac12.
+</script>
+
+Parallel drag modes are stable for any timestep. Avoid fixing `T1A2` for resolved, weakly damped gyromotion. It amplifies purely oscillatory modes of angular frequency \\(\omega\\) when \\(0<|\Delta t\_{\mathcal C}\omega|<1/2\\).
 
 Set `dust.girk_scheme` to a scheme name to use that tableau in every cell and substep. `TP25-R` and `Midpoint` are available only as fixed schemes. Scheme selection leaves the [dust CFL condition](#cfl-condition-for-dust) unchanged.
 
@@ -197,14 +229,24 @@ For an adiabatic gas, the change in gas total energy density over a source subst
 \end{aligned}
 </script>
 
-Here \\(\Delta K_{\mathrm{d},i}\\) is the change in kinetic energy density of dust group \\(i\\). The Runge–Kutta (RK) quadrature of the drag heating rate gives \\(\Delta E_{\rm heat,RK}^{\rm drag}\\). The RK residual is the difference between the discrete loss of gas and dust kinetic energy and this quadrature.
+Here \\(\Delta K\_{\mathrm{d},i}\\) is the change in kinetic energy density of dust group \\(i\\). The Runge–Kutta (RK) quadrature of the drag heating rate gives \\(\Delta E\_{\rm heat,RK}^{\rm drag}\\). The RK residual is the difference between the discrete loss of gas and dust kinetic energy and this quadrature.
 
 - `dust.omega_drag` weights the drag heating quadrature and the drag-only part of the residual.
-- `dust.omega_Omega` weights the remaining residual \\(\Delta E_{\rm res}^{\Omega}\\), including mixed drag–Lorentz terms.
+- `dust.omega_Omega` weights the remaining residual \\(\Delta E\_{\rm res}^{\Omega}\\), including mixed drag–Lorentz terms.
 
-Both weights default to unity, so the local update conserves gas total energy plus dust kinetic energy. Other weights can change this energy budget. The auxiliary gas internal energy changes by \\(\Delta E_{\rm g}-\Delta K_{\rm g}\\), where \\(K_{\rm g}\\) is the gas kinetic energy density. For an isothermal gas, only the gas kinetic energy change enters the total energy update and the auxiliary internal energy stays fixed.
+Both weights default to unity, so the local update conserves gas total energy plus dust kinetic energy. Other weights can change this energy budget. For an isothermal gas, only the gas kinetic energy change enters the total energy update and the auxiliary internal energy stays fixed.
 
-Stage energies use the same prescription with the corresponding stage weights, except at the first stage of `T2A1`. This stage has \\(c_1=0\\) and retains the initial internal energy and sound speed while using the computed stage momenta.
+Stage energies use the corresponding stage weights, except at the first stage of `T2A1`. This stage has \\(c\_1=0\\) and retains the entry internal energy and sound speed while using the computed stage momenta.
+
+For an adiabatic gas, Quokka recovers the internal energy density as \\(U\_{\rm g}=E\_{\rm g}-K\_{\rm g}-B^2/2\\), where \\(K\_{\rm g}\\) is the gas kinetic energy density. With `hydro.use_dual_energy = 1`, Quokka applies the hydro reliability criterion at each reconstruction. If \\(E\_{\rm g}>0\\) and \\(U\_{\rm g}\\) is finite with \\(U\_{\rm g}\leq 10^{-3}E\_{\rm g}\\), Quokka uses the stored auxiliary internal energy at entry and
+
+<script type="math/tex; mode=display">
+U_{\rm g}^-+\Delta E_{\rm g}-\Delta K_{\rm g}
+</script>
+
+at subsequent stages and at the end of the substep, where \\(U\_{\rm g}^-\\) is the internal energy selected at entry. The final selected value becomes the new auxiliary internal energy. With dual energy disabled, Quokka uses the recovered internal energy directly and increments the auxiliary value by \\(\Delta E\_{\rm g}-\Delta K\_{\rm g}\\).
+
+For an adiabatic gas, internal energy must be finite throughout and positive at entry, at the end of the substep and whenever used to recompute coefficients.
 
 The continuous Lorentz force does no dissipative work on the relative motion. A conservative discrete update can still convert unresolved gyromotion into gas heat. Splitting strong external forces from drag can also introduce heating errors even when the terminal drift is accurate.
 
@@ -214,7 +256,7 @@ By default both stages use the coefficients at the start of the source substep. 
 
 Following Walker & Ni (2011), Quokka uses depth-one Anderson acceleration (AA(1)) to combine information from the current and previous iterations. The iteration uses logarithmic coordinates for positive stopping rates and linear coordinates for signed charge-to-mass ratios.
 
-At iteration \\(k\\), the vector \\(\boldsymbol{x}_k\\) contains the current coefficients in these coordinates. To evaluate \\(g(\boldsymbol{x}_k)\\), Quokka solves the GIRK stage equations with the current coefficients, recomputes the physical coefficients from the stage states (subscript \\(\mathrm{eval}\\)), and transforms them back to the same coordinates.
+At iteration \\(k\\), the vector \\(\boldsymbol{x}\_k\\) contains the current coefficients in these coordinates. To evaluate \\(g(\boldsymbol{x}\_k)\\), Quokka solves the GIRK stage equations with the current coefficients, recomputes the physical coefficients from the stage states (subscript \\(\mathrm{eval}\\)), and transforms them back to the same coordinates.
 
 For stage \\(a\\) and nonempty dust group \\(i\\), when the current and recomputed stopping rates are both positive, the coefficient and residual blocks are
 
@@ -239,7 +281,7 @@ For stage \\(a\\) and nonempty dust group \\(i\\), when the current and recomput
 \end{aligned}
 </script>
 
-If both stopping rates are zero, their residual component is zero and no logarithm is evaluated. When the iteration history is valid and \\(\lVert\Delta\boldsymbol{r}_k\rVert_2 > 0\\), AA(1) uses a single \\(\beta_k\\) for both stages and all nonempty dust groups in the cell.
+If both stopping rates are zero, their residual component is zero and no logarithm is evaluated. When the iteration history is valid and \\(\lVert\Delta\boldsymbol{r}\_k\rVert\_2 > 0\\), AA(1) uses a single \\(\beta\_k\\) for both stages and all nonempty dust groups in the cell.
 
 <script type="math/tex; mode=display">
 \begin{aligned}
@@ -252,7 +294,16 @@ If both stopping rates are zero, their residual component is zero and no logarit
 \end{aligned}
 </script>
 
-When no valid acceleration step is available, Quokka uses the ordinary fixed-point update. It resets the history if a stopping rate switches between zero and a positive value or if the extrapolation is invalid.
+Quokka rejects the entire AA(1) extrapolation if the candidate coefficients at either stage of any nonempty group satisfy
+
+<script type="math/tex; mode=display">
+\Delta t_{\mathcal C}\max\!\left(\alpha_{a,i},|\Omega_{\mathrm{L},a,i}|\right)
+> \frac{1}{4}M_{\rm fp}^{1/4},
+</script>
+
+where \\(M\_{\rm fp}\\) is the largest finite floating-point value. The fourth root accounts for fourth powers of the dimensionless coupling in the stage solve. The factor of four provides a safety margin for the RK coefficients and combined drag and Lorentz terms.
+
+When acceleration is unavailable, Quokka uses the ordinary fixed-point update for both stages and all groups. A switch between zero and positive stopping rates, an invalid extrapolation or a violation of the bound above resets the Anderson history.
 
 Before extrapolation, Quokka checks convergence in physical coordinates for each stage and nonempty group. Omitting the stage, group and iteration indices, the criteria are
 
@@ -298,12 +349,12 @@ The collision event rate \\(\mathcal{R}_{ij}\\) is defined under [Collision even
 
 Specialize the following `DustSources` callbacks as needed. Each takes a `DustCoefficientState const &` and returns one value per dust group. Both default to zero.
 
-- `ComputeReciprocalStoppingTime` returns the finite, nonnegative stopping rate \\(\alpha_i\\) in inverse code time units.
-- `ComputeDustDimensionlessChargeToMassRatio` returns the finite, signed [dimensionless charge-to-mass ratio](#dimensionless-dust-charge-to-mass-ratio) \\(\xi_i\\). Quokka skips this callback when the magnetic field is zero.
+- `ComputeReciprocalStoppingTime` returns the finite, nonnegative stopping rate \\(\alpha\_i\\) in inverse code time units.
+- `ComputeDustDimensionlessChargeToMassRatio` returns the finite, signed [dimensionless charge-to-mass ratio](#dimensionless-dust-charge-to-mass-ratio) \\(\xi\_i\\). Quokka skips this callback when the magnetic field is zero.
 
 The state contains gas and dust densities, relative speeds, the gas sound speed and, with GSD, effective drag radii and grain material densities. Use `AMREX_GPU_HOST_DEVICE` for both callbacks. Handle empty groups safely even though Quokka ignores their return values. See `src/problems/DustDampedGyromotion` for constant and state-dependent charge examples.
 
-`DustSources::ComputeReciprocalStoppingTimeKwok` returns the inverse of the Kwok (1975) stopping time with an optional supersonic correction. Problem setups that use this helper must provide the dust grain radius \\(a\\) and material density \\(\rho_{\mathrm{gr}}\\) for each dust group. These values can be read from the optional runtime parameters `dust.grain_radius` and `dust.grain_density` by calling `quokka::dust::readDustGrainParams`. The stopping time of dust \\(t_{\mathrm{s}}\\) is given by:
+`DustSources::ComputeReciprocalStoppingTimeKwok` returns the inverse of the Kwok (1975) stopping time with an optional supersonic correction. Problem setups that use this helper must provide the dust grain radius \\(a\\) and material density \\(\rho\_{\mathrm{gr}}\\) for each dust group. These values can be read from the optional runtime parameters `dust.grain_radius` and `dust.grain_density` by calling `quokka::dust::readDustGrainParams`. The stopping time of dust \\(t\_{\mathrm{s}}\\) is given by:
 
 <script type="math/tex; mode=display">
 t_{\mathrm{s}} = \frac{\sqrt{\pi \gamma}}{2\sqrt{2}} \frac{a \rho_{\mathrm{gr}}}{\rho_{\mathrm{g}} c_{\mathrm{s}}} \times 
