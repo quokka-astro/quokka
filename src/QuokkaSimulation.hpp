@@ -283,7 +283,9 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 			static_assert(bc.energy.size() == Rad::nGroups_);
 			for (int g = 0; g < Rad::nGroups_; ++g) {
 				AMREX_ALWAYS_ASSERT(std::isfinite(bc.energy[g]) && bc.energy[g] >= 0.);
-				if (bc.energy[g] > 0.) {
+				if (bc.energy[g] > 0. && !geom[0].isAllPeriodic()) {
+					AMREX_ALWAYS_ASSERT_WITH_MESSAGE(Rad::ComputeEddingtonFactor(1.) == 1.,
+									 "Isotropic illumination requires the Levermore M1 free-streaming limit chi(1) = 1.");
 					for (int d = 0; d < AMREX_SPACEDIM; ++d) {
 						if (!geom[0].isPeriodic(d)) {
 							for (int n = 0; n < Rad::numRadVars_; ++n) {

@@ -290,9 +290,11 @@ A positive entry applies to both faces of each non-periodic direction. A zero en
 
 For an outward normal, the solver matches the net energy flux
 \\( (\\hat{c}/c) [F_{\\rm out} - c E_{\\rm ext}/4] \\).
-The incoming term is the integral of an isotropic intensity over the incoming hemisphere. The outgoing term uses the other hemisphere of the interior Levermore M1 intensity, including the effect of tangential fluxes. A uniform isotropic field with \\(E=E_{\\rm ext}\\) has zero net flux.
+The incoming term is the integral of an isotropic intensity over the incoming hemisphere. The outgoing integral assumes the default Levermore M1 closure and includes tangential fluxes. A uniform isotropic field with \\(E=E_{\\rm ext}\\) has zero net flux.
 
-The selected groups use first-order extrapolation in ghost cells for reconstruction. After reconstruction, `exteriorState` solves for an auxiliary exterior state at each physical face. It uses zero exterior flux whenever this gives positive energy, switching to an inward beam for strong outflow if needed. The HLL solver determines the interface energy density and momentum fluxes. The optional optical-depth correction to HLL dissipation is skipped on these faces.
+The selected groups use first-order extrapolation in ghost cells for reconstruction. AMReX calls `setCustomBoundaryConditions` after extrapolation. A custom callback must leave the radiation components of illuminated groups unchanged.
+
+After reconstruction, `exteriorState` solves for an auxiliary exterior state at each physical face. It uses zero exterior flux whenever this gives positive energy, switching to an inward beam for strong outflow if needed. This beam requires `ComputeEddingtonFactor(1.) == 1.`, which is checked at initialization. The HLL solver determines the interface energy density and momentum fluxes. The optional optical-depth correction to HLL dissipation is skipped on these faces.
 
 ## Runtime parameters
 
