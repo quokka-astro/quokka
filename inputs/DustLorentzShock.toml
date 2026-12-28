@@ -33,5 +33,4 @@ mhd.emf_averaging_scheme = "Balsara2025b"
 mhd.emf_compute_scheme = "Balsara2025a"
 dust.density_floor = 1.0e-12
 
-[problem]
-write_csv = 1
+problem.write_csv = 1

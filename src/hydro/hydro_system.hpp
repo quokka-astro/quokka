@@ -206,6 +206,13 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 					 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
 					 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &faceVelArray, amrex::iMultiFab const &redoFlag_mf);
 
+	AMREX_GPU_HOST_DEVICE static auto isInternalEnergyReliable(amrex::Real internal_energy, amrex::Real total_energy) -> bool
+	{
+		// trust Eint_cons = Etot - Ekin - Emag when Eint_cons / Etot > eta
+		constexpr amrex::Real eta = 1.0e-3;
+		return internal_energy > eta * total_energy;
+	}
+
 	static void SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> &faceVar_mf);
 
 	// convert momentum and total energy to (to_boris == true) or from the Boris-conserved variables
@@ -1444,8 +1451,6 @@ void HydroSystem<problem_t>::SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::
 	// sync internal energy and total energy
 	// this step must be done as an operator-split step after *each* RK stage
 
-	const amrex::Real eta = 1.0e-3; // dual energy parameter 'eta'
-
 	auto consVar = consVar_mf.arrays();
 	auto faceVar_x = faceVar_mf[0].const_arrays();
 #if AMREX_SPACEDIM >= 2
@@ -1489,8 +1494,7 @@ void HydroSystem<problem_t>::SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::
 		amrex::Real const Eint_cons = Etot - Ekin - Emag;
 
 		// Li et al. sync method
-		// replace Eint with Eint_cons == (Etot - Ekin) if (Eint_cons / E) > eta
-		if (Eint_cons > eta * Etot) {
+		if (isInternalEnergyReliable(Eint_cons, Etot)) {
 			consVar[bx](i, j, k, internalEnergy_index) = Eint_cons;
 		} else { // non-conservative sync
 			consVar[bx](i, j, k, internalEnergy_index) = Eint_aux;
