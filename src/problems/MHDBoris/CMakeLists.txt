@@ -15,6 +15,12 @@ if(AMReX_SPACEDIM EQUAL 3)
   set_tests_properties(MHDBorisPulse PROPERTIES LABELS "MHD")
 
   add_test(
+    NAME MHDBorisContact
+    COMMAND MHDBoris ../inputs/MHDBorisContact.toml ${QuokkaTestParams}
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+  set_tests_properties(MHDBorisContact PROPERTIES LABELS "MHD")
+
+  add_test(
     NAME MHDBorisRempel
     COMMAND MHDBoris ../inputs/MHDBorisRempel.toml ${QuokkaTestParams}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)

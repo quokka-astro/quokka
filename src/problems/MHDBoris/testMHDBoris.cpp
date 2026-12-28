@@ -11,7 +11,9 @@
 ///            With problem.standing = 1 (u0 = 0 only) it is a standing wave, the sum of two counter-propagating modes.
 ///   pulse  : a dense region and a low-density region in pressure balance, uniform Bx. An Alfven pulse travels in
 ///            the dense region; the low-density region only sets the time step. Reference: the pulse moves at the
-///            ideal Alfven speed of the dense region.
+///            ideal Alfven speed of the dense region. With problem.rho_mid the density falls in two steps at the contact, so
+///            that the reconstruction takes the last dense cell down to the low density at the face; problem.face_speed_tol
+///            then checks that the wave speeds of the faces stay within the CFL limit.
 ///   tube   : the Brio & Wu shock tube.
 ///   vortex : the Orszag-Tang vortex (in the x-y plane).
 ///   loop   : a coronal loop. Two dense layers (around z = 0 and z = Lz / 2, periodic in z) are connected by a
@@ -72,6 +74,7 @@ struct Problem {
 	double noise = 0.0;	     // wave: amplitude of cell-to-cell noise, relative to eps
 	double gamma_A = 1.0;	     // wave: gamma_A of the background, used for the exact solution
 	double rho_low = 0.01;	     // pulse, loop: density of the low-density region (the dense region has rho = 1)
+	double rho_mid = -1.0;	     // pulse: density of the last cell of the dense region, next to the contact (negative: 1)
 	double x0 = 0.15;	     // pulse: initial position
 	double width = 0.03;	     // pulse: width
 	double r0 = 0.1;	     // loop: radius of the vortex (where the rotation speed is largest)
@@ -87,6 +90,7 @@ struct Problem {
 	double atm_A = 2.0;	     // atmosphere: rho = P = exp[A (cos 2 pi x - 1)]
 	int old_kick = 0;	     // atmosphere: 1 == gravity accelerates every cell by the full g (for comparison)
 	double mach_tol = -1.;	     // atmosphere: fail if the largest Mach number of the run exceeds this (no check if negative)
+	double face_speed_tol = -1.; // fail if a face wave speed exceeds this times the CFL limit C dx / dt (no check if negative)
 	double min_gamma_A = -1.;    // fail unless the largest gamma_A of the run exceeds this (checks that the correction acts)
 };
 Problem prob;		   // NOLINT(cert-err58-cpp,cppcoreguidelines-avoid-non-const-global-variables)
@@ -98,6 +102,7 @@ struct BorisStats {
 	double mean_gamma_A = 0.0;    // sum over steps of the volume-averaged gamma_A
 	double max_gamma_A = 1.0;     // largest gamma_A of the run
 	double Pmin_run = 1.0e300;    // smallest gas pressure of the run (after each step)
+	double face_speed_max = 0.0;  // largest wave speed of a face, in units of C dx / dt (after each step)
 	double mach_max = 0.0;	      // largest Mach number of the run (after each step)
 	int nsteps = 0;
 };
@@ -160,7 +165,11 @@ AMREX_GPU_HOST_DEVICE auto stateAt(Problem const &p, const double x, const doubl
 		}
 	} else if (p.setup == Setup::pulse) {
 		// dense region x < 0.5; the pulse moves to the right at the Alfven speed of the dense region
-		const double rho = (x < 0.5) ? 1.0 : p.rho_low;
+		// With rho_mid the density falls in two steps, 1 -> rho_mid -> rho_low, so that PPM takes the density of the last
+		// dense cell down to rho_low at the contact.
+		const bool mid_cell = (p.rho_mid > 0.0) && (x < 0.5) && (x > 0.5 - dx);
+		const double rho_dense = mid_cell ? p.rho_mid : 1.0;
+		const double rho = (x < 0.5) ? rho_dense : p.rho_low;
 		const double vA = p.B0;
 		const double xi = (x - p.x0 - vA * t) / p.width;
 		const double pert = (x < 0.5) ? p.eps * std::exp(-0.5 * xi * xi) : 0.0;
@@ -498,6 +507,24 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterTimestep()
 	if (prob.setup == Setup::atmosphere) {
 		stats.mach_max = std::max(stats.mach_max, maxMach(state_new_cc_[0], state_new_fc_[0]));
 	}
+	if (have_rhoA && prob.face_speed_tol >= 0.0) {
+		// wave speeds that the Riemann solver finds for the reconstructed states, with the inertia of the step just taken
+		amrex::MultiFab cons(grids[0], dmap[0], Physics_Indices<MHDBoris>::nvarTotal_cc, nghost_cc_);
+		amrex::Copy(cons, state_new_cc_[0], 0, 0, cons.nComp(), 0);
+		cons.FillBoundary(geom[0].periodicity()); // the domain is periodic
+		std::array<amrex::MultiFab, AMREX_SPACEDIM> bfield;
+		for (int idim = 0; idim < AMREX_SPACEDIM; ++idim) {
+			auto const &b_new = state_new_fc_[0][idim];
+			bfield[idim] = amrex::MultiFab(b_new.boxArray(), b_new.DistributionMap(), b_new.nComp(), nghost_fc_);
+			amrex::Copy(bfield[idim], b_new, 0, 0, b_new.nComp(), 0);
+			bfield[idim].FillBoundary(geom[0].periodicity());
+		}
+		const int nghost_Riemann = 1;
+		auto const [flux, face_vel, wave_speeds] = computeHydroFluxes(cons, bfield, nvars_, nghost_Riemann, 0, borisInertia_.data());
+		for (auto const &speeds : wave_speeds) {
+			stats.face_speed_max = std::max(stats.face_speed_max, speeds.norminf(0, 2, amrex::IntVect(0)) * borisParams_.safety / borisSTarget_[0]);
+		}
+	}
 	if (have_rhoA && tNew_[0] < stopTime_ * (1.0 - 1.0e-12)) {
 		if (gammaA_full == nullptr) {
 			gammaA_full = std::make_unique<amrex::MultiFab>(grids[0], dmap[0], 1, 0);
@@ -637,12 +664,16 @@ template <> void QuokkaSimulation<MHDBoris>::computeAfterEvolve(amrex::Vector<am
 		       << " mean_gammaA=" << ((stats.nsteps > 0) ? stats.mean_gamma_A / nsteps : 1.0) << " max_gammaA=" << stats.max_gamma_A
 		       << " rel_L1_error=" << rel_err << " amplitude=" << amplitude << " energy_drift=" << energy_drift << " mass_drift=" << mass_drift
 		       << " max_rel_drho=" << max_rel_drho << " P_min=" << I_end.Pmin << " P_min_run=" << std::min(stats.Pmin_run, I_end.Pmin)
-		       << " max_mach=" << stats.mach_max << "\n";
+		       << " max_mach=" << stats.mach_max << " max_face_speed=" << stats.face_speed_max << "\n";
 	if (p.error_tol >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(rel_err < p.error_tol, "MHDBoris: the L1 error exceeds problem.error_tol.");
 	}
 	if (p.mach_tol >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.mach_max < p.mach_tol, "MHDBoris: the largest Mach number exceeds problem.mach_tol.");
+	}
+	if (p.face_speed_tol >= 0.0) {
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.face_speed_max > 0.0 && stats.face_speed_max < p.face_speed_tol,
+						 "MHDBoris: the wave speed of a face exceeds the CFL limit by more than problem.face_speed_tol.");
 	}
 	if (p.min_gamma_A >= 0.0) {
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(stats.max_gamma_A > p.min_gamma_A,
@@ -684,6 +715,7 @@ auto problem_main() -> int
 	pp.query("eps", prob.eps);
 	pp.query("noise", prob.noise);
 	pp.query("rho_low", prob.rho_low);
+	pp.query("rho_mid", prob.rho_mid);
 	pp.query("x0", prob.x0);
 	pp.query("width", prob.width);
 	pp.query("r0", prob.r0);
@@ -698,6 +730,7 @@ auto problem_main() -> int
 	pp.query("atm_A", prob.atm_A);
 	pp.query("old_kick", prob.old_kick);
 	pp.query("mach_tol", prob.mach_tol);
+	pp.query("face_speed_tol", prob.face_speed_tol);
 	pp.query("min_gamma_A", prob.min_gamma_A);
 	pp.query("label", label);
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(prob.standing == 0 || prob.u0 == 0.0, "problem.standing = 1 needs problem.u0 = 0.");

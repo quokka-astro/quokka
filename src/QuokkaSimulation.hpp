@@ -259,6 +259,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	EMFAvgScheme emfAveragingScheme_ = EMFAvgScheme::LondrilloDelZanna2004; // method to use to average EMF at edges
 	amrex::Real mhdResistivity_ = 0.0;					// Ohmic resistivity eta; parabolic limit: dt < dx^2 / (2*eta)
 	quokka::boris::Params borisParams_;					// (adaptive) Boris correction; see hydro/boris.hpp
+	static constexpr amrex::Real cflViolationFactor_ = 1.1;			// a step is rejected if it exceeds the CFL time step by this factor
 	amrex::Vector<amrex::Real> borisSTarget_;				// signal-speed budget of the level step (adaptive mode)
 	amrex::Vector<amrex::MultiFab> borisInertia_;				// extra inertia rho_A on each level, frozen during a step
 
@@ -493,7 +494,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 			       amrex::MultiFab &leftState_bfield, amrex::MultiFab &rightState_bfield, amrex::MultiFab &x1Flux, amrex::MultiFab &x1FaceVel,
 			       amrex::MultiFab &x1FSpds, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, amrex::MultiFab const &x1Flat,
 			       amrex::MultiFab const &x2Flat, amrex::MultiFab const &x3Flat, int ng_reconstruct_total, int nvars, int nghost_Riemann,
-			       amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::MultiFab const *rhoA = nullptr);
+			       amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::MultiFab const *rhoA = nullptr,
+			       amrex::Real borisFaceSpeedMax = std::numeric_limits<amrex::Real>::infinity());
 
 	template <FluxDir DIR>
 	void hydroFOFluxFunction(amrex::MultiFab &primVar, amrex::MultiFab &cc_bfield_perp_comps_mf, amrex::MultiFab &leftState, amrex::MultiFab &rightState,
@@ -2677,8 +2679,7 @@ template <typename problem_t> auto QuokkaSimulation<problem_t>::isCflViolated(in
 	const amrex::Real dt_cfl = cflNumber_ * (dx_min / max_signal);
 
 	// check whether dt_actual > dt_cfl (CFL violation)
-	const amrex::Real max_factor = 1.1;
-	const bool cflViolation = dt_actual > (max_factor * dt_cfl);
+	const bool cflViolation = dt_actual > (cflViolationFactor_ * dt_cfl);
 	if (cflViolation && Verbose()) {
 		amrex::Print() << "\t>> CFL violation detected on level " << lev << " with dt_lev = " << dt_actual << " and dt_cfl = " << dt_cfl << "\n"
 			       << "\t   max_signal = " << max_signal << "\n";
@@ -3334,17 +3335,25 @@ auto QuokkaSimulation<problem_t>::computeHydroFluxes(amrex::MultiFab const &cons
 		     , HydroSystem<problem_t>::template ComputeFlatteningCoefficients<FluxDir::X2>(primVar, flatCoefs[1], flatteningGhost);
 		     , HydroSystem<problem_t>::template ComputeFlatteningCoefficients<FluxDir::X3>(primVar, flatCoefs[2], flatteningGhost);)
 
+	// Boris correction: largest signal speed that a reconstructed face state may have, the speed at which isCflViolated
+	// rejects a cell (without the factor boris_safety). The global mode needs no limit: its inertia B^2 / c_B^2 does not
+	// depend on the density, so it also fits a face state with a much lower density than the cell.
+	amrex::Real borisFaceSpeedMax = std::numeric_limits<amrex::Real>::infinity();
+	if (rhoA != nullptr && borisParams_.mode != quokka::boris::Mode::global) {
+		borisFaceSpeedMax = cflViolationFactor_ * borisSTarget_[lev] / borisParams_.safety;
+	}
+
 	// compute flux functions
 	const auto &dx = geom[lev].CellSizeArray();
 	AMREX_D_TERM(hydroFluxFunction<FluxDir::X1>(primVar, cc_bfield_perp_comps, leftState[0], rightState[0], leftState_bfield[0], rightState_bfield[0],
 						    flux[0], facevel[0], fast_mhd_wavespeeds[0], consVar_fc, flatCoefs[0], flatCoefs[1], flatCoefs[2],
-						    reconstructGhost, nvars, nghost_Riemann, dx, rhoA);
+						    reconstructGhost, nvars, nghost_Riemann, dx, rhoA, borisFaceSpeedMax);
 		     , hydroFluxFunction<FluxDir::X2>(primVar, cc_bfield_perp_comps, leftState[1], rightState[1], leftState_bfield[1], rightState_bfield[1],
 						      flux[1], facevel[1], fast_mhd_wavespeeds[1], consVar_fc, flatCoefs[0], flatCoefs[1], flatCoefs[2],
-						      reconstructGhost, nvars, nghost_Riemann, dx, rhoA);
+						      reconstructGhost, nvars, nghost_Riemann, dx, rhoA, borisFaceSpeedMax);
 		     , hydroFluxFunction<FluxDir::X3>(primVar, cc_bfield_perp_comps, leftState[2], rightState[2], leftState_bfield[2], rightState_bfield[2],
 						      flux[2], facevel[2], fast_mhd_wavespeeds[2], consVar_fc, flatCoefs[0], flatCoefs[1], flatCoefs[2],
-						      reconstructGhost, nvars, nghost_Riemann, dx, rhoA);)
+						      reconstructGhost, nvars, nghost_Riemann, dx, rhoA, borisFaceSpeedMax);)
 
 	// synchronization point to prevent MultiFabs from going out of scope
 	amrex::Gpu::streamSynchronizeAll();
@@ -3441,9 +3450,10 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 						    amrex::MultiFab &flux, amrex::MultiFab &faceVel, amrex::MultiFab &x1FSpds,
 						    std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc, amrex::MultiFab const &x1Flat,
 						    amrex::MultiFab const &x2Flat, amrex::MultiFab const &x3Flat, const int ng_reconstruct, const int nvars,
-						    const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::MultiFab const *rhoA)
+						    const int nghost_Riemann, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::MultiFab const *rhoA,
+						    const amrex::Real borisFaceSpeedMax)
 {
-	amrex::ignore_unused(rhoA); // only used for MHD
+	amrex::ignore_unused(rhoA, borisFaceSpeedMax); // only used for MHD
 	// GSD dust variables are reconstructed separately.
 	int const nVarsToReconstruct = Physics_Traits<problem_t>::is_dust_gsd_enabled ? Physics_Indices<problem_t>::dustFirstIndex : nvars;
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
@@ -3489,6 +3499,11 @@ void QuokkaSimulation<problem_t>::hydroFluxFunction(amrex::MultiFab &primVar_mf,
 
 	// interface-centered kernel
 	if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+		if (rhoA != nullptr && std::isfinite(borisFaceSpeedMax)) {
+			HydroSystem<problem_t>::template LimitBorisFaceStates<DIR>(primVar_mf, cc_bfield_perp_comps_mf, consVar_fc[static_cast<int>(DIR)], *rhoA,
+										   leftState, rightState, leftState_bfield, rightState_bfield,
+										   borisFaceSpeedMax, nghost_Riemann, nVarsToReconstruct);
+		}
 		HydroSystem<problem_t>::template ComputeFluxes<RiemannSolver::HLLD, DIR>(
 		    flux, faceVel, leftState, rightState, leftState_bfield, rightState_bfield, primVar_mf, artificialViscosityK_, dx, shearViscosity_,
 		    bulkViscosity_, &x1FSpds, &consVar_fc[static_cast<int>(DIR)], nghost_Riemann, rhoA);
