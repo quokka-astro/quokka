@@ -13,6 +13,7 @@
 #include <complex>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <numbers>
 #include <string_view>
 #include <type_traits>
@@ -499,25 +500,34 @@ auto maxRelativeAmplitudeError(const DustGyroHistory &data) -> double
 auto andersonRestartPasses() -> bool
 {
 	using Source = DustSources<DustGyroEpsteinWithB>;
-	for (double const rate : {3.999, 4.001}) {
+	// The first case gives a finite extrapolated rate that can overflow the stage solve.
+	// The other two would overflow or underflow the rate itself.
+	constexpr double finite_case = std::is_same_v<amrex::Real, float> ? 3.96 : 3.99;
+	for (amrex::Real const rate : {finite_case, 3.999, 4.001}) {
 		Source::AndersonHistory history{};
-		Source::StageCoefficients guess{};
-		Source::StageCoefficients evaluated{};
-		guess[0].alpha[0] = 1.0;
-		evaluated[0].alpha[0] = 2.0;
-		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
-		// Nearly equal log residuals would overflow or underflow the next rate.
-		evaluated[0].alpha[0] = rate;
-		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
-		if (history.valid || guess[0].alpha[0] != rate) {
+		Source::DustCoefficients const initial{.alpha = {1.0}};
+		Source::StageCoefficients guess{initial, initial};
+		auto const update = [&](amrex::Real alpha) {
+			Source::DustCoefficients const evaluated{.alpha = {alpha}};
+			Source::accelerateCoefficients(guess, {evaluated, evaluated}, history, 1.0, 0.0, {1.0});
+		};
+		update(2.0);
+		update(rate);
+		if (history.valid || guess[0].alpha[0] != rate || guess[1].alpha[0] != rate) {
 			return false;
 		}
 		// The next pair of evaluations should accelerate again.
-		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
-		evaluated[0].alpha[0] = 2.0;
-		Source::accelerateCoefficients(guess, evaluated, history, {1.0});
-		if (!history.valid || std::abs(guess[0].alpha[0] - rate) > 1.e-12) {
+		update(rate);
+		update(2.0);
+		if (!history.valid) {
 			return false;
+		}
+		auto const tolerance = 4 * std::numeric_limits<amrex::Real>::epsilon() * rate;
+		for (auto const &stage : guess) {
+			auto const alpha = stage.alpha[0];
+			if (!std::isfinite(alpha) || std::abs(alpha - rate) > tolerance) {
+				return false;
+			}
 		}
 	}
 	return true;

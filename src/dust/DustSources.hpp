@@ -229,7 +229,7 @@ template <typename problem_t> class DustSources
 		bool valid = false;
 	};
 	AMREX_GPU_HOST_DEVICE static void accelerateCoefficients(StageCoefficients &guess, StageCoefficients const &evaluated, AndersonHistory &history,
-								 amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d);
+								 amrex::Real dt, amrex::Real B_mag, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d);
 
 	// Update conserved variables. GSD properties are prepared from the current spectrum.
 	static void computeDustSource(amrex::MultiFab &consVar_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &consVar_fc_mf, amrex::Real dt,
@@ -520,7 +520,8 @@ AMREX_GPU_HOST_DEVICE auto DustSources<problem_t>::ComputeSourceTimescales(amrex
 //   x_next = g(x) - beta * (g(x) - g(x_prev))
 template <typename problem_t>
 AMREX_GPU_HOST_DEVICE void DustSources<problem_t>::accelerateCoefficients(StageCoefficients &guess, StageCoefficients const &evaluated,
-									  AndersonHistory &history, amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d)
+									  AndersonHistory &history, amrex::Real dt, amrex::Real B_mag,
+									  amrex::GpuArray<amrex::Real, nDustGroups_> const &rho_d)
 {
 	auto const restart = [&]() {
 		guess = evaluated;
@@ -558,6 +559,14 @@ AMREX_GPU_HOST_DEVICE void DustSources<problem_t>::accelerateCoefficients(StageC
 		using Limits = std::numeric_limits<amrex::Real>;
 		auto const log_min = std::log(Limits::denorm_min());
 		auto const log_max = std::log(Limits::max());
+		// The stage solve can involve fourth powers of dt * rate.
+		// Leave a factor of four for the RK coefficients and combined drag and Lorentz terms.
+		auto const coupling_limit = amrex::Real{0.25} * std::sqrt(std::sqrt(Limits::max()));
+		auto const min_dt_for_rate_limit = coupling_limit / Limits::max();
+		auto const rate_limit = coupling_limit / amrex::max(dt, min_dt_for_rate_limit);
+		// Check |B * charge| without overflowing the product or dividing by a small field.
+		auto const charge_scale = amrex::min(B_mag, amrex::Real{1});
+		auto const charge_limit = rate_limit / amrex::max(B_mag, amrex::Real{1});
 		for (int a = 0; a < 2; ++a) {
 			auto const &previous = history.previous_evaluated[a];
 			for (int g = 0; g < nDustGroups_; ++g) {
@@ -577,8 +586,9 @@ AMREX_GPU_HOST_DEVICE void DustSources<problem_t>::accelerateCoefficients(StageC
 					alpha = std::exp(predicted);
 				}
 				charge -= beta * (charge - previous.charge[g]);
-				// Discard the entire extrapolation if any component is invalid.
-				if (!amrex::Math::isfinite(charge) || !amrex::Math::isfinite(alpha) || (evaluated[a].alpha[g] > 0.0 && alpha == 0.0)) {
+				// Restart with a Picard update if any extrapolated coefficient is unsafe.
+				if (!amrex::Math::isfinite(charge) || !amrex::Math::isfinite(alpha) || (evaluated[a].alpha[g] > 0.0 && alpha == 0.0) ||
+				    alpha > rate_limit || std::abs(charge) * charge_scale > charge_limit) {
 					restart();
 					return;
 				}
@@ -881,7 +891,7 @@ void DustSources<problem_t>::computeDustSource(amrex::MultiFab &consVar_cc_mf, s
 			if (iteration_converged || cell_iteration_count == max_iterations) {
 				break;
 			}
-			accelerateCoefficients(guess, evaluated, history, rho_d);
+			accelerateCoefficients(guess, evaluated, history, dt, B_mag, rho_d);
 		}
 
 		// Leave failed cells unchanged and report the global failure count below.
