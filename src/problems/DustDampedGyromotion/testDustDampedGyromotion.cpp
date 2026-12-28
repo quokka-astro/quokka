@@ -592,9 +592,9 @@ auto runCase(std::ofstream &history, GirkScheme scheme, std::string_view name, a
 		const double conservation = data.conservation_error;
 		amrex::Print() << name << " " << quokka::dust::girkSchemeName(scheme) << " L2 drift error = " << error
 			       << ", conservation error = " << conservation << "\n";
-		passed = data.finite && std::isfinite(error) && conservation < 1.e-10 && (scheme != GirkScheme::GL4 || error < tolerance);
+		passed = data.finite && std::isfinite(error) && conservation < 1.e-10 && error < tolerance;
 		if constexpr (!Params::enable_epstein_drag) {
-			passed = passed && (scheme != GirkScheme::GL4 || maxRelativeAmplitudeError(data) < 0.1);
+			passed = passed && maxRelativeAmplitudeError(data) < 0.1;
 		}
 		writeHistory(history, name, scheme, Params::enable_epstein_drag ? "iterated" : "constant", data, scale);
 	}
@@ -784,11 +784,9 @@ auto problem_main() -> int
 	writeReference(reference, "dynamic_charge", alpha0, analyticDynamicChargeDrift);
 
 	for (auto scheme : {GirkScheme::GL4, GirkScheme::TP25Resolved, GirkScheme::Midpoint}) {
-		if (!generate_plot_data && scheme != GirkScheme::GL4) {
-			continue;
-		}
+		const double gyro_tolerance = scheme == GirkScheme::Midpoint ? 0.25 : 0.08;
 		passed = runCase<DustGyroEpsteinNoB>(history, scheme, "pure_damping", damping, alpha0, 0.05) && passed;
-		passed = runCase<DustGyroNoDrag>(history, scheme, "undamped_gyromotion", gyro, omega, 0.08) && passed;
+		passed = runCase<DustGyroNoDrag>(history, scheme, "undamped_gyromotion", gyro, omega, gyro_tolerance) && passed;
 		passed = runCase<DustGyroEpsteinWithB>(history, scheme, "damped_gyromotion", damped, alpha0, 0.08) && passed;
 	}
 	constexpr double trajectory_dt = 0.07;
