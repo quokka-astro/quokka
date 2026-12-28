@@ -56,7 +56,7 @@ constexpr double c_v = quokka::constants::k_B / ((C::m_p + C::m_e) * (gamma_gas 
 template <> struct RadSystem_Traits<OrionRestart> {
 	// reduced speed of light (30 km/s): radiation substeps must stay affordable on a pc-scale grid
 	static constexpr double c_hat_over_c = 1.0e-4;
-	static constexpr double Erad_floor = 0.0;
+	static constexpr double Erad_floor = 7.5657e-15;
 	static constexpr int beta_order = 1;
 };
 
@@ -67,6 +67,7 @@ template <> struct Physics_Traits<OrionRestart> : DefaultPhysicsTraits {
 	static constexpr bool is_self_gravity_enabled = true;
 	static constexpr int nGroups = 1;
 	static constexpr int nDustGroups = 0;
+        static constexpr double gravitational_constant = C::Gconst;
 	static constexpr int numMassScalars = 0;
 	static constexpr int numPassiveScalars = 1; // ORION2 tracer1
 	static constexpr UnitSystem unit_system = UnitSystem::CGS;

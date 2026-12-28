@@ -125,7 +125,7 @@ enum class OpacityModel {
 // spans 0 to inf.
 template <typename problem_t> struct RadSystem_Traits {
 	static constexpr double c_hat_over_c = 1.0;
-	static constexpr double Erad_floor = 0.;
+        static constexpr double Erad_floor = 7.5657e-15; // equivalent to 1K
 	static constexpr double energy_unit = C::ev2erg;
 	static constexpr double beta_order = 1;
 	static constexpr OpacityModel opacity_model = OpacityModel::single_group;
