@@ -119,7 +119,7 @@ auto problem_main() -> int
 	amrex::ParmParse const pp("problem");
 	pp.query("t_phys", t_phys);
 
-	int negative_control = 0; // 1: forget the factor a in the comoving time on purpose, the test must see it
+	int negative_control = 0; // 1: forget the factor a in the comoving time on purpose, the two runs have different times: the test must see it
 	pp.query("negative_control", negative_control);
 
 	// comoving run: H0 = 0, a frozen at a_init; t_c = a * t_phys
@@ -127,6 +127,7 @@ auto problem_main() -> int
 	sim_c.readParameters();
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(sim_c.cosmologyParams_.H0 == 0.0, "CosmoFrozenA needs cosmology.hubble_constant = 0.");
 	const amrex::Real a = sim_c.scaleFactorTable_.ScaleFactorAt(0.0); // node 0 of the table: a_init exactly
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(negative_control == 0 || a != 1.0, "negative_control needs a != 1: with a = 1 there is no factor to forget.");
 	sim_c.stopTime_ = (negative_control == 1) ? t_phys : a * t_phys;
 	sim_c.checkpointInterval_ = -1; // switch off checkpoints, no overwriting between comoving and physical run
 
@@ -170,10 +171,12 @@ auto problem_main() -> int
 
 	// Final check
 	const amrex::Real tol = 1.0e-10;
+	amrex::Print() << std::format("Tolerance (not for negative control): {:.2e}\n", tol);
 	bool passed = (a == 1.0 || a == 0.5) ? (err_max == 0.0) : (err_max < tol); // a = 1 and a = 0.5: expected identity, bitwise
 	if (negative_control == 1) {
-		passed = (err_max > 1.0e4 * tol); // the wrong time must be detected well above roundoff
-		amrex::Print() << "NEGATIVE CONTROL: a large error is expected\n";
+		const amrex::Real min_err = 1.0e4 * tol; // detection threshold: well above roundoff, well below the expected O(0.1) error
+		passed = (err_max > min_err);		 // the wrong time must be detected
+		amrex::Print() << std::format("NEGATIVE CONTROL: a large error is expected (err_max must exceed {:.2e})\n", min_err);
 	}
 	amrex::Print() << (passed ? "CosmoFrozenA Test: PASSED\n" : "CosmoFrozenA Test: FAILED\n");
 	return passed ? 0 : 1;
