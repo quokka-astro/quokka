@@ -192,7 +192,7 @@ class SubsetHistoryTest(BisectFixture):
         st = json.loads((self.outdir / "bisect" / "state.json").read_text())
         self.assertEqual(sorted(st["evals"][P]), ["T-GPU", "W-GPU"])      # both last ran at P: seeded there
 
-    def test_a_test_whose_last_run_is_later_is_built_at_the_base_not_seeded(self):
+    def test_a_test_whose_last_run_is_later_starts_there(self):
         from unittest import mock
         sub = self._subset(C1, [{"name": "W-GPU", "light": "green"}])
         with mock.patch.object(nightly.gitutil, "log_range", return_value=self.summary["commits_since"]):
@@ -201,8 +201,58 @@ class SubsetHistoryTest(BisectFixture):
         b = self.summary["bisect"]
         self.assertEqual(b["base"], P)                                    # T last ran at P, the older one
         self.assertEqual(sorted(b["tests"]), ["T-GPU", "W-GPU"])
+        self.assertEqual(b["starts"], {"W-GPU": C1})
         st = json.loads((self.outdir / "bisect" / "state.json").read_text())
-        self.assertEqual(list(st["evals"][P]), ["T-GPU"])                 # W's benchmark is C1's output
+        self.assertEqual(list(st["evals"][P]), ["T-GPU"])
+        self.assertEqual(list(st["evals"][C1]), ["W-GPU"])                # W's benchmark is C1's output
+
+    def test_each_test_is_bisected_only_from_its_own_start(self):
+        # W last ran at C1 (a --tests night). It changed at C1 and again at C3: only C3 is tonight's
+        # culprit. It was black at P, which must not hide that.
+        from unittest import mock
+        sub = self._subset(C1, [{"name": "W-GPU", "light": "green"}])
+        self.results["W-GPU"] = TestRun("W-GPU", "ok", _plotfile(self.d / "tonight", "W-GPU"))
+        self.summary["tests"][3]["light"] = "red"
+        with mock.patch.object(nightly.gitutil, "log_range", return_value=self.summary["commits_since"]):
+            nightly.prepare_bisect(self.cfg, self.summary, self.outdir, sub, self.results,
+                                   log=lambda *a: None, history=[self.prev, sub])
+        (self.outdir / "summary.json").write_text(json.dumps(self.summary))
+        version = {"T-GPU": {P: 0, C1: 0, C2: 0, C3: 1, H: 1}, "W-GPU": {C1: 1, C2: 1, C3: 2, H: 2}}
+        runs = []
+
+        def evaluate_fn(key, specs, outdir):
+            out = {}
+            for sp in specs:
+                runs.append((key, sp.name))
+                if sp.name == "W-GPU" and key == P:
+                    out[sp.name] = {"name": sp.name, "status": "crashed", "reason": "x", "plotfile": None,
+                                    "wall_s": 1, "log": None}
+                    continue
+                v = version[sp.name][key]
+                out[sp.name] = {"name": sp.name, "status": "ok", "wall_s": 1, "log": None, "reason": "",
+                                "plotfile": {"path": f"/nonexistent/{sp.name}/v{v}", "step": 10, "time": 1.0}}
+            return out
+
+        def ver(path, test):
+            p = str(path)
+            if "/nonexistent/" in p:
+                return int(p.rsplit("v", 1)[1])
+            for k in (H, C1, P):                                          # seeded: bisect/<sha>/...
+                if k in p:
+                    return version[test].get(k, 0)
+
+        def compare_fn(a, b, spec):
+            same = ver(a, spec.name) == ver(b, spec.name)
+            return Comparison("green" if same else "red", "x", max_rel=0.0 if same else 0.5, max_abs=0.0 if same else 1.0)
+
+        specs = [TestSpec(name=n, target=n, input_file="i") for n in ("T-GPU", "W-GPU")]
+        nightly.bisect(self.cfg, "2026-12-10", log=lambda *a: None, specs=specs,
+                       evaluate_fn=evaluate_fn, compare_fn=compare_fn)
+        s = json.loads((self.outdir / "summary.json").read_text())
+        culprits = {t["name"]: [(c["before"], c["after"]) for c in t.get("culprits") or []] for t in s["tests"]}
+        self.assertEqual(culprits["T-GPU"], [(C2, C3)])
+        self.assertEqual(culprits["W-GPU"], [(C2, C3)])
+        self.assertNotIn((P, "W-GPU"), runs)                              # W never built before its start
 
     def test_bisect_uses_the_bisection_own_commit_list(self):
         self.summary["commits_since"] = self.summary["commits_since"][1:]

@@ -122,9 +122,9 @@ def prepare_bisect(cfg: Config, summary: dict, outdir: Path, prev: dict | None, 
     ran, seed a bisection between that run's commit and tonight's with both known outputs
     (hard-linked copies of the old benchmark and of tonight's plotfile). `qreg bisect` runs it.
     `history` (earlier summaries, oldest first; default [prev]) finds the last run of a test that
-    `--tests` left out of the previous run. With several such runs the bisection starts at the
-    oldest; a test whose last run is at another commit is not seeded there (its benchmark is that
-    run's output, not the base's) and is built at the base instead."""
+    `--tests` left out of the previous run. Each test is bisected from its own last run (`starts`,
+    when they differ), seeded there with its benchmark, which is that run's output; the commit list
+    runs from the oldest of them."""
     runs = [h for h in (history if history is not None else [prev] if prev else [])
             if h and h.get("quokka", {}).get("sha")]
     if not runs:
@@ -156,13 +156,18 @@ def prepare_bisect(cfg: Config, summary: dict, outdir: Path, prev: dict | None, 
         return
     bdir = outdir / "bisect"
     ses = scan.Session(cfg, bdir, [base, head], {}, [], log)
-    seeded = []
+    seeded, starts = [], {}
+    in_range = {base} | {c["sha"] for c in commits}
     for name in todo:
         bench = benchmarks.current(cfg, name)
         if bench is None:
             continue
-        if last[name]["quokka"]["sha"] == base:
-            ses.seed(base, name, _seed_result(name, bench, bdir / base))
+        start = last[name]["quokka"]["sha"]
+        if start not in in_range:       # not on the listed history: cannot start there
+            continue
+        ses.seed(start, name, _seed_result(name, bench, bdir / start))
+        if start != base:
+            starts[name] = start
         tr = results.get(name)
         if tr is not None and tr.status == "ok" and tr.plotfile:
             ses.seed(head, name, _seed_result(name, tr.plotfile, bdir / head))
@@ -175,6 +180,8 @@ def prepare_bisect(cfg: Config, summary: dict, outdir: Path, prev: dict | None, 
                              "base_subject": base_run["quokka"].get("subject", "")}
         if commits is not summary.get("commits_since"):
             summary["bisect"]["commits"] = commits
+        if starts:
+            summary["bisect"]["starts"] = starts
         log(f"bisect pending for {', '.join(seeded)} ({len(commits)} commits since {base_run['run_id']})")
 
 
@@ -200,18 +207,25 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
         raise engine.InfraError(f"no test definition for {', '.join(missing)} at {s['quokka']['sha'][:10]}")
     ses = scan.Session(cfg, path.parent / "bisect", shas, info, specs, log,
                        evaluate_fn=evaluate_fn, compare_fn=compare_fn)
-    breaks = ses.find_breaks([sp.name for sp in specs])
+    # each test from its own start (its last run; the base unless `starts` says otherwise)
+    start_of = {sp.name: (b.get("starts") or {}).get(sp.name, base) for sp in specs}
+    start_of = {n: (st if st in shas else base) for n, st in start_of.items()}
+    breaks: dict = {}
+    for st in sorted(set(start_of.values()), key=shas.index):
+        group = [n for n, x in start_of.items() if x == st]
+        breaks.update(scan.find_breaks(shas[shas.index(st):], group, ses.comparison, ses.usable, ses.ev, log))
     culprits: dict[str, list] = {}
     for t in s["tests"]:
         if t["name"] not in breaks:
             continue
         t["culprits"] = culprits[t["name"]] = []
+        start = start_of[t["name"]]
         for br in breaks[t["name"]]:
             d = ses.describe(t["name"], br)
-            if br.before == base:
+            if br.before == start:
                 before_light = "green"
             else:
-                c = ses.comparison(t["name"], base, br.before)
+                c = ses.comparison(t["name"], start, br.before)
                 before_light = c["light"] if c else "black"
             t["culprits"].append({
                 "before": br.before, "after": br.after, "skipped": br.skipped, "kind": br.kind,
