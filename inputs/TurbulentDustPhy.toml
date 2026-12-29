@@ -1,0 +1,48 @@
+# Driven isothermal turbulence with one neutral dust species.
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 1.0, 1.0]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.n_cell = [128, 128, 128]
+amr.max_level = 0
+amr.blocking_factor = 32
+amr.max_grid_size = 64
+amr.v = 0
+do_reflux = 0
+do_subcycle = 0
+
+# PLM with minmod for the high-Mach-number runs.
+hydro.reconstruction_order = 2
+hydro.plm_limiter = "minmod"
+hydro.artificial_viscosity_coefficient = 0.1
+density_floor = 1.0e-6
+
+# Hopkins & Lee grain size. Run the second case with problem.alpha_hl=0.1.
+problem.alpha_hl = 0.001
+dust.density_floor = 0.0
+dust.girk_scheme = "automatic"
+dust.enable_coefficient_iteration = true
+dust.print_iteration_counts = false
+
+turbulence.enabled = 1
+turbulence.length = 1.0
+turbulence.target_vdisp = 10.0
+turbulence.ampl_factor = 0.5
+turbulence.ampl_auto_adjust = 1
+turbulence.vdisp_weighting = "volume"
+turbulence.remove_mean_flow = 1
+turbulence.k_driv = 2.0
+turbulence.k_min = 1.0
+turbulence.k_max = 3.0
+turbulence.sol_weight = 0.5
+turbulence.spect_form = 1
+turbulence.random_seed = 140281
+turbulence.nsteps_per_t_turb = 10
+
+stop_time = 0.5
+max_timesteps = 1000000
+plotfile_interval = -1
+plottime_interval = 0.025
+checkpoint_interval = -1
+checkpointtime_interval = 0.1
+statistics_interval = 10  # volume-weighted 3D Mach number in history.txt
