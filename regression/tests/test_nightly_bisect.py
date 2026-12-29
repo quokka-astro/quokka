@@ -159,3 +159,108 @@ class BisectRunTest(BisectFixture):
         self.assertIn("culprits", next(x for x in s["tests"] if x["name"] == "T-GPU"))
         self.assertNotIn("culprits", next(x for x in s["tests"] if x["name"] == "W-GPU"))
         self.assertFalse((self.outdir / "summary.json.tmp").exists())
+
+
+def _ok_eval(key, specs, outdir):
+    return {sp.name: {"name": sp.name, "status": "ok", "wall_s": 1, "log": None, "reason": "",
+                      "plotfile": {"path": f"/nonexistent/{sp.name}", "step": 10, "time": 1.0}} for sp in specs}
+
+
+def _green(a, b, spec):
+    return Comparison("green", "x", max_rel=0.0, max_abs=0.0)
+
+
+class SubsetHistoryTest(BisectFixture):
+    """A `--tests` run in between leaves some tests out: each is bisected from its own last run."""
+
+    def _subset(self, sha, tests):
+        return {"run_id": "2026-12-09-1", "quokka": {"sha": sha, "subject": "PR 1 (#101)"}, "tests": tests}
+
+    def test_test_left_out_of_the_previous_run_is_bisected_from_its_last_run(self):
+        from unittest import mock
+        sub = self._subset(C1, [{"name": "U-GPU", "light": "green"}])
+        commits = self.summary["commits_since"]
+        self.summary["commits_since"] = commits[1:]                       # since the subset run at C1
+        with mock.patch.object(nightly.gitutil, "log_range", return_value=commits) as lr:
+            nightly.prepare_bisect(self.cfg, self.summary, self.outdir, sub, self.results,
+                                   log=lambda *a: None, history=[self.prev, sub])
+        lr.assert_called_once_with(self.cfg.paths.quokka, P, H)
+        b = self.summary["bisect"]
+        self.assertEqual((b["status"], b["base"], b["base_run"]), ("pending", P, "2026-12-09"))
+        self.assertEqual(sorted(b["tests"]), ["T-GPU", "W-GPU"])
+        self.assertEqual(b["commits"], commits)
+        st = json.loads((self.outdir / "bisect" / "state.json").read_text())
+        self.assertEqual(sorted(st["evals"][P]), ["T-GPU", "W-GPU"])      # both last ran at P: seeded there
+
+    def test_a_test_whose_last_run_is_later_is_built_at_the_base_not_seeded(self):
+        from unittest import mock
+        sub = self._subset(C1, [{"name": "W-GPU", "light": "green"}])
+        with mock.patch.object(nightly.gitutil, "log_range", return_value=self.summary["commits_since"]):
+            nightly.prepare_bisect(self.cfg, self.summary, self.outdir, sub, self.results,
+                                   log=lambda *a: None, history=[self.prev, sub])
+        b = self.summary["bisect"]
+        self.assertEqual(b["base"], P)                                    # T last ran at P, the older one
+        self.assertEqual(sorted(b["tests"]), ["T-GPU", "W-GPU"])
+        st = json.loads((self.outdir / "bisect" / "state.json").read_text())
+        self.assertEqual(list(st["evals"][P]), ["T-GPU"])                 # W's benchmark is C1's output
+
+    def test_bisect_uses_the_bisection_own_commit_list(self):
+        self.summary["commits_since"] = self.summary["commits_since"][1:]
+        self.summary["bisect"] = {"status": "pending", "tests": ["T-GPU"], "base": P, "base_run": "2026-12-09",
+                                  "commits": [{"sha": s, "subject": f"PR {i}"} for i, s in enumerate((C1, C2, C3, H), 1)]}
+        self.outdir.mkdir(parents=True)
+        (self.outdir / "summary.json").write_text(json.dumps(self.summary))
+        seen = []
+
+        def evaluate_fn(key, specs, outdir):
+            seen.append(key)
+            return _ok_eval(key, specs, outdir)
+
+        nightly.bisect(self.cfg, "2026-12-10", log=lambda *a: None,
+                       specs=[TestSpec(name="T-GPU", target="T-GPU", input_file="i")],
+                       evaluate_fn=evaluate_fn, compare_fn=_green)
+        self.assertIn(P, seen)                     # nothing seeded here: both ends are built
+        self.assertIn(H, seen)
+
+
+class SummaryRaceTest(BisectFixture):
+    def test_bisect_keeps_what_deliver_wrote_while_it_was_building(self):
+        nightly.prepare_bisect(self.cfg, self.summary, self.outdir, self.prev, self.results, log=lambda *a: None)
+        self.summary["undelivered"] = True
+        path = self.outdir / "summary.json"
+        path.write_text(json.dumps(self.summary))
+
+        def evaluate_fn(key, specs, outdir):
+            s = json.loads(path.read_text())                 # deliver, in another process, meanwhile
+            s["undelivered"] = False
+            path.write_text(json.dumps(s))
+            return _ok_eval(key, specs, outdir)
+
+        specs = [TestSpec(name=n, target=n, input_file="i") for n in ("T-GPU", "W-GPU")]
+        nightly.bisect(self.cfg, "2026-12-10", log=lambda *a: None, specs=specs,
+                       evaluate_fn=evaluate_fn, compare_fn=_green)
+        s = json.loads(path.read_text())
+        self.assertEqual(s["bisect"]["status"], "done")
+        self.assertFalse(s["undelivered"])                    # not reset by a stale copy
+        self.assertIn("culprits", next(x for x in s["tests"] if x["name"] == "T-GPU"))
+
+    def test_deliver_holds_the_summary_lock_while_posting(self):
+        import fcntl
+        from tests.fixtures import summary
+        self.outdir.mkdir(parents=True)
+        path = self.outdir / "summary.json"
+        path.write_text(json.dumps(summary(["red"], run_id="2026-12-10")))
+        held = []
+
+        def post_fn(payload, slack_path):
+            with open(path.with_name("summary.json.lock"), "a") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    held.append(False)
+                except BlockingIOError:
+                    held.append(True)
+            return True
+
+        self.assertTrue(nightly.deliver(self.cfg, post_fn=post_fn, log=lambda *a: None))
+        self.assertEqual(held, [True])
+        self.assertFalse(json.loads(path.read_text())["undelivered"])

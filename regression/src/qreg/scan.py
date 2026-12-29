@@ -257,20 +257,28 @@ def reuse_benchmarks(cfg: Config, sha: str, specs: list[ini.TestSpec], outdir: P
     return out
 
 
-def specs_at(cfg: Config, sha: str) -> dict:
-    """{name: TestSpec} from regression/quokka-tests.ini as of commit `sha`."""
+def load_tests_at(cfg: Config, sha: str, only: list[str] | None = None) -> list:
+    """ini.load_tests on regression/quokka-tests.ini as of commit `sha`, read from git's object
+    store, so neither the working tree of <root>/quokka nor a concurrent checkout decides it.
+    Raises InfraError if that commit has no such file, or as ini.load_tests does."""
     try:
         text = gitutil.git(cfg.paths.quokka, "show", f"{sha}:regression/quokka-tests.ini")
-    except RuntimeError:
-        return {}
+    except RuntimeError as exc:
+        raise engine.InfraError(f"no regression/quokka-tests.ini at {sha[:10]}") from exc
     with tempfile.NamedTemporaryFile("w", suffix=".ini", delete=False) as f:
         f.write(text)
     try:
-        return {t.name: t for t in ini.load_tests(Path(f.name), cfg)}
-    except engine.InfraError:          # e.g. nothing selected at that commit: no metadata, nothing to reuse
-        return {}
+        return ini.load_tests(Path(f.name), cfg, only=only)
     finally:
         os.unlink(f.name)
+
+
+def specs_at(cfg: Config, sha: str) -> dict:
+    """{name: TestSpec} from regression/quokka-tests.ini as of commit `sha`."""
+    try:
+        return {t.name: t for t in load_tests_at(cfg, sha)}
+    except engine.InfraError:          # e.g. nothing selected at that commit: no metadata, nothing to reuse
+        return {}
 
 
 @contextlib.contextmanager
@@ -453,7 +461,8 @@ def run(cfg: Config, a: str, b: str, only: list[str] | None = None, rel_tol: flo
     a itself plus `git log --first-parent a..b`, oldest first. Raises ValueError (before
     anything is built) unless a is an ancestor of b, e.g. when the ends are reversed."""
     q = cfg.paths.quokka
-    gitutil.fetch(q)
+    with workspace_lock(cfg):          # not while a nightly is using the clone
+        gitutil.fetch(q)
     br = f"origin/{cfg.quokka_branch}"
     sa, sb = gitutil.resolve(q, a, br), gitutil.resolve(q, b, br)
     gitutil.check_range(q, sa, sb, a, b)
@@ -464,7 +473,7 @@ def run(cfg: Config, a: str, b: str, only: list[str] | None = None, rel_tol: flo
     if rel_tol is not None:
         cfg.rel_tol = rel_tol
         cfg.tests = {k: {kk: vv for kk, vv in v.items() if "rel_tol" not in kk} for k, v in cfg.tests.items()}
-    specs = ini.load_tests(cfg.paths.ini, cfg, only=only)
+    specs = load_tests_at(cfg, sb, only=only)   # the newer end's definitions, whatever is checked out
     if rel_tol is not None:
         for s in specs:
             s.rel_tol = s.particle_rel_tol = rel_tol

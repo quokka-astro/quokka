@@ -134,7 +134,8 @@ def history_columns(summaries: list[dict]) -> list[dict]:
     cols = []
     for s in summaries:
         q = s["quokka"]
-        order = [(s.get("bisect") or {}).get("base")] + [c["sha"] for c in s.get("commits_since") or []]
+        b = s.get("bisect") or {}
+        order = [b.get("base")] + [c["sha"] for c in b.get("commits") or s.get("commits_since") or []]
         extra: dict[str, dict] = {}
 
         def col(sha, subject, kind):

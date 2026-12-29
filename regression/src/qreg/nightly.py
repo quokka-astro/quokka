@@ -1,6 +1,8 @@
 """Nightly pipeline: evaluate HEAD of development, compare to benchmarks, roll forward."""
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import shutil
@@ -22,6 +24,18 @@ def _write_json(path: Path, obj) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(obj, indent=1))
     os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def summary_lock(path: Path):
+    """flock(2) on a sibling of summary.json, held by every read-modify-write of it, so that
+    `bisect` and `deliver` run by hand next to each other never write back a stale copy."""
+    with open(path.with_name(path.name + ".lock"), "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def judge(tr: TestRun, bench: Plotfile | None, spec: ini.TestSpec, seed: bool,
@@ -75,7 +89,14 @@ def promote_all(cfg: Config, summary_path: Path, log=print) -> bool:
             t["promote_error"] = str(exc)[:300]
             log(f"promotion failed for {t['name']}: {exc}")
             ok = False
-        _write_json(summary_path, s)
+        with summary_lock(summary_path):   # merge this test's outcome into the current summary
+            cur = json.loads(summary_path.read_text())
+            for ct in cur["tests"]:
+                if ct["name"] == t["name"]:
+                    ct["promoted"] = t["promoted"]
+                    if "promote_error" in t:
+                        ct["promote_error"] = t["promote_error"]
+            _write_json(summary_path, cur)
     return ok
 
 
@@ -95,28 +116,44 @@ def _seed_result(name: str, pf: Plotfile | None, dst_dir: Path, status="ok", rea
     return r
 
 
-def prepare_bisect(cfg: Config, summary: dict, outdir: Path, prev: dict | None, results: dict, log=print) -> None:
-    """Before promotion: for each test that failed tonight (red/black) but was fine in the previous
-    run, seed a bisection between the previous run's commit and tonight's with both known outputs
-    (hard-linked copies of the old benchmark and of tonight's plotfile). `qreg bisect` runs it."""
-    if not prev or not prev.get("quokka", {}).get("sha"):
+def prepare_bisect(cfg: Config, summary: dict, outdir: Path, prev: dict | None, results: dict, log=print,
+                   history: list[dict] | None = None) -> None:
+    """Before promotion: for each test that failed tonight (red/black) but was fine the last time it
+    ran, seed a bisection between that run's commit and tonight's with both known outputs
+    (hard-linked copies of the old benchmark and of tonight's plotfile). `qreg bisect` runs it.
+    `history` (earlier summaries, oldest first; default [prev]) finds the last run of a test that
+    `--tests` left out of the previous run. With several such runs the bisection starts at the
+    oldest; a test whose last run is at another commit is not seeded there (its benchmark is that
+    run's output, not the base's) and is built at the base instead."""
+    runs = [h for h in (history if history is not None else [prev] if prev else [])
+            if h and h.get("quokka", {}).get("sha")]
+    if not runs:
         return
-    prev_t = {t["name"]: t for t in prev.get("tests", [])}
-    todo = []
+    todo, last = [], {}
     for t in summary["tests"]:
         if t["light"] not in ("red", "black"):
             continue
-        pt = prev_t.get(t["name"])
+        lr = next((h for h in reversed(runs) if any(x["name"] == t["name"] for x in h.get("tests", []))), None)
+        pt = next((x for x in lr["tests"] if x["name"] == t["name"]), None) if lr else None
         if not pt or pt.get("light") not in _BASE_OK or (pt.get("promote") and pt.get("promoted") is False):
-            continue                      # failed (or unknown) last night too: nothing to pin on tonight's PRs
+            continue                      # failed (or unknown) last time too: nothing to pin on the new PRs
         todo.append(t["name"])
+        last[t["name"]] = lr
     if not todo:
         return
-    if not summary.get("commits_since"):
+    base_run = min(last.values(), key=lambda h: next(i for i, x in enumerate(runs) if x is h))
+    base, head = base_run["quokka"]["sha"], summary["quokka"]["sha"]
+    commits = summary.get("commits_since") or []
+    if base_run is not runs[-1]:      # an older start than the previous run: its own commit list
+        try:
+            commits = gitutil.log_range(cfg.paths.quokka, base, head)
+        except RuntimeError as exc:
+            log(f"bisect: cannot list commits since {base[:10]}: {exc}")
+            return
+    if not commits:
         summary["bisect"] = {"status": "none", "tests": todo,
                              "reason": "no new commits since the previous run: not reproducible run to run"}
         return
-    base, head = prev["quokka"]["sha"], summary["quokka"]["sha"]
     bdir = outdir / "bisect"
     ses = scan.Session(cfg, bdir, [base, head], {}, [], log)
     seeded = []
@@ -124,7 +161,8 @@ def prepare_bisect(cfg: Config, summary: dict, outdir: Path, prev: dict | None, 
         bench = benchmarks.current(cfg, name)
         if bench is None:
             continue
-        ses.seed(base, name, _seed_result(name, bench, bdir / base))
+        if last[name]["quokka"]["sha"] == base:
+            ses.seed(base, name, _seed_result(name, bench, bdir / base))
         tr = results.get(name)
         if tr is not None and tr.status == "ok" and tr.plotfile:
             ses.seed(head, name, _seed_result(name, tr.plotfile, bdir / head))
@@ -133,9 +171,11 @@ def prepare_bisect(cfg: Config, summary: dict, outdir: Path, prev: dict | None, 
                                               reason=tr.reason if tr else ""))
         seeded.append(name)
     if seeded:
-        summary["bisect"] = {"status": "pending", "tests": seeded, "base": base, "base_run": prev["run_id"],
-                             "base_subject": prev["quokka"].get("subject", "")}
-        log(f"bisect pending for {', '.join(seeded)} ({len(summary['commits_since'])} commits since {prev['run_id']})")
+        summary["bisect"] = {"status": "pending", "tests": seeded, "base": base, "base_run": base_run["run_id"],
+                             "base_subject": base_run["quokka"].get("subject", "")}
+        if commits is not summary.get("commits_since"):
+            summary["bisect"]["commits"] = commits
+        log(f"bisect pending for {', '.join(seeded)} ({len(commits)} commits since {base_run['run_id']})")
 
 
 def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
@@ -148,7 +188,7 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
     if b.get("status") != "pending":
         return s
     names, base = b["tests"], b["base"]
-    cs = s.get("commits_since") or []
+    cs = b.get("commits") or s.get("commits_since") or []
     shas = [base] + [c["sha"] for c in cs]
     info = {c["sha"]: c for c in cs}
     info[base] = {"sha": base, "subject": b.get("base_subject", "")}
@@ -161,10 +201,11 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
     ses = scan.Session(cfg, path.parent / "bisect", shas, info, specs, log,
                        evaluate_fn=evaluate_fn, compare_fn=compare_fn)
     breaks = ses.find_breaks([sp.name for sp in specs])
+    culprits: dict[str, list] = {}
     for t in s["tests"]:
         if t["name"] not in breaks:
             continue
-        t["culprits"] = []
+        t["culprits"] = culprits[t["name"]] = []
         for br in breaks[t["name"]]:
             d = ses.describe(t["name"], br)
             if br.before == base:
@@ -179,16 +220,27 @@ def bisect(cfg: Config, run_id: str, log=print, specs: list | None = None,
                 "light": d.get("light"), "reason": d.get("reason", ""), "max_rel": d.get("max_rel"),
                 "max_abs": d.get("max_abs"), "worst": d.get("worst"), "before_light": before_light})
         log(f"{t['name']}: broken by " + (", ".join(c["after"][:10] for c in t["culprits"]) or "nothing found"))
-    b["runs"] = {k: sorted(n for n, r in v.items() if not r.get("seeded"))
-                 for k, v in ses.st.data["evals"].items() if any(not r.get("seeded") for r in v.values())}
-    if missing:   # bisect what is defined; stay pending (seeds kept) until the rest can be bisected too
-        b["missing"] = missing
+    runs = {k: sorted(n for n, r in v.items() if not r.get("seeded"))
+            for k, v in ses.st.data["evals"].items() if any(not r.get("seeded") for r in v.values())}
+    # The builds above took a long time: merge into the summary as it is now (deliver may have
+    # written it meanwhile), not into the copy read at the start.
+    with summary_lock(path):
+        s = json.loads(path.read_text())
+        b = s.get("bisect") or {}
+        if b.get("status") != "pending":   # another bisect of this run finished first
+            return s
+        for t in s["tests"]:
+            if t["name"] in culprits:
+                t["culprits"] = culprits[t["name"]]
+        b["runs"] = runs
+        if missing:   # bisect what is defined; stay pending (seeds kept) until the rest can be bisected too
+            b["missing"] = missing
+            _write_json(path, s)
+            raise engine.InfraError(f"no test definition for {', '.join(missing)} at {s['quokka']['sha'][:10]}")
+        b.pop("missing", None)
+        b["status"] = "done"
+        ses.cleanup(breaks)
         _write_json(path, s)
-        raise engine.InfraError(f"no test definition for {', '.join(missing)} at {s['quokka']['sha'][:10]}")
-    b.pop("missing", None)
-    b["status"] = "done"
-    ses.cleanup(breaks)
-    _write_json(path, s)
     return s
 
 
@@ -231,8 +283,8 @@ def run(cfg: Config, commit: str | None = None, seed: bool = False, only: list[s
     run_id = next_run_id(day, {p.name for p in cfg.paths.runs.iterdir()})
     outdir = cfg.paths.runs / run_id
     log(f"run {run_id}: quokka {sha[:10]} {info['subject']}")
-    prev = load_summaries(cfg)
-    prev = prev[-1] if prev else None
+    history = load_summaries(cfg)
+    prev = history[-1] if history else None
     commits_since = []
     if prev and prev.get("quokka", {}).get("sha"):
         try:
@@ -272,14 +324,15 @@ def run(cfg: Config, commit: str | None = None, seed: bool = False, only: list[s
     }
     summary["exit_code"] = exit_code(counts)
     if not seed:
-        prepare_bisect(cfg, summary, outdir, prev, results, log)   # needs the benchmarks BEFORE promotion
+        prepare_bisect(cfg, summary, outdir, prev, results, log, history=history)   # needs the benchmarks BEFORE promotion
     # Record the result BEFORE any benchmark is replaced.
     _write_json(outdir / "summary.json", summary)
     promoted_ok = promote_all(cfg, outdir / "summary.json", log)
-    summary = json.loads((outdir / "summary.json").read_text())   # promote_all set the "promoted" flags
-    if not promoted_ok:
-        summary["exit_code"] = 3  # benchmark not rolled forward: needs a human
-        _write_json(outdir / "summary.json", summary)
+    with summary_lock(outdir / "summary.json"):
+        summary = json.loads((outdir / "summary.json").read_text())   # promote_all set the "promoted" flags
+        if not promoted_ok:
+            summary["exit_code"] = 3  # benchmark not rolled forward: needs a human
+            _write_json(outdir / "summary.json", summary)
     failed = {t["name"] for t in summary["tests"] if t.get("promote") and not t.get("promoted")}
     # Plotfiles are now either promoted (copied) or identical to the benchmark: purge them.
     for spec in specs:
@@ -308,15 +361,18 @@ def deliver(cfg: Config, post_fn=None, log=print) -> bool:
     paths = sorted(cfg.paths.runs.glob("*/summary.json"))
     newest = max((json.loads(p.read_text()).get("date", "") for p in paths), default="")
     for p in paths:
-        s = json.loads(p.read_text())
-        if not s.get("undelivered"):
-            continue
-        if newest and (datetime.fromisoformat(newest) - datetime.fromisoformat(s["date"])).days > 7:
-            continue  # too old to be worth posting
-        payload = slack.nightly_message(s, page_url(cfg, s["run_id"]), cfg.github.get("repo", "quokka-astro/quokka"))
-        if post_fn(payload, p.parent / "slack.json"):
-            s["undelivered"] = False
-            _write_json(p, s)
-        else:
-            all_ok = False
+        # held across read, post and write: a concurrent bisect neither loses its result to this
+        # write nor gets a second post (it waits for the post, a few seconds at most)
+        with summary_lock(p):
+            s = json.loads(p.read_text())
+            if not s.get("undelivered"):
+                continue
+            if newest and (datetime.fromisoformat(newest) - datetime.fromisoformat(s["date"])).days > 7:
+                continue  # too old to be worth posting
+            payload = slack.nightly_message(s, page_url(cfg, s["run_id"]), cfg.github.get("repo", "quokka-astro/quokka"))
+            if post_fn(payload, p.parent / "slack.json"):
+                s["undelivered"] = False
+                _write_json(p, s)
+            else:
+                all_ok = False
     return all_ok

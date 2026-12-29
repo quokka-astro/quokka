@@ -64,6 +64,53 @@ class IniTest(unittest.TestCase):
             with mock.patch.object(scan.gitutil, "git", return_value=(DATA / "quokka-tests.ini").read_text()):
                 self.assertEqual(scan.specs_at(cfg, "abc"), {})
 
+    def test_load_tests_at_reads_the_commit_not_the_working_tree(self):
+        from unittest import mock
+        from qreg import scan
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _cfg(d)
+            text = (DATA / "quokka-tests.ini").read_text()
+            with mock.patch.object(scan.gitutil, "git", return_value=text) as git:
+                names = [t.name for t in scan.load_tests_at(cfg, "abc", only=["Sedov-GPU"])]
+            self.assertEqual(names, ["Sedov-GPU"])
+            git.assert_called_once_with(cfg.paths.quokka, "show", "abc:regression/quokka-tests.ini")
+            with mock.patch.object(scan.gitutil, "git", side_effect=RuntimeError("no such path")):
+                with self.assertRaises(ini.InfraError):
+                    scan.load_tests_at(cfg, "abc")
+
+    def test_scan_takes_its_tests_from_the_newer_end_and_fetches_under_the_lock(self):
+        import fcntl
+        from unittest import mock
+        from qreg import scan
+        with tempfile.TemporaryDirectory() as d:
+            cfg = _cfg(d)
+            locked = []
+
+            def fetch(q):
+                with open(cfg.paths.root / ".lock", "a") as f:
+                    try:
+                        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        fcntl.flock(f, fcntl.LOCK_UN)
+                        locked.append(False)
+                    except BlockingIOError:
+                        locked.append(True)
+
+            class Stop(Exception):
+                pass
+
+            g = scan.gitutil
+            with mock.patch.dict("os.environ", {"QREG_LOCK_HELD": ""}), \
+                    mock.patch.object(g, "fetch", side_effect=fetch), \
+                    mock.patch.object(g, "resolve", side_effect=lambda q, ref, br: ref * 40), \
+                    mock.patch.object(g, "check_range"), \
+                    mock.patch.object(g, "commit_info", return_value={"sha": "a" * 40}), \
+                    mock.patch.object(g, "log_range", return_value=[{"sha": "b" * 40}]), \
+                    mock.patch.object(scan, "load_tests_at", side_effect=Stop) as lt:
+                with self.assertRaises(Stop):
+                    scan.run(cfg, "a", "b", only=["Sedov-GPU"], log=lambda *a: None)
+            self.assertEqual(locked, [True])
+            lt.assert_called_once_with(cfg, "b" * 40, only=["Sedov-GPU"])
+
 
 class NoNoisyFlagTest(unittest.TestCase):
     def test_tolerance_override_only(self):
