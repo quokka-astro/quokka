@@ -30,6 +30,7 @@
 - **CUDA builds on macOS or Linux.** To build and test CUDA functionality locally, run `./scripts/bash/run-cuda-container.sh`. This script pulls the appropriate Docker image, launches a container, and performs a CUDA build—useful for catching CUDA-specific issues on your development machine.
 - **Quick GPU CI on a PR.** On pushes to PRs targeting `development`, symphony-lite builds and tests only problems changed under `src/problems/` on NVIDIA and AMD GPUs. If no problems changed, the quick suite has nothing to build.
 - **Full GPU CI on a PR.** The merge queue runs the full 3D suite automatically. For earlier feedback on changes to shared modules, contributors with write access can comment `/symphony-lite run` on the first line of a PR comment. This trigger works only for branches in this repository, not forks.
+- **AI review on a PR.** Contributors with write access can start a PR comment with `/quokka-review`, optionally followed by instructions (e.g. `/quokka-review check the 2D case`). Claude builds and runs the PR following the `quokka-review` skill, then posts a verdict comment. This also works only for branches in this repository.
 - **Writing and building documentation.** The developer is responsible for updating the documentation site. To build and view the documentation site locally:
 ```bash
 ./scripts/bash/install_mdbook.sh
