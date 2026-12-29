@@ -46,13 +46,19 @@
 
 namespace quokka::turbulence
 {
-/// Mass-weighted mean velocity and velocity dispersion of the computational domain.
+/// Mean velocity and velocity dispersion of the computational domain.
 struct VelocityMoments {
-	amrex::GpuArray<amrex::Real, 3> mean;	    ///< mass-weighted mean velocity, per component
-	amrex::GpuArray<amrex::Real, 3> dispersion; ///< mass-weighted velocity dispersion, per component
+	amrex::GpuArray<amrex::Real, 3> mean;		   ///< mass-weighted mean velocity, per component
+	amrex::GpuArray<amrex::Real, 3> dispersion;	   ///< mass-weighted velocity dispersion, per component
+	amrex::GpuArray<amrex::Real, 3> volume_mean;	   ///< volume-weighted mean velocity, per component
+	amrex::GpuArray<amrex::Real, 3> volume_dispersion; ///< volume-weighted velocity dispersion, per component
 };
 
-/// Compute the mass-weighted mean velocity and velocity dispersion over the domain.
+/// Weighting of the velocity dispersion passed to TurbGen for automatic amplitude adjustment.
+enum class DispersionWeighting { volume, mass };
+
+/// Compute the mass- and volume-weighted mean velocity and velocity dispersion over the domain.
+/// Assumes all cells in `state` have equal volume (a single AMR level).
 template <typename problem_t> auto calculate_dispersion(amrex::MultiFab &state) -> VelocityMoments;
 
 /// Domain totals of density and density-weighted forcing, used to correct the forcing's own mean bias.
@@ -68,6 +74,7 @@ template <typename problem_t> class turbulentDriving
 	bool updated_forcing_pattern = false;
 	amrex::GpuArray<amrex::Real, 3> velocity_dispersion = {-1.0, -1.0, -1.0};
 	bool remove_mean_flow = false;
+	DispersionWeighting dispersion_weighting = DispersionWeighting::volume;
 	amrex::GpuArray<amrex::Real, 3> accumulated_forcing_bias = {0.0, 0.0, 0.0};
 
 	// the forcing pattern is exactly zero-mean by construction, but the momentum source applied
@@ -82,7 +89,15 @@ template <typename problem_t> class turbulentDriving
 
 		if (updated_forcing_pattern) {
 			const VelocityMoments velocity_moments = quokka::turbulence::calculate_dispersion<problem_t>(state);
-			velocity_dispersion = velocity_moments.dispersion;
+			// the auto-adjusted amplitude drives this dispersion towards target_vdisp. The default is the
+			// volume-weighted second moment, as in TurbGen's FLASH reference implementation and the
+			// classical density-PDF literature, because the mass-weighted dispersion is biased low in
+			// supersonic turbulence (dense post-shock gas is slow), which overdrives the flow. FLASH
+			// subtracts the mass-weighted mean, sqrt(<v^2>_V - <v>_M^2); here the volume-weighted mean
+			// is subtracted instead, so the dispersion is Galilean invariant when a bulk flow is present
+			// (remove_mean_flow = 0). The two agree when the mean flow is removed, as FLASH always does.
+			velocity_dispersion =
+			    (dispersion_weighting == DispersionWeighting::volume) ? velocity_moments.volume_dispersion : velocity_moments.dispersion;
 			tg.check_for_update(time, velocity_dispersion.data());
 
 			const amrex::Real forcing_bias_magnitude =
@@ -109,7 +124,9 @@ template <typename problem_t> class turbulentDriving
 
       public:
 	turbulentDriving() = default;
-	explicit turbulentDriving(const std::map<std::string, std::string> &turb_params, bool remove_mean_flow_in) : remove_mean_flow(remove_mean_flow_in)
+	explicit turbulentDriving(const std::map<std::string, std::string> &turb_params, bool remove_mean_flow_in,
+				  DispersionWeighting dispersion_weighting_in = DispersionWeighting::volume)
+	    : remove_mean_flow(remove_mean_flow_in), dispersion_weighting(dispersion_weighting_in)
 	{
 		tg.init_driving(turb_params);
 	}
@@ -213,57 +230,62 @@ template <typename problem_t> class turbulentDriving
 	}
 };
 
-// Function to calculate the mass weighted mean velocity and velocity dispersion in the computational domain
+// Function to calculate the mass- and volume-weighted mean velocity and velocity dispersion in the computational domain
 template <typename problem_t> auto calculate_dispersion(amrex::MultiFab &state) -> VelocityMoments
 {
+	// sums of: rho, p, p*v (mass-weighted moments); 1, v, v*v (volume-weighted moments)
 	amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum,
-			 amrex::ReduceOpSum>
+			 amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum,
+			 amrex::ReduceOpSum, amrex::ReduceOpSum>
 	    reduce_op;
-	amrex::ReduceData<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> reduce_data(reduce_op);
+	amrex::ReduceData<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real,
+			  amrex::Real, amrex::Real, amrex::Real, amrex::Real>
+	    reduce_data(reduce_op);
+	using ReduceTuple = typename decltype(reduce_data)::Type;
 
 	for (amrex::MFIter mfi(state); mfi.isValid(); ++mfi) {
 		const amrex::Box &bx = mfi.validbox();
-		auto const &data = state.array(mfi);
+		auto const &data = state.const_array(mfi);
 
-		reduce_op.eval(bx, reduce_data,
-			       [=] AMREX_GPU_DEVICE(int i, int j, int k)
-				   -> amrex::GpuTuple<amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real, amrex::Real> {
-				       const amrex::Real rho = data(i, j, k, HydroSystem<problem_t>::density_index);
-				       const amrex::Real px = data(i, j, k, HydroSystem<problem_t>::x1Momentum_index);
-				       const amrex::Real py = data(i, j, k, HydroSystem<problem_t>::x2Momentum_index);
-				       const amrex::Real pz = data(i, j, k, HydroSystem<problem_t>::x3Momentum_index);
+		reduce_op.eval(bx, reduce_data, [=] AMREX_GPU_DEVICE(int i, int j, int k) -> ReduceTuple {
+			const amrex::Real rho = data(i, j, k, HydroSystem<problem_t>::density_index);
+			const amrex::Real px = data(i, j, k, HydroSystem<problem_t>::x1Momentum_index);
+			const amrex::Real py = data(i, j, k, HydroSystem<problem_t>::x2Momentum_index);
+			const amrex::Real pz = data(i, j, k, HydroSystem<problem_t>::x3Momentum_index);
 
-				       const amrex::Real vx = px / rho;
-				       const amrex::Real vy = py / rho;
-				       const amrex::Real vz = pz / rho;
+			const amrex::Real vx = px / rho;
+			const amrex::Real vy = py / rho;
+			const amrex::Real vz = pz / rho;
 
-				       return {rho, px, py, pz, px * vx, py * vy, pz * vz};
-			       });
+			return {rho, px, py, pz, px * vx, py * vy, pz * vz, 1.0, vx, vy, vz, vx * vx, vy * vy, vz * vz};
+		});
 	}
 
-	auto [sum_rho, sum_px, sum_py, sum_pz, sum_pvx, sum_pvy, sum_pvz] = reduce_data.value();
-
-	amrex::GpuArray<amrex::Real, 7> reduce_vec = {sum_rho, sum_px, sum_py, sum_pz, sum_pvx, sum_pvy, sum_pvz};
-	amrex::ParallelDescriptor::ReduceRealSum(reduce_vec.data(), 7);
+	ReduceTuple const sums = reduce_data.value();
+	constexpr int n_reduce = 14;
+	amrex::GpuArray<amrex::Real, n_reduce> reduce_vec = {amrex::get<0>(sums),  amrex::get<1>(sums), amrex::get<2>(sums),  amrex::get<3>(sums),
+							     amrex::get<4>(sums),  amrex::get<5>(sums), amrex::get<6>(sums),  amrex::get<7>(sums),
+							     amrex::get<8>(sums),  amrex::get<9>(sums), amrex::get<10>(sums), amrex::get<11>(sums),
+							     amrex::get<12>(sums), amrex::get<13>(sums)};
+	amrex::ParallelDescriptor::ReduceRealSum(reduce_vec.data(), n_reduce);
 
 	const amrex::Real total_rho = reduce_vec[0];
-	const amrex::Real total_px = reduce_vec[1];
-	const amrex::Real total_py = reduce_vec[2];
-	const amrex::Real total_pz = reduce_vec[3];
-	const amrex::Real total_pvx = reduce_vec[4];
-	const amrex::Real total_pvy = reduce_vec[5];
-	const amrex::Real total_pvz = reduce_vec[6];
+	const amrex::Real n_cells = reduce_vec[7];
 
-	const amrex::Real v_avg_x = total_px / total_rho;
-	const amrex::Real v_avg_y = total_py / total_rho;
-	const amrex::Real v_avg_z = total_pz / total_rho;
+	VelocityMoments moments{};
+	for (int d = 0; d < 3; ++d) {
+		// Compute dispersion using the identity: Var(X) = E[X^2] - (E[X])^2
+		const amrex::Real v_avg_mass = reduce_vec[1 + d] / total_rho;
+		const amrex::Real v2_avg_mass = reduce_vec[4 + d] / total_rho;
+		const amrex::Real v_avg_vol = reduce_vec[8 + d] / n_cells;
+		const amrex::Real v2_avg_vol = reduce_vec[11 + d] / n_cells;
 
-	// Compute dispersion using the identity: Var(X) = E[X^2] - (E[X])^2
-	const amrex::Real dispx = std::sqrt(std::max(0.0, (total_pvx / total_rho) - (v_avg_x * v_avg_x)));
-	const amrex::Real dispy = std::sqrt(std::max(0.0, (total_pvy / total_rho) - (v_avg_y * v_avg_y)));
-	const amrex::Real dispz = std::sqrt(std::max(0.0, (total_pvz / total_rho) - (v_avg_z * v_avg_z)));
-
-	return VelocityMoments{.mean = {v_avg_x, v_avg_y, v_avg_z}, .dispersion = {dispx, dispy, dispz}};
+		moments.mean[d] = v_avg_mass;
+		moments.dispersion[d] = std::sqrt(std::max(0.0, v2_avg_mass - v_avg_mass * v_avg_mass));
+		moments.volume_mean[d] = v_avg_vol;
+		moments.volume_dispersion[d] = std::sqrt(std::max(0.0, v2_avg_vol - v_avg_vol * v_avg_vol));
+	}
+	return moments;
 }
 } // namespace quokka::turbulence
 
