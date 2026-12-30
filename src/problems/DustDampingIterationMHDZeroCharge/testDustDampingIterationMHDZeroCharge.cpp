@@ -230,6 +230,7 @@ auto run_reference_simulation() -> SimulationData<DustDampingDragReference>
 	sim.cflNumber_ = 1000000.0; // large CFL number to avoid CFL violation
 	sim.constantDt_ = 0.00005;  // fixed small timestep for reference solution
 	sim.dustCoefficientIteration_.enabled = false;
+	sim.dustGirkScheme_ = quokka::dust::GirkScheme::Automatic;
 	sim.print_dust_counter_ = false;
 
 	sim.setInitialConditions();
@@ -264,7 +265,7 @@ auto run_mhd_zero_charge_simulation() -> SimulationData<DustDampingMHDZeroCharge
 	sim.cflNumber_ = 0.3;
 	sim.constantDt_ = -1.0;
 	sim.dustCoefficientIteration_.enabled = true;
-	sim.dustResolvedRkScheme_ = quokka::dust::ResolvedRkScheme::TP2025;
+	sim.dustGirkScheme_ = quokka::dust::GirkScheme::Automatic;
 	sim.print_dust_counter_ = true;
 
 	sim.setInitialConditions();
