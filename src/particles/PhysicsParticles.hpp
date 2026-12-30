@@ -464,6 +464,7 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> override
 	{
 		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> total{AMREX_D_DECL(0.0, 0.0, 0.0)};
+#if AMREX_SPACEDIM == 3
 		const int mass_idx = this->getMassIndex();
 		if (container_ == nullptr || mass_idx < 0) {
 			return total;
@@ -521,6 +522,10 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 			total[1] += amrex::get<1>(hv);
 			total[2] += amrex::get<2>(hv);
 		}
+#else
+		// Self-gravity, and hence the self-force, exists only in 3D.
+		amrex::ignore_unused(lev, accel, only_id, only_cpu);
+#endif
 		return total;
 	}
 
@@ -574,6 +579,7 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> override
 	{
 		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> total{AMREX_D_DECL(0.0, 0.0, 0.0)};
+#if AMREX_SPACEDIM == 3
 		const int mass_idx = this->getMassIndex();
 		if (container_ == nullptr || mass_idx < 0) {
 			return total;
@@ -645,6 +651,10 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 					  << " is not a box (for example, a concave edge). Only the coarse/fine faces are corrected there, so part of the "
 					     "self-force may remain. This is reported once per rank and particle type.\n";
 		}
+#else
+		// Self-gravity, and hence the self-force, exists only in 3D.
+		amrex::ignore_unused(lev, dt, mask_self, mask_fine, tab, Gconst, only_id, only_cpu);
+#endif
 		return total;
 	}
 
