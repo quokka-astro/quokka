@@ -3,7 +3,7 @@
 # Level 1 covers x, y, z >= 0. A single particle is moved over the listed positions, and at each
 # one the table lookup is compared with the exact self-force (one Poisson solve). The run aborts
 # if they differ by more than gravity_self_force_probe_tol. With the sum of faces alone the
-# largest difference is about 400 times the tolerance.
+# largest difference is about 2700 times the tolerance.
 geometry.prob_lo = [-2.5e13, -2.5e13, -2.5e13]
 geometry.prob_hi = [2.5e13, 2.5e13, 2.5e13]
 quokka.bc = ["periodic", "periodic", "periodic"]	# a non-periodic face adds an image force of its own
