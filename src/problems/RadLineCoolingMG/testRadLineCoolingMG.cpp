@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadLineCoolingMG.cpp
 /// \brief Defines a test problem for line cooling and cosmic-ray heating in a uniform medium.
 ///
@@ -22,8 +25,7 @@
 
 static constexpr bool export_csv = true;
 
-struct CoolingProblemMG {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct CoolingProblemMG {}; // dummy type to allow compile-type polymorphism via template specialization
 
 constexpr int n_groups_ = 4;
 constexpr amrex::GpuArray<double, 5> rad_boundaries_ = {1.00000000e-03, 1.77827941e-02, 3.16227766e-01, 5.62341325e+00, 1.00000000e+02};
@@ -78,7 +80,7 @@ template <> struct RadSystem_Traits<CoolingProblemMG> {
 	static constexpr double Erad_floor = Erad_floor_;
 	static constexpr int beta_order = 0;
 	static constexpr double energy_unit = nu_unit;
-	static constexpr amrex::GpuArray<double, n_groups_ + 1> radBoundaries = rad_boundaries_;
+	static constexpr amrex::GpuArray<double, n_groups_ + 1> thermalRadBoundaries = rad_boundaries_;
 	static constexpr OpacityModel opacity_model = OpacityModel::piecewise_constant_opacity;
 	static constexpr bool enable_dust_gas_thermal_coupling_model = false;
 };

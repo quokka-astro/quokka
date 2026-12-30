@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testNscbcChannel.cpp
 /// \brief Implements a subsonic channel flow problem with Navier-Stokes
 ///        Characteristic Boundary Conditions (NSCBC).
@@ -30,7 +28,6 @@
 #include "AMReX_SPACE.H"
 
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "hydro/EOS.hpp"
 #include "hydro/HydroState.hpp"
 #include "hydro/NSCBC_inflow.hpp"
@@ -39,6 +36,7 @@
 #include "radiation/radiation_system.hpp"
 #include "util/ArrayUtil.hpp"
 #include "util/fextract.hpp"
+#include "util/fundamental_constants.hpp"
 #include "util/valarray.hpp"
 #ifdef HAVE_PYTHON
 #include "util/matplotlibcpp.h"
@@ -46,8 +44,7 @@
 
 using amrex::Real;
 
-struct Channel {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct Channel {}; // dummy type to allow compile-type polymorphism via template specialization
 
 template <> struct quokka::EOS_Traits<Channel> {
 	static constexpr double gamma = 1.1;

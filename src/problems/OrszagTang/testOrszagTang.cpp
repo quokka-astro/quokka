@@ -1,7 +1,6 @@
-//==============================================================================
-// Copyright 2025 Ben Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testOrszagTang.cpp
 /// \brief
 ///   This problem is based on the implementation here:
@@ -34,8 +33,7 @@
 #include "physics_info.hpp"
 #include "util/BC.hpp"
 
-struct OrszagTang {
-};
+struct OrszagTang {};
 
 template <> struct quokka::EOS_Traits<OrszagTang> {
 	static constexpr double gamma = 5. / 3.;
@@ -43,6 +41,7 @@ template <> struct quokka::EOS_Traits<OrszagTang> {
 };
 
 template <> struct Physics_Traits<OrszagTang> : DefaultPhysicsTraits {
+	static constexpr UnitSystem unit_system = UnitSystem::CONSTANTS;
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr bool is_mhd_enabled = true;
 };

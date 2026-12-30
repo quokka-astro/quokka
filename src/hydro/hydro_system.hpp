@@ -1,10 +1,8 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #ifndef HYDRO_SYSTEM_HPP_ // NOLINT
 #define HYDRO_SYSTEM_HPP_
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
 /// \file hydro_system.hpp
 /// \brief Defines a class for solving the Euler equations.
 ///
@@ -29,17 +27,16 @@
 #include "EOS.hpp"
 #include "HLLC.hpp"
 #include "HLLD.hpp"
+#include "HLLD_boris.hpp"
 #include "LLF.hpp"
 #include "LLF_mhd.hpp"
+#include "boris.hpp"
 #include "dust/dust_system.hpp"
 #include "hyperbolic_system.hpp"
 #include "physics_info.hpp"
 #include "radiation/radiation_system.hpp"
 #include "util/ArrayView.hpp"
 #include "util/valarray.hpp"
-
-// Microphysics headers
-#include "extern_parameters.H"
 
 // this struct is specialized by the user application code
 //
@@ -50,8 +47,7 @@ template <typename problem_t> struct HydroSystem_Traits {
 
 // Helper for dependent static_assert that always evaluates to false
 // This is needed to make static_assert work inside constexpr if blocks
-template <typename T> struct dependent_false : std::false_type {
-};
+template <typename T> struct dependent_false : std::false_type {};
 template <typename T> inline constexpr bool dependent_false_v = dependent_false<T>::value;
 
 enum class RiemannSolver { HLLC, LLF, LLF_MHD, HLLD };
@@ -64,10 +60,10 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	static constexpr int nmscalars_ = Physics_Traits<problem_t>::numMassScalars;
 	static constexpr int nscalars_ = Physics_Traits<problem_t>::numPassiveScalars;
 	static constexpr int nvar_ = Physics_NumVars::numHydroVars + nscalars_ +
-				     (Physics_Traits<problem_t>::nDustGroups * Physics_NumVars::numDustVarsPerGroup) *
+				     (Physics_Traits<problem_t>::nDustGroups * Physics_Indices<problem_t>::numDustVarsPerGroup) *
 					 static_cast<int>(Physics_Traits<problem_t>::is_dust_enabled); // total number of variables
 	static constexpr int nHydroScalars_ = Physics_NumVars::numHydroVars + nscalars_;
-	static constexpr int numDustVars_ = Physics_NumVars::numDustVarsPerGroup; // number of dust variables for each dust group
+	static constexpr int numDustVars_ = Physics_Indices<problem_t>::numDustVarsPerGroup; // number of dust variables for each dust group
 
 	enum consVarIndex { // NOLINT
 		density_index = Physics_Indices<problem_t>::hydroFirstIndex,
@@ -93,20 +89,52 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 		dustDensity_index = Physics_Indices<problem_t>::dustFirstIndex,
 		x1DustMomentum_index,
 		x2DustMomentum_index,
-		x3DustMomentum_index
+		x3DustMomentum_index,
+		dustNumberDensity_index // Used only when GSD is enabled.
 	};
 
 	static constexpr int primDustFirstIndex = primScalar0_index + nscalars_;
-	enum primDustVarIndex { primDustDensity_index = primDustFirstIndex, x1DustVelocity_index, x2DustVelocity_index, x3DustVelocity_index }; // NOLINT
+	enum primDustVarIndex { // NOLINT
+		primDustDensity_index = primDustFirstIndex,
+		x1DustVelocity_index,
+		x2DustVelocity_index,
+		x3DustVelocity_index,
+		primDustNumberDensity_index // Used only when GSD is enabled.
+	};
 
 	static void ConservedToPrimitive(amrex::MultiFab const &cons_cc_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
 					 amrex::MultiFab &primVar_mf, int nghost);
 
-	static auto maxSignalSpeedLocal(amrex::MultiFab const &cons, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf) -> amrex::Real;
+	// With rhoA_mf (the frozen extra inertia of the step just taken), the signal speed of the Boris system with that inertia;
+	// otherwise the signal speed at the floor inertia of the Boris mode, which sets the next time step.
+	static auto maxSignalSpeedLocal(amrex::MultiFab const &cons, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
+					quokka::boris::Params const &boris = {}, amrex::MultiFab const *rhoA_mf = nullptr) -> amrex::Real;
 
 	static void ComputeMaxSignalSpeed(amrex::Array4<const amrex::Real> const &cons_cc,
 					  std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const &cons_fc, array_t &maxSignal,
-					  amrex::Box const &indexRange);
+					  amrex::Box const &indexRange, quokka::boris::Params const &boris = {});
+
+	// per-cell characteristic speed shared by maxSignalSpeedLocal and ComputeMaxSignalSpeed; includes gas, MHD fast
+	// magnetosonic, and dust contributions so both callers agree on what limits the timestep
+	AMREX_GPU_DEVICE static auto ComputeCellSignalSpeed(amrex::Array4<const amrex::Real> const &cons_cc, int i, int j, int k,
+							    std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc = nullptr,
+							    quokka::boris::Params const &boris = {}) -> amrex::Real;
+
+	// flow speed, largest fast (or sound) speed over the grid directions, and B^2 of a cell: {|u|, c_f, B^2}
+	AMREX_GPU_DEVICE static auto ComputeCellSpeeds(amrex::Array4<const amrex::Real> const &cons_cc, int i, int j, int k,
+						       std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc)
+	    -> amrex::GpuArray<amrex::Real, 3>;
+
+	// extra inertia rho_A of the Boris correction (see hydro/boris.hpp), in the valid cells and nghost ghost cells.
+	// s_target is the largest signal speed an adaptive cell may have: beta * CFL * dx / dt.
+	static void ComputeBorisInertia(amrex::MultiFab &rhoA_mf, amrex::MultiFab const &cons_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
+					quokka::boris::Params const &boris, amrex::Real s_target, amrex::IntVect const &nghost);
+
+	// Boris correction: take the momentum change of an operator-split source as an impulse on (rho + rho_A) u
+	// (see quokka::boris::SourceVelocity). consOld_mf is the state before the source, consVar_mf the state after it.
+	// The kinetic energy follows the new momentum; the source's changes to the density and to the rest of the energy
+	// are kept. Cells with rho_A = 0, or whose density and momentum the source did not change, are left as they are.
+	static void ApplyBorisToSource(amrex::MultiFab &consVar_mf, amrex::MultiFab const &consOld_mf, amrex::MultiFab const &rhoA_mf);
 
 	static auto CheckStatesValid(amrex::MultiFab const &cons_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf) -> bool;
 
@@ -120,6 +148,9 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 
 	AMREX_GPU_DEVICE static auto ComputePressure(amrex::Array4<const amrex::Real> const &cons, int i, int j, int k,
 						     std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc = nullptr) -> amrex::Real;
+
+	static void ComputeGasPressure(amrex::MultiFab &cc_mf_out, int out_comp, amrex::MultiFab const &cc_mf_cVars,
+				       amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &fc_mf_cVars);
 
 	AMREX_GPU_DEVICE static auto ComputeInternalEnergy(amrex::Array4<const amrex::Real> const &cons, int i, int j, int k,
 							   std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc = nullptr)
@@ -156,8 +187,10 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	static void ComputeRhsFromFluxes(amrex::MultiFab &rhs_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &fluxArray,
 					 amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, int nvars);
 
+	// if rhoA_mf is given, the update is done in the Boris-conserved variables (rho + rhoA) u and E + rhoA u^2 / 2
 	static void PredictStep(amrex::MultiFab const &consVarOld, amrex::MultiFab &consVarNew, amrex::MultiFab const &rhs, double dt, int nvars,
-				amrex::iMultiFab &redoFlag_mf);
+				amrex::iMultiFab &redoFlag_mf, typename DustSystem<problem_t>::GrainMassBounds const &massBounds,
+				amrex::MultiFab const *rhoA_mf = nullptr);
 
 	static void AddFluxesRK2(amrex::MultiFab &Unew_mf, amrex::MultiFab const &U0_mf, amrex::MultiFab const &U1_mf, amrex::MultiFab const &rhs_mf, double dt,
 				 int nvars, amrex::iMultiFab &redoFlag_mf);
@@ -165,22 +198,34 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	AMREX_GPU_DEVICE static auto GetGradFixedPotential(amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> posvec) -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>;
 
 	template <typename DensityFloorFunc>
-	static void EnforceLimits(amrex::Real densityFloor, amrex::Real dustDensityFloor, amrex::Real tempFloor, amrex::MultiFab &state_mf,
-				  std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
+	static void EnforceLimits(amrex::Real densityFloor, amrex::Real dustDensityFloor, amrex::Real tempFloor, amrex::Real massScalarFloor,
+				  amrex::MultiFab &state_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
 				  DensityFloorFunc const &density_floor_func);
 
 	static void AddInternalEnergyPdV(amrex::MultiFab &rhs_mf, amrex::MultiFab const &consVar_mf,
 					 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx,
 					 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &faceVelArray, amrex::iMultiFab const &redoFlag_mf);
 
+	AMREX_GPU_HOST_DEVICE static auto isInternalEnergyReliable(amrex::Real internal_energy, amrex::Real total_energy) -> bool
+	{
+		// trust Eint_cons = Etot - Ekin - Emag when Eint_cons / Etot > eta
+		constexpr amrex::Real eta = 1.0e-3;
+		return internal_energy > eta * total_energy;
+	}
+
 	static void SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> &faceVar_mf);
+
+	// convert momentum and total energy to (to_boris == true) or from the Boris-conserved variables
+	// (rho + rhoA) u and E + rhoA u^2 / 2
+	static void ConvertBorisVariables(amrex::MultiFab &consVar_mf, amrex::MultiFab const &rhoA_mf, bool to_boris);
 
 	template <RiemannSolver RIEMANN, FluxDir DIR>
 	static void ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::MultiFab &x1FaceVel_mf, amrex::MultiFab const &x1LeftState_mf,
 				  amrex::MultiFab const &x1RightState_mf, amrex::MultiFab const &leftState_bfield_mf,
 				  amrex::MultiFab const &rightState_bfield_mf, amrex::MultiFab const &primVar_mf, amrex::Real K_visc,
 				  amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, amrex::Real shearViscosity, amrex::Real bulkViscosity,
-				  amrex::MultiFab *x1FSpds_mf = nullptr, amrex::MultiFab const *x1ConsVar_fc_mf = nullptr, int nghost_vel = 2);
+				  amrex::MultiFab *x1FSpds_mf = nullptr, amrex::MultiFab const *x1ConsVar_fc_mf = nullptr, int nghost_vel = 2,
+				  amrex::MultiFab const *rhoA_mf = nullptr);
 
 	template <FluxDir DIR>
 	AMREX_GPU_DEVICE static auto ComputeViscousFlux(quokka::Array4View<const amrex::Real, DIR> const &q, int i, int j, int k, int velN_index,
@@ -333,11 +378,15 @@ void HydroSystem<problem_t>::ConservedToPrimitive(amrex::MultiFab const &cons_cc
 				AMREX_ASSERT(!std::isnan(dust_py));
 				AMREX_ASSERT(!std::isnan(dust_pz));
 
-				AMREX_ASSERT(dust_rho > 0.);
+				AMREX_ASSERT(dust_rho >= 0.);
+				if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+					primVar[bx](i, j, k, primDustNumberDensity_index + numDustVars_ * g) =
+					    cons_cc[bx](i, j, k, dustNumberDensity_index + numDustVars_ * g);
+				}
 
-				const amrex::Real dust_vx = dust_px / dust_rho;
-				const amrex::Real dust_vy = dust_py / dust_rho;
-				const amrex::Real dust_vz = dust_pz / dust_rho;
+				const amrex::Real dust_vx = (dust_rho == 0) ? 0 : dust_px / dust_rho;
+				const amrex::Real dust_vy = (dust_rho == 0) ? 0 : dust_py / dust_rho;
+				const amrex::Real dust_vz = (dust_rho == 0) ? 0 : dust_pz / dust_rho;
 
 				primVar[bx](i, j, k, primDustDensity_index + numDustVars_ * g) = dust_rho;
 				primVar[bx](i, j, k, x1DustVelocity_index + numDustVars_ * g) = dust_vx;
@@ -349,9 +398,113 @@ void HydroSystem<problem_t>::ConservedToPrimitive(amrex::MultiFab const &cons_cc
 }
 
 template <typename problem_t>
-auto HydroSystem<problem_t>::maxSignalSpeedLocal(amrex::MultiFab const &cons_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf) -> amrex::Real
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::ComputeCellSpeeds(amrex::Array4<const amrex::Real> const &cons_cc, int i, int j, int k,
+										   std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc)
+    -> amrex::GpuArray<amrex::Real, 3>
+{
+	// First-capture by early access
+	const auto rho = cons_cc(i, j, k, density_index);
+	const auto px = cons_cc(i, j, k, x1Momentum_index);
+	const auto py = cons_cc(i, j, k, x2Momentum_index);
+	const auto pz = cons_cc(i, j, k, x3Momentum_index);
+	AMREX_ASSERT(!std::isnan(rho));
+	AMREX_ASSERT(!std::isnan(px));
+	AMREX_ASSERT(!std::isnan(py));
+	AMREX_ASSERT(!std::isnan(pz));
+
+	const auto vx = px / rho;
+	const auto vy = py / rho;
+	const auto vz = pz / rho;
+	const double vel_magnitude = std::sqrt(vx * vx + vy * vy + vz * vz);
+	double fastest_wavespeed = NAN;
+	double b_sq_cell = 0.0;
+
+	if (Physics_Traits<problem_t>::is_mhd_enabled) {
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(cons_fc != nullptr, "ComputeCellSignalSpeed called without face-centered fields for MHD problem");
+		amrex::GpuArray<Real, nmscalars_> massScalars = RadSystem<problem_t>::ComputeMassScalars(cons_cc, i, j, k);
+		const auto total_energy = cons_cc(i, j, k, energy_index); // *total* gas energy per unit volume
+		const auto kinetic_energy = 0.5 * rho * (vx * vx + vy * vy + vz * vz);
+		const auto magnetic_energy = ComputeMagneticEnergy(i, j, k, cons_fc);
+		const auto thermal_energy = total_energy - kinetic_energy - magnetic_energy;
+		const auto bx1_m = (*cons_fc)[0](i, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
+		const auto bx1_p = (*cons_fc)[0](i + 1, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
+		const auto bx2_m = (*cons_fc)[1](i, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
+		const auto bx2_p = (*cons_fc)[1](i, j + 1, k, Physics_Indices<problem_t>::mhdFirstIndex);
+		const auto bx3_m = (*cons_fc)[2](i, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
+		const auto bx3_p = (*cons_fc)[2](i, j, k + 1, Physics_Indices<problem_t>::mhdFirstIndex);
+		const auto bx1 = 0.5 * (bx1_m + bx1_p);
+		const auto bx2 = 0.5 * (bx2_m + bx2_p);
+		const auto bx3 = 0.5 * (bx3_m + bx3_p);
+		double b_sq = bx1 * bx1 + bx2 * bx2 + bx3 * bx3;
+		b_sq_cell = b_sq;
+		const auto pressure = ::quokka::EOS<problem_t>::ComputePressure(rho, thermal_energy, massScalars);
+		double gp = ::quokka::EOS<problem_t>::gamma_ * pressure;
+
+		double bgp_p = b_sq + gp;
+		double const bgp_m = b_sq - gp;
+		fastest_wavespeed = std::max({std::sqrt(0.5 * (bgp_p + std::sqrt(bgp_m * bgp_m + 4.0 * gp * (bx2 * bx2 + bx3 * bx3))) / rho),
+					      std::sqrt(0.5 * (bgp_p + std::sqrt(bgp_m * bgp_m + 4.0 * gp * (bx1 * bx1 + bx3 * bx3))) / rho),
+					      std::sqrt(0.5 * (bgp_p + std::sqrt(bgp_m * bgp_m + 4.0 * gp * (bx1 * bx1 + bx2 * bx2))) / rho)});
+	} else {
+		if constexpr (is_eos_isothermal()) {
+			fastest_wavespeed = cs_iso_;
+		} else {
+			fastest_wavespeed = ComputeSoundSpeed(cons_cc, i, j, k, cons_fc);
+		}
+		AMREX_ASSERT(fastest_wavespeed > 0.);
+	}
+	return {vel_magnitude, fastest_wavespeed, b_sq_cell};
+}
+
+template <typename problem_t>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto
+HydroSystem<problem_t>::ComputeCellSignalSpeed(amrex::Array4<const amrex::Real> const &cons_cc, int i, int j, int k,
+					       std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc, quokka::boris::Params const &boris)
+    -> amrex::Real
+{
+	const auto speeds = ComputeCellSpeeds(cons_cc, i, j, k, cons_fc);
+	const double vel_magnitude = speeds[0];
+	const double fastest_wavespeed = speeds[1];
+
+	double signal_max = fastest_wavespeed + vel_magnitude;
+	if (Physics_Traits<problem_t>::is_mhd_enabled && boris.mode != quokka::boris::Mode::none) {
+		// Boris correction: signal speed at the floor of the reduced speed of light
+		const double rho = cons_cc(i, j, k, density_index);
+		const double g_floor = quokka::boris::BaseGamma(boris.mode, rho, speeds[2], vel_magnitude, boris.speed, boris.flow_factor);
+		signal_max = quokka::boris::MaxSignalSpeed(vel_magnitude, fastest_wavespeed, g_floor);
+	}
+
+	if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
+		for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
+			const amrex::Real dust_rho = cons_cc(i, j, k, dustDensity_index + g * numDustVars_);
+			const amrex::Real dust_px = cons_cc(i, j, k, x1DustMomentum_index + g * numDustVars_);
+			const amrex::Real dust_py = cons_cc(i, j, k, x2DustMomentum_index + g * numDustVars_);
+			const amrex::Real dust_pz = cons_cc(i, j, k, x3DustMomentum_index + g * numDustVars_);
+			AMREX_ASSERT(!std::isnan(dust_rho));
+			AMREX_ASSERT(!std::isnan(dust_px));
+			AMREX_ASSERT(!std::isnan(dust_py));
+			AMREX_ASSERT(!std::isnan(dust_pz));
+
+			const amrex::Real dust_vx = (dust_rho == 0) ? 0 : dust_px / dust_rho;
+			const amrex::Real dust_vy = (dust_rho == 0) ? 0 : dust_py / dust_rho;
+			const amrex::Real dust_vz = (dust_rho == 0) ? 0 : dust_pz / dust_rho;
+			amrex::Real const dust_speed = std::sqrt(dust_vx * dust_vx + dust_vy * dust_vy + dust_vz * dust_vz);
+			signal_max = std::max(signal_max, dust_speed + fastest_wavespeed);
+		}
+	}
+	return signal_max;
+}
+
+template <typename problem_t>
+auto HydroSystem<problem_t>::maxSignalSpeedLocal(amrex::MultiFab const &cons_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf,
+						 quokka::boris::Params const &boris, amrex::MultiFab const *rhoA_mf) -> amrex::Real
 {
 	// return maximum signal speed on local grids
+	const bool have_rhoA = (rhoA_mf != nullptr);
+	amrex::MultiArray4<const amrex::Real> rhoA;
+	if (have_rhoA) {
+		rhoA = rhoA_mf->const_arrays();
+	}
 	auto const &cons_fc_x0 = cons_fc_mf[0].const_arrays();
 #if AMREX_SPACEDIM >= 2
 	auto const &cons_fc_x1 = cons_fc_mf[1].const_arrays();
@@ -374,99 +527,58 @@ auto HydroSystem<problem_t>::maxSignalSpeedLocal(amrex::MultiFab const &cons_mf,
 						cons_fc[2] = cons_fc_x2[bx];
 #endif
 					}
-					const auto rho = cons[bx](i, j, k, HydroSystem<problem_t>::density_index);
-					const auto px = cons[bx](i, j, k, HydroSystem<problem_t>::x1Momentum_index);
-					const auto py = cons[bx](i, j, k, HydroSystem<problem_t>::x2Momentum_index);
-					const auto pz = cons[bx](i, j, k, HydroSystem<problem_t>::x3Momentum_index);
-					const auto kinetic_energy = (px * px + py * py + pz * pz) / (2.0 * rho);
-					const double abs_vel = std::sqrt(2.0 * kinetic_energy / rho);
-					double cs = NAN;
-
-					if constexpr (is_eos_isothermal()) {
-						cs = cs_iso_;
-					} else {
-						cs = ComputeSoundSpeed(cons[bx], i, j, k, &cons_fc);
+					if (have_rhoA) {
+						const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, &cons_fc); // {|u|, c_f, B^2}
+						const double gamma_A = 1.0 + rhoA[bx](i, j, k) / cons[bx](i, j, k, density_index);
+						return {quokka::boris::MaxSignalSpeed(speeds[0], speeds[1], gamma_A)};
 					}
-					return {cs + abs_vel};
+					return {ComputeCellSignalSpeed(cons[bx], i, j, k, &cons_fc, boris)};
 				});
 }
 
 template <typename problem_t>
 void HydroSystem<problem_t>::ComputeMaxSignalSpeed(amrex::Array4<const amrex::Real> const &cons_cc,
 						   std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const &cons_fc, array_t &maxSignal,
-						   amrex::Box const &indexRange)
+						   amrex::Box const &indexRange, quokka::boris::Params const &boris)
 {
-	amrex::ParallelFor(indexRange, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-		// First-capture by early access
-		const auto rho = cons_cc(i, j, k, density_index);
-		const auto px = cons_cc(i, j, k, x1Momentum_index);
-		const auto py = cons_cc(i, j, k, x2Momentum_index);
-		const auto pz = cons_cc(i, j, k, x3Momentum_index);
-		AMREX_ASSERT(!std::isnan(rho));
-		AMREX_ASSERT(!std::isnan(px));
-		AMREX_ASSERT(!std::isnan(py));
-		AMREX_ASSERT(!std::isnan(pz));
+	amrex::ParallelFor(indexRange,
+			   [=] AMREX_GPU_DEVICE(int i, int j, int k) { maxSignal(i, j, k) = ComputeCellSignalSpeed(cons_cc, i, j, k, &cons_fc, boris); });
+}
 
-		const auto vx = px / rho;
-		const auto vy = py / rho;
-		const auto vz = pz / rho;
-		const double vel_magnitude = std::sqrt(vx * vx + vy * vy + vz * vz);
-		double fastest_wavespeed = NAN;
+template <typename problem_t>
+void HydroSystem<problem_t>::ComputeBorisInertia(amrex::MultiFab &rhoA_mf, amrex::MultiFab const &cons_mf,
+						 std::array<amrex::MultiFab, AMREX_SPACEDIM> const &cons_fc_mf, quokka::boris::Params const &boris,
+						 const amrex::Real s_target, amrex::IntVect const &nghost)
+{
+	const BL_PROFILE("HydroSystem::ComputeBorisInertia()");
 
-		if (Physics_Traits<problem_t>::is_mhd_enabled) {
-			amrex::GpuArray<Real, nmscalars_> massScalars = RadSystem<problem_t>::ComputeMassScalars(cons_cc, i, j, k);
-			const auto total_energy = cons_cc(i, j, k, energy_index); // *total* gas energy per unit volume
-			const auto kinetic_energy = 0.5 * rho * (vx * vx + vy * vy + vz * vz);
-			const auto magnetic_energy = ComputeMagneticEnergy(i, j, k, &cons_fc);
-			const auto thermal_energy = total_energy - kinetic_energy - magnetic_energy;
-			const auto bx1_m = cons_fc[0](i, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
-			const auto bx1_p = cons_fc[0](i + 1, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
-			const auto bx2_m = cons_fc[1](i, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
-			const auto bx2_p = cons_fc[1](i, j + 1, k, Physics_Indices<problem_t>::mhdFirstIndex);
-			const auto bx3_m = cons_fc[2](i, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
-			const auto bx3_p = cons_fc[2](i, j, k + 1, Physics_Indices<problem_t>::mhdFirstIndex);
-			const auto bx1 = 0.5 * (bx1_m + bx1_p);
-			const auto bx2 = 0.5 * (bx2_m + bx2_p);
-			const auto bx3 = 0.5 * (bx3_m + bx3_p);
-			double b_sq = bx1 * bx1 + bx2 * bx2 + bx3 * bx3;
-			const auto pressure = ::quokka::EOS<problem_t>::ComputePressure(rho, thermal_energy, massScalars);
-			double gp = ::quokka::EOS<problem_t>::gamma_ * pressure;
+	auto const &cons = cons_mf.const_arrays();
+	auto const &cons_fc_x0 = cons_fc_mf[0].const_arrays();
+#if AMREX_SPACEDIM >= 2
+	auto const &cons_fc_x1 = cons_fc_mf[1].const_arrays();
+#endif
+#if AMREX_SPACEDIM == 3
+	auto const &cons_fc_x2 = cons_fc_mf[2].const_arrays();
+#endif
+	auto rhoA = rhoA_mf.arrays();
 
-			double bgp_p = b_sq + gp;
-			double const bgp_m = b_sq - gp;
-			fastest_wavespeed = std::max({std::sqrt(0.5 * (bgp_p + std::sqrt(bgp_m * bgp_m + 4.0 * gp * (bx2 * bx2 + bx3 * bx3))) / rho),
-						      std::sqrt(0.5 * (bgp_p + std::sqrt(bgp_m * bgp_m + 4.0 * gp * (bx1 * bx1 + bx3 * bx3))) / rho),
-						      std::sqrt(0.5 * (bgp_p + std::sqrt(bgp_m * bgp_m + 4.0 * gp * (bx1 * bx1 + bx2 * bx2))) / rho)});
-		} else {
-			if constexpr (is_eos_isothermal()) {
-				fastest_wavespeed = cs_iso_;
-			} else {
-				fastest_wavespeed = ComputeSoundSpeed(cons_cc, i, j, k, &cons_fc);
-			}
-			AMREX_ASSERT(fastest_wavespeed > 0.);
+	amrex::ParallelFor(rhoA_mf, nghost, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> cons_fc{};
+		cons_fc[0] = cons_fc_x0[bx];
+#if AMREX_SPACEDIM >= 2
+		cons_fc[1] = cons_fc_x1[bx];
+#endif
+#if AMREX_SPACEDIM == 3
+		cons_fc[2] = cons_fc_x2[bx];
+#endif
+		const auto speeds = ComputeCellSpeeds(cons[bx], i, j, k, &cons_fc); // {|u|, c_f, B^2}
+		const double rho = cons[bx](i, j, k, density_index);
+		double g = quokka::boris::BaseGamma(boris.mode, rho, speeds[2], speeds[0], boris.speed, boris.flow_factor);
+		if (boris.mode == quokka::boris::Mode::adaptive) {
+			// smallest inertia whose signal speed fits in the time step, never more than the floor
+			g = std::min(g, quokka::boris::NeededGamma(speeds[0], speeds[1], s_target));
 		}
-
-		double signal_max = fastest_wavespeed + vel_magnitude;
-
-		if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
-			for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
-				const amrex::Real dust_rho = cons_cc(i, j, k, dustDensity_index + g * numDustVars_);
-				const amrex::Real dust_px = cons_cc(i, j, k, x1DustMomentum_index + g * numDustVars_);
-				const amrex::Real dust_py = cons_cc(i, j, k, x2DustMomentum_index + g * numDustVars_);
-				const amrex::Real dust_pz = cons_cc(i, j, k, x3DustMomentum_index + g * numDustVars_);
-				AMREX_ASSERT(!std::isnan(dust_rho));
-				AMREX_ASSERT(!std::isnan(dust_px));
-				AMREX_ASSERT(!std::isnan(dust_py));
-				AMREX_ASSERT(!std::isnan(dust_pz));
-
-				const amrex::Real dust_vx = dust_px / dust_rho;
-				const amrex::Real dust_vy = dust_py / dust_rho;
-				const amrex::Real dust_vz = dust_pz / dust_rho;
-				const amrex::Real dust_vel_mag = std::sqrt(dust_vx * dust_vx + dust_vy * dust_vy + dust_vz * dust_vz);
-				signal_max = std::max(signal_max, dust_vel_mag + fastest_wavespeed);
-			}
-		}
-		maxSignal(i, j, k) = signal_max;
+		rhoA[bx](i, j, k) = (g - 1.0) * rho;
 	});
 }
 
@@ -614,6 +726,26 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::ComputePressure
 }
 
 template <typename problem_t>
+void HydroSystem<problem_t>::ComputeGasPressure(amrex::MultiFab &cc_mf_out, int out_comp, amrex::MultiFab const &cc_mf_cVars,
+						amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> const &fc_mf_cVars)
+{
+	for (amrex::MFIter mfi(cc_mf_out); mfi.isValid(); ++mfi) {
+		const amrex::Box box_cc = mfi.growntilebox(cc_mf_out.nGrowVect());
+		const auto &cc_a4_out = cc_mf_out.array(mfi);
+		const auto &cc_a4_cVars = cc_mf_cVars.const_array(mfi);
+		std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> fc_a4_cVars{};
+		if constexpr (Physics_Traits<problem_t>::is_mhd_enabled) {
+			for (int wcomp = 0; wcomp < AMREX_SPACEDIM; ++wcomp) {
+				fc_a4_cVars[wcomp] = fc_mf_cVars[wcomp].const_array(mfi);
+			}
+		}
+		amrex::ParallelFor(box_cc, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
+			cc_a4_out(i, j, k, out_comp) = ComputePressure(cc_a4_cVars, i, j, k, &fc_a4_cVars);
+		});
+	}
+}
+
+template <typename problem_t>
 AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto
 HydroSystem<problem_t>::ComputeInternalEnergy(amrex::Array4<const amrex::Real> const &cons, int i, int j, int k,
 					      std::array<amrex::Array4<const amrex::Real>, AMREX_SPACEDIM> const *cons_fc) -> amrex::Real
@@ -746,7 +878,16 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::isStateValid(am
 	if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
 		for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
 			const amrex::Real dust_rho = cons(i, j, k, dustDensity_index + g * numDustVars_);
-			isDensityPositive = isDensityPositive && (dust_rho > 0.);
+			bool valid = std::isfinite(dust_rho) && dust_rho >= 0;
+			for (int d = 0; d < 3; ++d) {
+				amrex::Real const momentum = cons(i, j, k, x1DustMomentum_index + d + g * numDustVars_);
+				valid = valid && std::isfinite(momentum) && (dust_rho > 0 || momentum == 0);
+			}
+			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+				amrex::Real const number = cons(i, j, k, dustNumberDensity_index + g * numDustVars_);
+				valid = valid && std::isfinite(number) && number >= 0 && ((dust_rho == 0) == (number == 0));
+			}
+			isDensityPositive = isDensityPositive && valid;
 		}
 	}
 
@@ -797,7 +938,8 @@ void HydroSystem<problem_t>::ComputeRhsFromFluxes(amrex::MultiFab &rhs_mf, std::
 
 template <typename problem_t>
 void HydroSystem<problem_t>::PredictStep(amrex::MultiFab const &consVarOld_mf, amrex::MultiFab &consVarNew_mf, amrex::MultiFab const &rhs_mf, const double dt,
-					 const int nvars, amrex::iMultiFab &redoFlag_mf)
+					 const int nvars, amrex::iMultiFab &redoFlag_mf, typename DustSystem<problem_t>::GrainMassBounds const &massBounds,
+					 amrex::MultiFab const *rhoA_mf)
 {
 	const BL_PROFILE("HydroSystem::PredictStep()");
 
@@ -805,10 +947,34 @@ void HydroSystem<problem_t>::PredictStep(amrex::MultiFab const &consVarOld_mf, a
 	auto const &rhs = rhs_mf.const_arrays();
 	auto consVarNew = consVarNew_mf.arrays();
 	auto redoFlag = redoFlag_mf.arrays();
+	const bool use_boris = (rhoA_mf != nullptr);
+	amrex::MultiArray4<const amrex::Real> rhoA_arrs;
+	if (use_boris) {
+		rhoA_arrs = rhoA_mf->const_arrays();
+	}
 
 	amrex::ParallelFor(consVarNew_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
 		for (int n = 0; n < nvars; ++n) {
 			consVarNew[bx](i, j, k, n) = consVarOld[bx](i, j, k, n) + dt * rhs[bx](i, j, k, n);
+		}
+		// Boris correction: the fluxes update (rho + rhoA) u and E + rhoA u^2 / 2, with rhoA frozen during the step.
+		// Convert the old state to these variables, add the fluxes, and convert back with the new density.
+		// A cell with rhoA = 0 keeps the plain update above, so it is bit-identical to a run without the correction.
+		if (use_boris && rhoA_arrs[bx](i, j, k) > 0.0) {
+			const double rhoA = rhoA_arrs[bx](i, j, k);
+			const double rho_old = consVarOld[bx](i, j, k, density_index);
+			const double rho_new = consVarNew[bx](i, j, k, density_index);
+			const double g_old = 1.0 + rhoA / rho_old;
+			double v_sq_old = 0.0;
+			double v_sq_new = 0.0;
+			for (int n = x1Momentum_index; n <= x3Momentum_index; ++n) {
+				const double mom_old = consVarOld[bx](i, j, k, n);
+				const double v_new = (g_old * mom_old + dt * rhs[bx](i, j, k, n)) / (rho_new + rhoA);
+				consVarNew[bx](i, j, k, n) = rho_new * v_new;
+				v_sq_old += (mom_old / rho_old) * (mom_old / rho_old);
+				v_sq_new += v_new * v_new;
+			}
+			consVarNew[bx](i, j, k, energy_index) += 0.5 * rhoA * (v_sq_old - v_sq_new);
 		}
 		// check if state is valid -- flag for re-do if not
 		if (!isStateValid(consVarNew[bx], i, j, k)) {
@@ -817,6 +983,9 @@ void HydroSystem<problem_t>::PredictStep(amrex::MultiFab const &consVarOld_mf, a
 			redoFlag[bx](i, j, k) = quokka::redoFlag::none;
 		}
 	});
+	if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
+		DustSystem<problem_t>::FlagInvalidGsdCells(consVarNew_mf, redoFlag_mf, massBounds);
+	}
 }
 
 template <typename problem_t>
@@ -1022,8 +1191,9 @@ void HydroSystem<problem_t>::FlattenShocks(amrex::MultiFab const &q_mf, amrex::M
 template <typename problem_t>
 template <typename DensityFloorFunc>
 void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex::Real const dustDensityFloor, amrex::Real const tempFloor,
-					   amrex::MultiFab &state_mf, std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf,
-					   amrex::Geometry const &geom, DensityFloorFunc const &density_floor_func)
+					   amrex::Real const massScalarFloor, amrex::MultiFab &state_mf,
+					   std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
+					   DensityFloorFunc const &density_floor_func)
 {
 	auto state = state_mf.arrays();
 	auto const &state_fc_x0 = state_fc_mf[0].const_arrays();
@@ -1063,10 +1233,10 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 
 				if (nscalars_ > 0) {
 					for (int n = 0; n < nscalars_; ++n) {
-						if (rho_new == 0.0) {
+						if (rho <= 0.0) {
 							state[bx](i, j, k, scalar0_index + n) = 0.0;
 						} else {
-							state[bx](i, j, k, scalar0_index + n) *= rho / rho_new;
+							state[bx](i, j, k, scalar0_index + n) *= rho_new / rho;
 						}
 					}
 				}
@@ -1078,7 +1248,7 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 			amrex::Real sp_sum = 0.0;
 			for (int idx = 0; idx < nmscalars_; ++idx) {
 				if (state[bx](i, j, k, scalar0_index + idx) < 0.0) {
-					state[bx](i, j, k, scalar0_index + idx) = network_rp::small_x * rho_new;
+					state[bx](i, j, k, scalar0_index + idx) = massScalarFloor * rho_new;
 				}
 				// get sum to renormalize
 				sp_sum += state[bx](i, j, k, scalar0_index + idx);
@@ -1093,9 +1263,9 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 			}
 		}
 
-		// Enforce dust density floor
+		// Enforce the dust density floor only for non-GSD dust.
 		amrex::Real const dust_floor = dustDensityFloor;
-		if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
+		if constexpr (Physics_Traits<problem_t>::is_dust_enabled && !Physics_Traits<problem_t>::is_dust_gsd_enabled) {
 			for (int g = 0; g < Physics_Traits<problem_t>::nDustGroups; ++g) {
 				amrex::Real dust_rho = state[bx](i, j, k, dustDensity_index + g * numDustVars_);
 				if (dust_rho < dust_floor) {
@@ -1218,12 +1388,68 @@ void HydroSystem<problem_t>::AddInternalEnergyPdV(amrex::MultiFab &rhs_mf, amrex
 }
 
 template <typename problem_t>
+void HydroSystem<problem_t>::ConvertBorisVariables(amrex::MultiFab &consVar_mf, amrex::MultiFab const &rhoA_mf, const bool to_boris)
+{
+	auto consVar = consVar_mf.arrays();
+	auto const &rhoA_arrs = rhoA_mf.const_arrays();
+
+	amrex::ParallelFor(consVar_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+		const double rhoA = rhoA_arrs[bx](i, j, k);
+		if (rhoA == 0.0) {
+			return; // nothing to convert; skipping avoids the rounding of rho * (m / rho)
+		}
+		const double rho = consVar[bx](i, j, k, density_index);
+		double v_sq = 0.0;
+		for (int n = x1Momentum_index; n <= x3Momentum_index; ++n) {
+			// velocity from rho u (to_boris) or from (rho + rhoA) u
+			const double v = consVar[bx](i, j, k, n) / (to_boris ? rho : (rho + rhoA));
+			consVar[bx](i, j, k, n) = (to_boris ? (rho + rhoA) : rho) * v;
+			v_sq += v * v;
+		}
+		consVar[bx](i, j, k, energy_index) += (to_boris ? 0.5 : -0.5) * rhoA * v_sq;
+	});
+}
+
+template <typename problem_t>
+void HydroSystem<problem_t>::ApplyBorisToSource(amrex::MultiFab &consVar_mf, amrex::MultiFab const &consOld_mf, amrex::MultiFab const &rhoA_mf)
+{
+	auto consVar = consVar_mf.arrays();
+	auto const &consOld = consOld_mf.const_arrays();
+	auto const &rhoA_arrs = rhoA_mf.const_arrays();
+
+	amrex::ParallelFor(consVar_mf, [=] AMREX_GPU_DEVICE(int bx, int i, int j, int k) noexcept {
+		const double rhoA = rhoA_arrs[bx](i, j, k);
+		if (rhoA == 0.0) {
+			return;
+		}
+		const double rho0 = consOld[bx](i, j, k, density_index);
+		const double rho = consVar[bx](i, j, k, density_index);
+		bool changed = (rho != rho0);
+		for (int n = x1Momentum_index; n <= x3Momentum_index; ++n) {
+			changed = changed || (consVar[bx](i, j, k, n) != consOld[bx](i, j, k, n));
+		}
+		if (!changed) {
+			return;
+		}
+		double ke_src = 0.0; // kinetic energy of the momentum the source gave
+		double ke_new = 0.0; // kinetic energy of the momentum with the extra inertia
+		for (int n = x1Momentum_index; n <= x3Momentum_index; ++n) {
+			const double m_src = consVar[bx](i, j, k, n);
+			const double m0 = consOld[bx](i, j, k, n);
+			const double m_new = rho * quokka::boris::SourceVelocity(m0 / rho0, rho0, rho, m_src - m0, rhoA);
+			ke_src += 0.5 * m_src * m_src / rho;
+			ke_new += 0.5 * m_new * m_new / rho;
+			consVar[bx](i, j, k, n) = m_new;
+		}
+		consVar[bx](i, j, k, energy_index) += ke_new - ke_src;
+	});
+}
+
+template <typename problem_t>
 void HydroSystem<problem_t>::SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::Array<amrex::MultiFab, AMREX_SPACEDIM> &faceVar_mf)
 {
 	// sync internal energy and total energy
 	// this step must be done as an operator-split step after *each* RK stage
-
-	const amrex::Real eta = 1.0e-3; // dual energy parameter 'eta'
 
 	auto consVar = consVar_mf.arrays();
 	auto faceVar_x = faceVar_mf[0].const_arrays();
@@ -1268,8 +1494,7 @@ void HydroSystem<problem_t>::SyncDualEnergy(amrex::MultiFab &consVar_mf, amrex::
 		amrex::Real const Eint_cons = Etot - Ekin - Emag;
 
 		// Li et al. sync method
-		// replace Eint with Eint_cons == (Etot - Ekin) if (Eint_cons / E) > eta
-		if (Eint_cons > eta * Etot) {
+		if (isInternalEnergyReliable(Eint_cons, Etot)) {
 			consVar[bx](i, j, k, internalEnergy_index) = Eint_cons;
 		} else { // non-conservative sync
 			consVar[bx](i, j, k, internalEnergy_index) = Eint_aux;
@@ -1292,7 +1517,8 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 					   amrex::MultiFab const &x1RightState_mf, amrex::MultiFab const &x1LeftState_bfield_mf,
 					   amrex::MultiFab const &x1RightState_bfield_mf, amrex::MultiFab const &primVar_mf, const amrex::Real K_visc,
 					   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> dx, const amrex::Real shearViscosity, const amrex::Real bulkViscosity,
-					   amrex::MultiFab *x1FSpds_mf, amrex::MultiFab const *x1ConsVar_fc_mf, const int nghost_vel)
+					   amrex::MultiFab *x1FSpds_mf, amrex::MultiFab const *x1ConsVar_fc_mf, const int nghost_vel,
+					   amrex::MultiFab const *rhoA_mf)
 {
 
 	// By convention, the interfaces are defined on the left edge of each
@@ -1316,6 +1542,13 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 			x1FSpds_in = (*x1FSpds_mf).arrays();
 		}
 		x1ConsVar_fc_in = (*x1ConsVar_fc_mf).const_arrays();
+	}
+
+	// extra inertia of the Boris correction (cell-centered, frozen during the time step)
+	const bool use_boris = (rhoA_mf != nullptr);
+	amrex::MultiArray4<const amrex::Real> rhoA_in;
+	if (use_boris) {
+		rhoA_in = rhoA_mf->const_arrays();
 	}
 
 	// Include ghost cells when computing face velocities
@@ -1345,6 +1578,15 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 		quokka::Array4View<amrex::Real, DIR> x1FaceVel(x1FaceVel_in[bx]);
 
 		auto [i, j, k] = quokka::reorderMultiIndex<DIR>(i_in, j_in, k_in);
+
+		// Boris correction: each side of a face uses the extra inertia of its own cell
+		double rhoA_L = 0.0;
+		double rhoA_R = 0.0;
+		if (use_boris) {
+			quokka::Array4View<const amrex::Real, DIR> rhoA(rhoA_in[bx]);
+			rhoA_L = rhoA(i - 1, j, k);
+			rhoA_R = rhoA(i, j, k);
+		}
 
 		// gather left- and right- state variables
 
@@ -1401,6 +1643,13 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 
 			cs_L = cs_iso_;
 			cs_R = cs_iso_;
+
+			// total and auxiliary internal energy are not evolved under an isothermal EOS;
+			// zero them here so the Riemann solvers never see NaN placeholders
+			E_L = 0.0;
+			E_R = 0.0;
+			Eint_L = 0.0;
+			Eint_R = 0.0;
 		} else {
 			if constexpr (reconstruct_eint) {
 				// compute pressure from specific internal energy
@@ -1548,14 +1797,16 @@ void HydroSystem<problem_t>::ComputeFluxes(amrex::MultiFab &x1Flux_mf, amrex::Mu
 		} else if constexpr (RIEMANN == RiemannSolver::LLF_MHD) {
 			quokka::Array4View<amrex::Real, DIR> x1FSpds(x1FSpds_ref);
 			auto [F_canonical_tmp, fspd_m, fspd_p] =
-			    quokka::Riemann::LLF_MHD<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1);
+			    quokka::Riemann::LLF_MHD<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, rhoA_L, rhoA_R);
 			F_canonical = F_canonical_tmp;
 			x1FSpds(i, j, k, 0) = fspd_m;
 			x1FSpds(i, j, k, 1) = fspd_p;
 		} else if constexpr (RIEMANN == RiemannSolver::HLLD) {
 			quokka::Array4View<amrex::Real, DIR> x1FSpds(x1FSpds_ref);
 			auto [F_canonical_tmp, fspd_m, fspd_p] =
-			    quokka::Riemann::HLLD<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, dw);
+			    (rhoA_L > 0.0 || rhoA_R > 0.0)
+				? quokka::Riemann::HLLD_Boris<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, dw, rhoA_L, rhoA_R)
+				: quokka::Riemann::HLLD<problem_t, nscalars_, nmscalars_, nHydroScalars_>(sL, sR, gamma_, bx1, dw);
 			F_canonical = F_canonical_tmp;
 			x1FSpds(i, j, k, 0) = fspd_m;
 			x1FSpds(i, j, k, 1) = fspd_p;

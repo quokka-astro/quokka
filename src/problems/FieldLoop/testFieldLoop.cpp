@@ -1,7 +1,6 @@
-//==============================================================================
-// Copyright 2025 Ben Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testFieldLoop.cpp
 /// \brief
 ///   This problem is based on the test described here:
@@ -24,8 +23,7 @@
 #include "physics_info.hpp"
 #include "util/BC.hpp"
 
-struct FieldLoop {
-};
+struct FieldLoop {};
 
 AMREX_ENUM(RefineOn, Region, MagneticEnergy); // NOLINT
 
@@ -35,6 +33,7 @@ template <> struct quokka::EOS_Traits<FieldLoop> {
 };
 
 template <> struct Physics_Traits<FieldLoop> : DefaultPhysicsTraits {
+	static constexpr UnitSystem unit_system = UnitSystem::CONSTANTS;
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr bool is_mhd_enabled = true;
 };
@@ -165,9 +164,9 @@ template <> void QuokkaSimulation<FieldLoop>::refineGrid(int lev, amrex::TagBoxA
 				}
 			});
 		} else if (refine_based_on == RefineOn::MagneticEnergy) {
-			// refine on magnetic energy density
+			// refine where |B| is at least half the loop's interior field strength A
 			constexpr int idx = Physics_Indices<FieldLoop>::mhdFirstIndex;
-			amrex::Real const threshold = 0.5 * A * A;
+			amrex::Real const threshold = 0.5 * (0.5 * A) * (0.5 * A);
 			amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
 				const amrex::Real bx = 0.5 * (Bx_fc(i, j, k, idx) + Bx_fc(i + 1, j, k, idx));
 				const amrex::Real by = 0.5 * (By_fc(i, j, k, idx) + By_fc(i, j + 1, k, idx));
@@ -247,6 +246,25 @@ auto problem_main() -> int
 	const double advection_angle_rad = advection_angle_deg * M_PI / 180.0;
 	advection_vx = std::sin(advection_angle_rad);
 	advection_vy = std::cos(advection_angle_rad);
+
+	// advection speed in the x1-x2 plane is 1 by construction (sin^2 + cos^2 = 1); one period is one
+	// domain-diagonal length of travel. This exactly returns the loop to its starting position only at
+	// the default advection_angle_deg (chosen so vx/vy = Lx/Ly); at any other angle, num_periods is just
+	// a normalised run-duration unit, not a guarantee that the loop retraces itself.
+	double num_periods = 1.0;
+	pp.query("num_periods", num_periods);
+	if (!std::isfinite(num_periods) || num_periods <= 0.0) {
+		amrex::Abort("setup.num_periods must be finite and > 0.");
+	}
+	{
+		double unused_stop_time = 0.0;
+		if (amrex::ParmParse const pp_root; pp_root.query("stop_time", unused_stop_time) != 0) {
+			amrex::Abort("stop_time is set explicitly, which will override setup.num_periods (see "
+				     "AMRSimulation::rereadRuntimeParameters()). Remove stop_time and use setup.num_periods instead.");
+		}
+	}
+	const double domain_diagonal = std::hypot(sim.geom[0].ProbLength(0), sim.geom[0].ProbLength(1));
+	sim.stopTime_ = num_periods * domain_diagonal;
 
 	// default the region's z-bounds to the full domain, matching the prior (z-unbounded) behavior
 	if (pp.query("region_lo_z", region_lo_z) == 0) {

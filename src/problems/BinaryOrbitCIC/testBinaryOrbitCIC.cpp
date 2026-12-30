@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testBinaryOrbitCIC.cpp
 /// \brief Defines a test problem for a binary orbit.
 ///
@@ -29,8 +27,7 @@
 #include "AMReX_REAL.H"
 #include "QuokkaSimulation.hpp"
 
-struct BinaryOrbit {
-};
+struct BinaryOrbit {};
 
 static bool do_split_particles = false;	    // NOLINT
 static int split_factor = 8;		    // NOLINT

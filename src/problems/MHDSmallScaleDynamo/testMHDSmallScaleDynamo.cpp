@@ -1,7 +1,6 @@
-//==============================================================================
-// Copyright 2026 Neco Kriel.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testMHDSmallScaleDynamo.cpp
 /// \brief Small Scale Dynamo simulation.
 ///
@@ -20,8 +19,7 @@
 #include "AMReX_REAL.H"
 #include <cmath>
 
-struct MHDSmallScaleDynamo {
-};
+struct MHDSmallScaleDynamo {};
 
 // isothermal EOS: pressure = cs^2 * rho (no thermal energy equation)
 template <> struct quokka::EOS_Traits<MHDSmallScaleDynamo> {

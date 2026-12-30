@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testGravRadParticle3D.cpp
 /// \brief Defines a 3D test problem for radiating particles with gravity.
 ///
@@ -21,8 +24,7 @@
 #include "radiation/radiation_system.hpp"
 #include "util/BC.hpp"
 
-struct ParticleProblem {
-};
+struct ParticleProblem {};
 
 constexpr int nGroups_ = 1;
 

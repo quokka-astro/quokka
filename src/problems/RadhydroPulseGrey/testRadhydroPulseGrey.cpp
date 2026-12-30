@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadhydroPulseGrey.cpp
 /// \brief Defines a test problem for radiation in the diffusion regime with advection in medium with variable opacity under grey approximation.
 ///
@@ -16,10 +19,8 @@
 #include <format>
 #include <fstream>
 
-struct PulseProblem {
-}; // dummy type to allow compile-type polymorphism via template specialization
-struct AdvPulseProblem {
-};
+struct PulseProblem {}; // dummy type to allow compile-type polymorphism via template specialization
+struct AdvPulseProblem {};
 
 constexpr double T_lo = 1.0e7; // K (temperature)
 constexpr double T_hi = 2.0e7; // K (temperature)

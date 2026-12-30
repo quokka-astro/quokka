@@ -2,8 +2,8 @@
 
 set -e
 
-if [[ ! -d ".github" ]] || [[ ! -d ".ci" ]] || [[ ! -d "src" ]]; then
-	echo "Error: run this from the Quokka repository root (missing .github, .ci, or src)"
+if [[ ! -d ".github" ]] || [[ ! -d "src" ]]; then
+	echo "Error: run this from the Quokka repository root (missing .github or src)"
 	exit 1
 fi
 

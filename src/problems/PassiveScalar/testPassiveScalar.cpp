@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testPassiveScalar.cpp
 /// \brief Defines a test problem for a contact wave.
 ///
@@ -26,8 +24,7 @@
 
 using amrex::Real;
 
-struct ScalarProblem {
-};
+struct ScalarProblem {};
 
 template <> struct quokka::EOS_Traits<ScalarProblem> {
 	static constexpr double gamma = 1.4;
@@ -35,6 +32,7 @@ template <> struct quokka::EOS_Traits<ScalarProblem> {
 };
 
 template <> struct Physics_Traits<ScalarProblem> : DefaultPhysicsTraits {
+	static constexpr UnitSystem unit_system = UnitSystem::CONSTANTS;
 	// cell-centred
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr int numPassiveScalars = numMassScalars + 1; // number of passive scalars

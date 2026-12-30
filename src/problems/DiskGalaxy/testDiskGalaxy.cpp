@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2024 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testDiskGalaxy.cpp
 /// \brief Defines a simulation using disk galaxy initial conditions.
 ///
@@ -27,7 +25,6 @@
 
 #include "QuokkaSimulation.hpp"
 #include "SimulationData.hpp"
-#include "fundamental_constants.H"
 #include "hydro/EOS.hpp"
 #include "hydro/hydro_system.hpp"
 #include "math/interpolate.hpp"
@@ -37,6 +34,7 @@
 #include "physics_info.hpp"
 #include "util/BC.hpp"
 #include "util/DataTable.hpp"
+#include "util/fundamental_constants.hpp"
 
 namespace
 {
@@ -44,8 +42,7 @@ constexpr double keV_in_ergs = 1000.0 * C::ev2erg; // ergs == 1 keV
 constexpr double seconds_per_year = 3.15576e7;
 } // namespace
 
-struct DiskGalaxy {
-};
+struct DiskGalaxy {};
 
 static_assert(AMREX_SPACEDIM == 3, "DiskGalaxy problem requires AMREX_SPACEDIM == 3.");
 

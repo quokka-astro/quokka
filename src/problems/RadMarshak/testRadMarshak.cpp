@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadMarshak.cpp
 /// \brief Defines a test problem for radiation in the diffusion regime.
 ///
@@ -23,8 +21,7 @@
 #include "QuokkaSimulation.hpp"
 #include "util/fextract.hpp"
 
-struct SuOlsonProblem {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct SuOlsonProblem {}; // dummy type to allow compile-type polymorphism via template specialization
 
 // Su & Olson (1997) parameters
 constexpr double eps_SuOlson = 1.0;

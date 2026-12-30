@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testDustDamping.cpp
 /// \brief Defines a test problem for dust drag
 ///
@@ -69,8 +72,7 @@ auto v_dust1_analytic(double t) -> double;
 auto v_dust2_analytic(double t) -> double;
 auto E_gas_analytic(double t) -> double;
 
-struct DustDamping {
-};
+struct DustDamping {};
 
 template <> struct SimulationData<DustDamping> {
 	std::vector<double> t_vec_;
@@ -90,7 +92,6 @@ constexpr double rho = 1.0;
 constexpr double v0 = 1.0;
 constexpr double Egas0 = P_INITIAL / (quokka::EOS_Traits<DustDamping>::gamma - 1.0) + 0.5 * rho * v0 * v0;
 constexpr double Egas0_internal = P_INITIAL / (quokka::EOS_Traits<DustDamping>::gamma - 1.0);
-constexpr int numDustVars = Physics_NumVars::numDustVarsPerGroup;
 
 template <> struct Physics_Traits<DustDamping> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
@@ -103,9 +104,10 @@ template <> struct Physics_Traits<DustDamping> : DefaultPhysicsTraits {
 	static constexpr double radiation_constant = 1.0;
 };
 
+constexpr int numDustVars = Physics_Indices<DustDamping>::numDustVarsPerGroup;
+
 template <>
-AMREX_GPU_HOST_DEVICE auto DustSources<DustDamping>::ComputeReciprocalStoppingTime(amrex::Real /*rho_g*/, amrex::GpuArray<amrex::Real, nDustGroups_> /*rho_d*/,
-										   amrex::GpuArray<amrex::Real, nDustGroups_> /*rel_vel_mag*/, double /*cs*/)
+AMREX_GPU_HOST_DEVICE auto DustSources<DustDamping>::ComputeReciprocalStoppingTime(DustCoefficientState const & /*state*/)
     -> amrex::GpuArray<amrex::Real, nDustGroups_>
 {
 	amrex::GpuArray<amrex::Real, 2> alpha{};

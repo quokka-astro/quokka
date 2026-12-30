@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testParticleAccretion.cpp
 /// \brief Defines a test problem for Bondi-Hoyle accretion.
 
@@ -10,12 +13,12 @@
 #include "AMReX_ParmParse.H"
 #include "QuokkaSimulation.hpp"
 #include "SimulationData.hpp"
-#include "fundamental_constants.H"
 #include "hydro/EOS.hpp"
 #include "hydro/hydro_system.hpp"
 #include "math/interpolate.hpp"
 #include "util/BC.hpp"
 #include "util/fextract.hpp"
+#include "util/fundamental_constants.hpp"
 #include <format>
 #include <gcem.hpp>
 
@@ -30,8 +33,7 @@ constexpr bool particle_in_cell_center = true; // NOLINT
 bool return_1_at_fail = false;		       // NOLINT
 std::string sink_file = "../inputs/sink.txt";  // NOLINT
 
-struct AccretionProblem {
-};
+struct AccretionProblem {};
 
 // In this test, r_B = 0.1214 pc. Ball radius is R = 32 r_B, box half-size is 2 R = 64 r_B = 7.7696 pc = 2.397448054e+19 cm
 

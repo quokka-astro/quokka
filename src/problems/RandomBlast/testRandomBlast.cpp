@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRandomBlast.cpp
 /// \brief Implements the random blast problem with particles, self-gravity, and Grackle cooling.
 ///
@@ -12,17 +10,16 @@
 #include <format>
 
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
 #include "physics_info.hpp"
 #include "util/fextract.hpp"
+#include "util/fundamental_constants.hpp"
 
 #ifdef HAVE_PYTHON
 #include "util/matplotlibcpp.h"
 #endif
 
-struct RandomBlast {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct RandomBlast {}; // dummy type to allow compile-type polymorphism via template specialization
 
 constexpr double m_H = C::m_p + C::m_e;	     // mass of hydrogen atom
 constexpr double seconds_per_year = 3.154e7; // seconds per year

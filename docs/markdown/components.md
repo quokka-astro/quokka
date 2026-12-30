@@ -13,10 +13,11 @@ Defined in `src/physics_numVars.hpp`. Holds hard-coded variable counts per modul
 | --------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `numHydroVars`        | 6                                     | Conserved hydro variables: density, 3 momenta, total energy, internal energy                        |
 | `numRadVarsPerGroup`  | 4                                     | Radiation variables per photon group: energy density, 3 flux components                             |
-| `numDustVarsPerGroup` | 4                                     | Dust variables per dust group: density, 3 momenta                                                   |
 | `numMHDVars_per_dim`  | 1                                     | Face-centred MHD variables per spatial dimension (the magnetic field component normal to that face) |
 | `numMHDVars_tot`      | `AMREX_SPACEDIM * numMHDVars_per_dim` | Total face-centred MHD variables across all dimensions                                              |
 
+
+The number of dust variables depends on whether GSD is enabled, so it is defined by `Physics_Indices<problem_t>::numDustVarsPerGroup`: four without GSD and five with GSD.
 
 ### `Physics_Traits<problem_t>`
 
@@ -25,9 +26,10 @@ Defined in `src/physics_info.hpp`. User-specialized per problem to enable/disabl
 
 | Field                                                                           | Meaning                                                                             |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `is_hydro_enabled`                                                              | Enable hydrodynamics                                                                |
+| `is_hydro_enabled`                                                              | Advect the gas with the hydro solver. When `false`, the gas state is still allocated and Strang-split sources still act on it, but it is not advected (see below) |
 | `is_radiation_enabled`                                                          | Enable radiation transport                                                          |
 | `is_dust_enabled`                                                               | Enable dust dynamics                                                                |
+| `is_dust_gsd_enabled` | Enable grain-size evolution; requires dust dynamics |
 | `is_mhd_enabled`                                                                | Enable MHD (face-centred magnetic fields)                                           |
 | `is_self_gravity_enabled`                                                       | Enable self-gravity                                                                 |
 | `numMassScalars`                                                                | Number of mass scalars (advected proportional to density)                           |
@@ -67,15 +69,16 @@ Notes:
 - `Hydro + chemistry` is tested by `PrimordialChem` and `PopIII`.
 - `MHD + radiation` is tested by `RadhydroPulseMGconst` (Problem 3: `MGproblemMHD`, a multigroup advecting radiation pulse with a constant background magnetic field). The combination is 3D-only because MHD requires `AMREX_SPACEDIM == 3`.
 - `MHD + cooling` is exercised by the `SN` problem with `is_mhd_enabled = true` and `cooling.enabled = 1`.
-- `Hydro + photoionization` is tested by `DTypeFront`, `StromgrenSphere`, and `OneZonePhotoionization`.
-- `Radiation + photoionization` is tested by `DTypeFront` and `StromgrenSphere` — photoionization requires `is_radiation_enabled = true`.
-- `Cooling + photoionization` is explicitly forbidden: both modules compute H thermochemistry (photoheating, recombination cooling, collisional ionization cooling), so enabling both simultaneously double-counts those rates. Quokka aborts at startup if `cooling.enabled = 1` and `photochemistry.enabled = 1` are set together. See `docs/markdown/photoionization.md §4.1`.
+- `Hydro + photoionization` is tested by `DTypeFront_JAFF` and `DTypeFront_1D`.
+- `Radiation + photoionization` is tested by `DTypeFront_JAFF` and `StromgrenSphere` — photoionization requires `is_radiation_enabled = true`.
+- `Cooling + photoionization` is explicitly forbidden: both modules compute H thermochemistry (photoheating, recombination cooling, collisional ionization cooling), so enabling both simultaneously double-counts those rates. Quokka aborts at startup if a problem with photochemistry (`Microphysics_Traits<P>::photochemistry`) sets `cooling.enabled = 1`. See `docs/markdown/photoionization.md §4.1`.
 - `Hydro + particles` is exercised by problems such as `BinaryOrbitCIC`, `ParticleSink*`, `ParticleSF`, `ParticleRadiation`, `RandomBlast`, and `SN`.
 - `MHD + particles` is exercised by `DiskGalaxy`, `ParticleAccretion`, `ParticleCreation`, `ParticleSink`, and `ParticleSinkFormation`.
 - `Radiation + particles` is exercised by `ParticleRadiation` and `GravRadParticle3D`.
 - `Cooling + particles` is exercised by `ParticleSF`, `TallBoxSf`, `RandomBlast`, and `DiskGalaxy` through their input files.
-- `Hydro + dust` is exercised by the dust dynamics problems `DustAdvection*`, `DustDamping*`, `DustSoundwave`, and `DustyShock`.
-- `MHD + dust` is exercised by charged-dust and dust-MHD problems including `DustDampedGyromotion`, `DustDampingMHDZeroB`, `DustHallPedersenDrift`, `DustLorentzShock`, `DustMagnetizedRDI`, `DustyAlfvenWave`, and `DustyOrszagTang`.
+- `Hydro + dust` is exercised by the dust dynamics problems `DustAdvection*`, `DustDamping`, `DustDampingIteration`, `DustSoundwave`, and `DustyShock`.
+- `MHD + dust` is exercised by charged-dust and dust-MHD problems including `DustDampedGyromotion`, `DustDampingAndDriftMHD`, `DustDampingMHDZeroB`, `DustLorentzShock`, `DustMagnetizedRDI`, `DustyAlfvenWave`, and `DustyOrszagTang`.
+- `is_hydro_enabled = false` switches off advection only. The gas state is always allocated, and each step still applies the first Strang-split half-step (dust drag and the optional Lorentz force, cooling, chemistry, turbulence driving, conduction and `addStrangSplitSources()`), copies the state old→new in place of the RK2 update, and applies the second Strang-split half-step. Hydro floors, self-gravity (both the gas density in the Poisson source and the gravitational kick on the gas) and radiation coupling act on the gas as usual. The hydro CFL condition and tracer-particle advection are skipped, so if no other enabled module (radiation, particles) constrains the timestep, `constant_dt` or `max_dt` must be set in the input file; otherwise Quokka aborts with `No enabled physics module constrains the timestep!`.
 
 
 ## Cell-centred state vector layout
@@ -89,7 +92,6 @@ Defined in `src/physics_info.hpp`. Computes starting indices and total component
 
 | Constant            | Definition                                                             | Meaning                                                                      |
 | ------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `nvarTotal_cc_adv`  | 1                                                                      | Number of cc variables for a pure advection problem (no hydro, no radiation) |
 | `nvarTotal_cc`      | (see below)                                                            | Total number of cell-centred components in the state vector                  |
 | `hydroFirstIndex`   | 0                                                                      | Starting index of hydro variables                                            |
 | `pscalarFirstIndex` | `numHydroVars` (= 6)                                                   | Starting index of passive scalars                                            |
@@ -102,8 +104,9 @@ Defined in `src/physics_info.hpp`. Computes starting indices and total component
 
 **`nvarTotal_cc` calculation:**
 
-- If neither hydro nor radiation is enabled: `nvarTotal_cc = nvarTotal_cc_adv` (= 1, for pure advection).
-- Otherwise: `nvarTotal_cc = numHydroVars + numPassiveScalars + numDustVarsPerGroup * nDustGroups * is_dust_enabled + numRadVarsPerGroup * nGroups * is_radiation_enabled`.
+`nvarTotal_cc = numHydroVars + numPassiveScalars + numDustVarsPerGroup * nDustGroups * is_dust_enabled + numRadVarsPerGroup * nGroups * is_radiation_enabled`.
+
+The hydro variables are always allocated, independent of `is_hydro_enabled` (which only controls advection), so passive scalars and dust always have a gas state to live in.
 
 ## Cell-centred component map
 
@@ -144,7 +147,7 @@ Here, `Nms = numMassScalars` and `Nps = numPassiveScalars`.
 
 ### Dust block (`numDustVarsPerGroup * nDustGroups` variables, starting at `dustFirstIndex`)
 
-Only present when `is_dust_enabled = true`. For each dust group `g` (0-indexed):
+Only present when `is_dust_enabled = true`. `Physics_Indices<problem_t>::numDustVarsPerGroup` is 4 without GSD and 5 with GSD. Each GSD group is a grain-size bin. For each dust group `g` (0-indexed):
 
 
 | Offset within group | Name                   | Quantity        |
@@ -153,9 +156,10 @@ Only present when `is_dust_enabled = true`. For each dust group `g` (0-indexed):
 | 1                   | `x1DustMomentum_index` | Dust x-momentum |
 | 2                   | `x2DustMomentum_index` | Dust y-momentum |
 | 3                   | `x3DustMomentum_index` | Dust z-momentum |
+| 4 | `dustNumberDensity_index` | Grain number density (GSD only) |
 
 
-Variables for group `g` start at `dustFirstIndex + g * numDustVarsPerGroup`.
+Variables for group `g` start at `dustFirstIndex + g * numDustVarsPerGroup`. The named dust indices refer to the first group; add `g * numDustVarsPerGroup` to access group `g`. The number-density index is used only when GSD is enabled.
 
 ### Radiation block (`numRadVarsPerGroup * nGroups` variables, starting at `radFirstIndex`)
 

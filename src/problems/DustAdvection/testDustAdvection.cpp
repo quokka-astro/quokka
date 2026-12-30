@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testDustAdvection.cpp
 /// \brief Defines a test problem for dust transport with drag force
 ///
@@ -9,8 +12,7 @@
 #include "util/matplotlibcpp.h"
 #endif
 
-struct DustAdvection {
-};
+struct DustAdvection {};
 
 constexpr double initial_Egas = 1.0e-9;
 constexpr double rho = 1.0;

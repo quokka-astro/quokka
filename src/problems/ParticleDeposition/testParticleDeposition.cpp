@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// Test particle deposition utilities for per-species particle deposition.
 
 #include <cmath>
@@ -16,8 +19,7 @@
 #include "particles/particle_types.hpp"
 #include "physics_info.hpp"
 
-struct ParticleDepositionProblem {
-};
+struct ParticleDepositionProblem {};
 
 template <> struct Particle_Traits<ParticleDepositionProblem> : DefaultParticleTraits {
 #if AMREX_SPACEDIM == 3

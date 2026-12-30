@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadhydroUniformAdvecting.cpp
 /// \brief Defines a test problem for radiation advection in a uniform medium with grey radiation.
 ///
@@ -16,8 +19,7 @@
 #include <format>
 #include <fstream>
 
-struct PulseProblem {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct PulseProblem {}; // dummy type to allow compile-type polymorphism via template specialization
 
 constexpr double c = 1.0e8;
 // model 0

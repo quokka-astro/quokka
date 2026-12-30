@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadMarshakDust.cpp
 /// \brief Defines a test Marshak wave problem with weak coupling between dust and gas.
 ///
@@ -19,8 +17,7 @@
 #include "util/valarray.hpp"
 #include <format>
 
-struct MarshakProblem {
-};
+struct MarshakProblem {};
 
 AMREX_GPU_MANAGED double kappa1 = 1.0e10; // dust opacity at IR. NOLINT
 AMREX_GPU_MANAGED double kappa2 = 1.0;	  // dust opacity at FUV. NOLINT
@@ -70,7 +67,7 @@ template <> struct RadSystem_Traits<MarshakProblem> {
 	static constexpr double Erad_floor = erad_floor;
 	static constexpr int beta_order = 0;
 	static constexpr double energy_unit = 1.0;
-	static constexpr amrex::GpuArray<double, n_group_ + 1> radBoundaries = radBoundaries_;
+	static constexpr amrex::GpuArray<double, n_group_ + 1> thermalRadBoundaries = radBoundaries_;
 	static constexpr OpacityModel opacity_model = opacity_model_;
 };
 

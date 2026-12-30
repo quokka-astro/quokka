@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadhydroShockCGS.cpp
 /// \brief Defines a test problem for a radiative shock.
 ///
@@ -26,8 +24,7 @@
 #include "util/BC.hpp"
 #include "util/fextract.hpp"
 
-struct ShockProblem {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct ShockProblem {}; // dummy type to allow compile-type polymorphism via template specialization
 
 // parameters taken from Section 9.5 of Skinner et al. (2019)
 // [The Astrophysical Journal Supplement Series, 241:7 (27pp), 2019 March]

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testParticleSinkFormation.cpp
 /// \brief Defines a test problem for sink particle formation.
 ///
@@ -13,17 +16,16 @@
 #include <format>
 
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "hydro/hydro_system.hpp"
 #include "particles/particle_types.hpp"
 #include "util/BC.hpp"
+#include "util/fundamental_constants.hpp"
 
 #ifdef HAVE_PYTHON
 #include "util/matplotlibcpp.h"
 #endif
 
-struct SinkProblem {
-};
+struct SinkProblem {};
 
 constexpr double M_sol = C::M_solar;
 constexpr double mu = 1.0 * C::m_p;

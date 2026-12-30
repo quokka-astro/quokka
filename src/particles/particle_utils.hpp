@@ -1,10 +1,13 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #ifndef PARTICLE_UTILS_HPP_
 #define PARTICLE_UTILS_HPP_
 
 #include "AMReX_MultiFab.H"
-#include "fundamental_constants.H"
 #include "math/FastMath.hpp"
 #include "particles/particle_types.hpp"
+#include "util/fundamental_constants.hpp"
 
 namespace quokka::ParticleUtils
 {
@@ -217,6 +220,36 @@ inline void roundoffMultiFab(amrex::MultiFab &mf)
 			}
 		}
 	});
+}
+
+// Zero every real component from first_comp onwards for all particles in the container.
+//
+// InitFromAsciiFile() only writes the nreal_extra components present in the file and leaves the
+// rest of each particle's real data indeterminate. Accumulator components such as the sink-particle
+// angular momentum are updated with += during accretion, so reading them before they are written
+// yields whatever the underlying (host or device) allocation last held. Call this immediately after
+// InitFromAsciiFile() with first_comp = nreal_extra.
+template <typename ContainerType> void zeroRealComponentsFrom(ContainerType *container, const int first_comp)
+{
+	using PType = typename ContainerType::ParticleType;
+	if (first_comp >= PType::NReal) {
+		return;
+	}
+
+	for (int lev = 0; lev <= container->finestLevel(); ++lev) {
+		for (auto &kv : container->GetParticles(lev)) {
+			auto &particle_array = kv.second.GetArrayOfStructs();
+			const int np = particle_array.numParticles();
+			auto *pdata = particle_array().data();
+			amrex::ParallelFor(np, [=] AMREX_GPU_DEVICE(int i) {
+				auto &p = pdata[i]; // NOLINT
+				for (int n = first_comp; n < PType::NReal; ++n) {
+					p.rdata(n) = 0.0;
+				}
+			});
+		}
+	}
+	amrex::Gpu::streamSynchronize();
 }
 
 } // namespace quokka::ParticleUtils

@@ -1,0 +1,36 @@
+# Alfven pulse in a dense region next to a low-density, strongly magnetized region that sets the time step.
+# Adaptive Boris correction: the dense region runs ideal MHD, so the pulse moves at its ideal Alfven speed.
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 0.03125, 0.03125]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v = 0
+amr.n_cell = [256, 8, 8]
+amr.max_level = 0
+amr.max_grid_size = 256
+amr.blocking_factor = 8
+
+do_reflux = 0
+do_subcycle = 0
+plotfile_interval = -1
+checkpoint_interval = -1
+cfl = 0.3
+stop_time = 0.2
+max_timesteps = 100000
+
+hydro.rk_integrator_order = 2
+hydro.reconstruction_order = 3
+hydro.use_dual_energy = 0
+
+mhd.boris_correction = "adaptive"
+mhd.boris_speed = 2.0
+
+problem.setup = "pulse"
+problem.B0 = 1.0
+problem.cs = 0.1
+problem.rho_low = 0.01
+problem.x0 = 0.15
+problem.width = 0.03
+problem.eps = 1.0e-6
+problem.error_tol = 0.05
+problem.label = "pulse"

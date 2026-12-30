@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadDust.cpp
 /// \brief Defines a single-group test problem for gas-dust-radiation coupling in uniform medium.
 ///
@@ -7,18 +10,17 @@
 #endif
 #include "AMReX_Print.H"
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "math/interpolate.hpp"
 #include "physics_info.hpp"
 #include "radiation/radiation_system.hpp"
 #include "util/BC.hpp"
 #include "util/fextract.hpp"
+#include "util/fundamental_constants.hpp"
 #include <format>
 #include <fstream>
 #include <vector>
 
-struct DustProblem {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct DustProblem {}; // dummy type to allow compile-type polymorphism via template specialization
 
 // In this test, the hydro time step is dt = CFL * dx / (chat / 10) = 0.8 * (1/8) / (1e7 / 10) = 1e-8
 

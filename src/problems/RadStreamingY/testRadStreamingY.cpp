@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadStreamingY.cpp
 /// \brief Defines a test problem for radiation in the free-streaming regime.
 ///
@@ -19,8 +17,7 @@
 #include "util/fextract.hpp"
 #include <format>
 
-struct StreamingProblem {
-};
+struct StreamingProblem {};
 
 constexpr double initial_Erad = 1.0e-5;
 constexpr double initial_Egas = 1.0e-5;

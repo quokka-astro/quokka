@@ -1,7 +1,6 @@
-//==============================================================================
-// Copyright 2026 Neco Kriel.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testHydroShearWave.cpp
 /// \brief A single-mode transverse shear flow, decaying under physical shear viscosity.
 ///
@@ -17,8 +16,7 @@
 #include "QuokkaSimulation.hpp"
 #include "util/fextract.hpp"
 
-struct ShearWaveProblem {
-};
+struct ShearWaveProblem {};
 
 template <> struct quokka::EOS_Traits<ShearWaveProblem> {
 	static constexpr double gamma = 5. / 3.;
@@ -26,6 +24,7 @@ template <> struct quokka::EOS_Traits<ShearWaveProblem> {
 };
 
 template <> struct Physics_Traits<ShearWaveProblem> : DefaultPhysicsTraits {
+	static constexpr UnitSystem unit_system = UnitSystem::CONSTANTS;
 	// cell-centred
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr ViscosityModel viscosity_model = ViscosityModel::constant; // shear defaults to 0; no-op unless set

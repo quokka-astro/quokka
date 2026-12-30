@@ -43,3 +43,5 @@ do_subcycle = 0
 checkpoint_interval = -1
 plotfile_interval = -1
 derived_vars = "gpot"
+
+density_floor = 1e-28  # g cm^-3

@@ -1,0 +1,21 @@
+# Local GSD reconstruction, event, material-isolation and analytic time-integration checks.
+
+# Two-material isolation benchmark: speed unit 1 km/s, prescribed relative RMS=2.
+dust.gsd.material0.label = "silicate"
+dust.gsd.material0.rho_gr = 3.13
+dust.gsd.material0.bin_edges = [1.0, 2.0, 4.0, 8.0]
+dust.gsd.material0.v_coag = 0.0
+dust.gsd.material0.v_shat = 2.7
+
+dust.gsd.material1.label = "carbon"
+dust.gsd.material1.rho_gr = 2.25
+dust.gsd.material1.bin_edges = [0.5, 1.0, 2.0]
+dust.gsd.material1.v_coag = 0.0
+dust.gsd.material1.v_shat = 1.2
+
+# Q_D*=P1/(2*rho_gr), in velocity units (1 km/s)^2.
+dust.gsd.material0.specific_disruption_energy = 4.792332268370607
+dust.gsd.material1.specific_disruption_energy = 0.888888888888889
+
+dust.gsd.material0.unresolved_speed = 2.0
+dust.gsd.material1.unresolved_speed = 2.0

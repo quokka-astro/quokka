@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testStromgrenSphere.cpp
 /// \brief Defines a test problem for the static Stromgren sphere with no temperature dependence.
 ///
@@ -13,23 +11,29 @@
 #include "AMReX_REAL.H"
 #include "AMReX_Vector.H"
 #include "QuokkaSimulation.hpp"
-#include "fundamental_constants.H"
 #include "physics_info.hpp"
+#include "radiation/photochemistry.hpp"
 #include "radiation/radiation_system.hpp"
+#include "util/fundamental_constants.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
 
-#include "actual_eos_data.H"
-#include "burn_type.H"
-#include "eos.H"
-#include "extern_parameters.H"
-#include "network.H"
+#include "microphysics/burn_state.hpp"
+#include "microphysics/microphysics_traits.hpp"
+#include "networks/photoionization_H_caseB_handwritten/network.hpp"
 
-struct StromgrenSphere {
+struct StromgrenSphere {};
+
+template <> struct Microphysics_Traits<StromgrenSphere> : DefaultMicrophysicsTraits {
+	using Network = quokka::networks::PhotoionizationHCaseBHandwrittenNoFlux;
+	static constexpr bool photochemistry = true;
 };
+
+using Network = Microphysics_Traits<StromgrenSphere>::Network;
+using amrex::literals::operator""_rt;
 
 constexpr double c_hat = C::c_light / 1.0;
 constexpr double sigma_star_coeff = 1.5 / 16.0;
@@ -43,7 +47,7 @@ template <> struct quokka::EOS_Traits<StromgrenSphere> {
 template <> struct Physics_Traits<StromgrenSphere> : DefaultPhysicsTraits {
 	// cell-centred
 	static constexpr bool is_hydro_enabled = false;
-	static constexpr int numMassScalars = NumSpec;		     // number of mass scalars
+	static constexpr int numMassScalars = Network::NumSpec;	     // number of mass scalars
 	static constexpr int numPassiveScalars = numMassScalars + 0; // number of passive scalars
 	static constexpr bool is_radiation_enabled = true;
 	// face-centred
@@ -57,13 +61,13 @@ template <> struct RadSystem_Traits<StromgrenSphere> {
 	static constexpr double c_hat_over_c = c_hat / C::c_light;
 	static constexpr double Erad_floor = 1e-99;
 	static constexpr int beta_order = 0;
-	static constexpr auto ChemBands() { return ChemBandsHeader_; }
 };
 
 template <>
-void RadSystem<StromgrenSphere>::SetRadEnergySource(array_t &radEnergy, const amrex::Box &indexRange, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &dx,
-						    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &prob_lo,
-						    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &prob_hi, amrex::Real /*time*/)
+void RadSystem<StromgrenSphere>::AddRadSource(array_t &radEnergy, array_t & /*reducedFluxSource*/, const amrex::Box &indexRange,
+					      amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &dx,
+					      amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &prob_lo,
+					      amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &prob_hi, amrex::Real /*time*/)
 {
 	amrex::ParmParse const pp("stromgen");
 	amrex::Real Q = 1.0e49_rt;
@@ -160,12 +164,10 @@ auto integrate_radius(amrex::Real dt_target, amrex::Real Q, amrex::Real alpha_B,
 } // namespace
 
 template <> struct SimulationData<StromgrenSphere> {
-	amrex::Real small_temp{};
-	amrex::Real small_dens{};
 	amrex::Real temperature{};
-	amrex::Real primary_species_1{};
-	amrex::Real primary_species_2{};
-	amrex::Real primary_species_3{};
+	amrex::Real n_e_init{};
+	amrex::Real n_HI_init{};
+	amrex::Real n_HII_init{};
 	amrex::Real Q{};
 	amrex::Real tend{};
 	int recombination_switch{};
@@ -181,34 +183,24 @@ template <> struct SimulationData<StromgrenSphere> {
 
 template <> void QuokkaSimulation<StromgrenSphere>::preCalculateInitialConditions()
 {
-	// initialize microphysics routines
-	init_extern_parameters();
-
 	// parmparse species and temperature
 	amrex::ParmParse const pp("stromgen");
-	userData_.small_temp = 1e-2;
-	userData_.small_dens = 1e-60;
 	userData_.temperature = 1.0e4;
 	userData_.tend = 1000.0_rt;
-	userData_.primary_species_1 = 0.0e0_rt;
-	userData_.primary_species_2 = 1.0e2_rt;
-	userData_.primary_species_3 = 0.0e0_rt;
+	userData_.n_e_init = 0.0e0_rt;
+	userData_.n_HI_init = 1.0e2_rt;
+	userData_.n_HII_init = 0.0e0_rt;
 	userData_.Q = 1.0e49_rt;
 	userData_.recombination_switch = 0;
-	pp.query("small_temp", userData_.small_temp);
-	pp.query("small_dens", userData_.small_dens);
 	pp.query("temperature", userData_.temperature);
 	pp.query("tend", userData_.tend);
-	pp.query("primary_species_1", userData_.primary_species_1);
-	pp.query("primary_species_2", userData_.primary_species_2);
-	pp.query("primary_species_3", userData_.primary_species_3);
+	pp.query("n_e_init", userData_.n_e_init);
+	pp.query("n_HI_init", userData_.n_HI_init);
+	pp.query("n_HII_init", userData_.n_HII_init);
 	pp.query("Q", userData_.Q);
 
 	amrex::ParmParse const pp2("network");
 	pp2.query("recombination_switch", userData_.recombination_switch);
-
-	eos_init(userData_.small_temp, userData_.small_dens);
-	network_init();
 
 	userData_.r_analytical_last_t = 0.0_rt;
 	userData_.r_analytical_last_R = 0.0_rt;
@@ -234,36 +226,23 @@ template <> void QuokkaSimulation<StromgrenSphere>::setInitialConditionsOnGrid(q
 	const amrex::Box &indexRange = grid_elem.indexRange_;
 	const amrex::Array4<double> &state_cc = grid_elem.array_;
 
-	burn_t state;
-	std::array<Real, NumSpec> numdens = {-1.0};
-	for (int n = 1; n <= NumSpec; ++n) {
-		switch (n) {
-			case 1:
-				numdens[n - 1] = userData_.primary_species_1;
-				break;
-			case 2:
-				numdens[n - 1] = userData_.primary_species_2;
-				break;
-			case 3:
-				numdens[n - 1] = userData_.primary_species_3;
-				break;
-			default:
-				amrex::Abort("Cannot initialize number density for chem specie");
-				break;
-		}
-	}
+	quokka::microphysics::BurnState<Network::NumSpec> state;
+	std::array<Real, Network::NumSpec> numdens = {-1.0};
+	numdens[Network::e] = userData_.n_e_init;
+	numdens[Network::H] = userData_.n_HI_init;
+	numdens[Network::H_p] = userData_.n_HII_init;
 
 	state.T = userData_.temperature;
 	// find the density in g/cm^3
 	Real rhotot = 0.0_rt;
-	for (int n = 0; n < NumSpec; ++n) {
+	for (int n = 0; n < Network::NumSpec; ++n) {
 		state.xn[n] = numdens[n];
-		rhotot += state.xn[n] * spmasses[n]; // spmasses contains the masses of all species, defined in EOS
+		rhotot += state.xn[n] * Network::SpeciesMass()[n];
 	}
 	state.rho = rhotot;
 
 	// call the EOS to set initial internal energy e
-	eos(eos_input_rt, state);
+	state.e = quokka::EOSMultigamma<StromgrenSphere>::EnergyFromTemperature(state.T, state.xn);
 	const auto Egas0 = state.e * rhotot;
 
 	// loop over the grid and set the initial condition
@@ -280,9 +259,9 @@ template <> void QuokkaSimulation<StromgrenSphere>::setInitialConditionsOnGrid(q
 		state_cc(i, j, k, RadSystem<StromgrenSphere>::x1GasMomentum_index) = 0.0_rt;
 		state_cc(i, j, k, RadSystem<StromgrenSphere>::x2GasMomentum_index) = 0.0_rt;
 		state_cc(i, j, k, RadSystem<StromgrenSphere>::x3GasMomentum_index) = 0.0_rt;
-		for (int nn = 0; nn < NumSpec; ++nn) {
+		for (int nn = 0; nn < Network::NumSpec; ++nn) {
 			state_cc(i, j, k, HydroSystem<StromgrenSphere>::scalar0_index + nn) =
-			    state.xn[nn] * spmasses[nn]; // scalar indices carry partial densities instead of number densities
+			    state.xn[nn] * Network::SpeciesMass()[nn]; // scalar indices carry partial densities instead of number densities
 		}
 	});
 }
@@ -312,8 +291,10 @@ template <> void QuokkaSimulation<StromgrenSphere>::computeAfterTimestep()
 		auto *hist_ptr = d_hist.data();
 
 		amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept {
-			const amrex::Real n_HI = state(i, j, k, HydroSystem<StromgrenSphere>::scalar0_index + 1) / spmasses[1];
-			const amrex::Real n_HII = state(i, j, k, HydroSystem<StromgrenSphere>::scalar0_index + 2) / spmasses[2];
+			const amrex::Real n_HI =
+			    state(i, j, k, HydroSystem<StromgrenSphere>::scalar0_index + static_cast<int>(Network::H)) / Network::SpeciesMass()[Network::H];
+			const amrex::Real n_HII =
+			    state(i, j, k, HydroSystem<StromgrenSphere>::scalar0_index + static_cast<int>(Network::H_p)) / Network::SpeciesMass()[Network::H_p];
 			const amrex::Real denom = n_HI + n_HII;
 			if (denom <= 0.0_rt) {
 				return;
@@ -428,8 +409,8 @@ template <> void QuokkaSimulation<StromgrenSphere>::computeAfterTimestep()
 
 	amrex::Real r_analytical = std::numeric_limits<amrex::Real>::quiet_NaN();
 	if (amrex::ParallelDescriptor::IOProcessor()) {
-		const amrex::Real n_HI0 = userData_.primary_species_2;
-		const amrex::Real alpha_B = 2.6e-13;
+		const amrex::Real n_HI0 = userData_.n_HI_init;
+		const amrex::Real alpha_B = 2.63e-13;
 		const amrex::Real r_s = std::pow((3.0_rt * userData_.Q) / (4.0_rt * M_PI * alpha_B * n_HI0 * n_HI0), 1.0_rt / 3.0_rt);
 
 		amrex::Real dt = tNew_[lev] - userData_.r_analytical_last_t;
@@ -485,13 +466,15 @@ auto problem_main() -> int
 		const amrex::Real cell_vol = AMREX_D_TERM(dx[0], *dx[1], *dx[2]);
 		const amrex::Real quanta = RadSystem<StromgrenSphere>::GetChemBandQuanta(0);
 		const amrex::Real n_photon_sum0 = sim.state_new_cc_[0].sum(RadSystem<StromgrenSphere>::radEnergy_index) / quanta;
-		const amrex::Real n_e_sum0 = sim.state_new_cc_[0].sum(HydroSystem<StromgrenSphere>::scalar0_index + 0) / C::m_e;
+		const amrex::Real n_e_sum0 =
+		    sim.state_new_cc_[0].sum(HydroSystem<StromgrenSphere>::scalar0_index + static_cast<int>(Network::e)) / Network::SpeciesMass()[Network::e];
 
 		sim.evolve();
 
 		const amrex::Real error_tol = 1e-6;
 		const amrex::Real n_photon_sum = sim.state_new_cc_[0].sum(RadSystem<StromgrenSphere>::radEnergy_index) / quanta;
-		const amrex::Real n_e_sum = sim.state_new_cc_[0].sum(HydroSystem<StromgrenSphere>::scalar0_index + 0) / C::m_e;
+		const amrex::Real n_e_sum =
+		    sim.state_new_cc_[0].sum(HydroSystem<StromgrenSphere>::scalar0_index + static_cast<int>(Network::e)) / Network::SpeciesMass()[Network::e];
 		amrex::Print() << "Final total number of photons: " << n_photon_sum << '\n';
 		amrex::Print() << "Final total number of electrons: " << n_e_sum << '\n';
 		const amrex::Real n_photon_added = sim.userData_.Q * sim.userData_.tend / 8.0_rt;
@@ -524,7 +507,12 @@ auto problem_main() -> int
 				const amrex::Real analytical_radius = sim.userData_.r_analytical_vec_[i];
 				const amrex::Real upper_bound = analytical_radius + error_tol;
 				const amrex::Real lower_bound = analytical_radius - error_tol;
-				if (((r84_numerical > upper_bound) || (r16_numerical < lower_bound)) && (analytical_radius > r_trunc)) {
+				if (analytical_radius <= r_trunc) {
+					continue;
+				}
+				// inside the window a NaN radius (e.g. no front cells) is a failure, not a pass
+				const bool has_nan = std::isnan(r16_numerical) || std::isnan(r50_numerical) || std::isnan(r84_numerical);
+				if (has_nan || r84_numerical > upper_bound || r16_numerical < lower_bound) {
 					amrex::Print() << "Test failed at t = " << sim.userData_.t_vec_[i] << "\n";
 					amrex::Print() << "Analytical radius: " << analytical_radius << '\n';
 					amrex::Print() << "Numerical r16: " << r16_numerical << '\n';

@@ -1,7 +1,6 @@
-//==============================================================================
-// Copyright 2022 Neco Kriel.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testMHDBitwiseICs.cpp
 /// \brief Defines a test problem to make sure face-centered quantities are created correctly.
 ///
@@ -27,8 +26,7 @@
 #include "util/matplotlibcpp.h"
 #endif
 
-struct MHDBitwiseICs {
-};
+struct MHDBitwiseICs {};
 
 template <> struct quokka::EOS_Traits<MHDBitwiseICs> {
 	static constexpr amrex::Real gamma = 5. / 3.;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testRadMarshakVaytet.cpp
 /// \brief Defines a Marshak wave problem with variable opacity.
 ///
@@ -86,8 +89,7 @@ constexpr amrex::GpuArray<double, n_groups_ + 1> group_edges_ = []() constexpr {
 
 constexpr amrex::GpuArray<double, n_groups_> group_opacities_{};
 
-struct SuOlsonProblemCgs {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct SuOlsonProblemCgs {}; // dummy type to allow compile-type polymorphism via template specialization
 
 constexpr int max_step_ = 1e6;
 constexpr double rho0 = 1.0e-3;	    // g cm^-3
@@ -119,7 +121,7 @@ template <> struct RadSystem_Traits<SuOlsonProblemCgs> {
 	static constexpr double Erad_floor = Erad_floor_;
 	static constexpr int beta_order = 0;
 	static constexpr double energy_unit = C::hplanck; // set boundary unit to Hz
-	static constexpr amrex::GpuArray<double, n_groups_ + 1> radBoundaries = group_edges_;
+	static constexpr amrex::GpuArray<double, n_groups_ + 1> thermalRadBoundaries = group_edges_;
 	static constexpr OpacityModel opacity_model = opacity_model_;
 };
 

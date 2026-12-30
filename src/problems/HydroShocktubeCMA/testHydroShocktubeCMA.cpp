@@ -1,8 +1,6 @@
-//==============================================================================
-// TwoMomentRad - a radiation transport library for patch-based AMR codes
-// Copyright 2020 Benjamin Wibking.
-// Released under the MIT license. See LICENSE file included in the GitHub repo.
-//==============================================================================
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 /// \file testHydroShocktubeCMA.cpp
 /// \brief Defines a test problem for a shock tube with passive scalars using consistent multi-fluid advection (CMA).
 /// Implementing shock tube proglem from Plewa and Muller 1999, A&A 342, 179
@@ -29,8 +27,7 @@
 #include "util/BC.hpp"
 #include "util/fextract.hpp"
 
-struct ShocktubeProblem {
-};
+struct ShocktubeProblem {};
 
 bool consv_test_passes = true; // if mass scalar conservation check fails, set to false. NOLINT
 
@@ -45,6 +42,7 @@ template <> struct quokka::EOS_Traits<ShocktubeProblem> {
 };
 
 template <> struct Physics_Traits<ShocktubeProblem> : DefaultPhysicsTraits {
+	static constexpr UnitSystem unit_system = UnitSystem::CONSTANTS;
 	// cell-centred
 	static constexpr bool is_hydro_enabled = true;
 	static constexpr int numMassScalars = 3;		     // number of mass scalars

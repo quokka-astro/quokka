@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: © The Quokka Authors
+// SPDX-License-Identifier: MIT
+
 #include "AMReX_Print.H"
 #include "QuokkaSimulation.hpp"
 #include "hydro/hydro_system.hpp"
@@ -17,8 +20,7 @@
 #include <string>
 #include <vector>
 
-struct TurbulentBox {
-}; // dummy type to allow compile-type polymorphism via template specialization
+struct TurbulentBox {}; // dummy type to allow compile-type polymorphism via template specialization
 
 template <> struct Physics_Traits<TurbulentBox> : DefaultPhysicsTraits {
 	static constexpr bool is_hydro_enabled = true;
@@ -95,7 +97,8 @@ template <> void QuokkaSimulation<TurbulentBox>::refineGrid(int lev, amrex::TagB
 
 template <> void QuokkaSimulation<TurbulentBox>::computeAfterTimestep()
 {
-	auto disp = quokka::turbulence::calculate_dispersion<TurbulentBox>(state_new_cc_[0]);
+	// volume-weighted, matching the dispersion that the default turbulence.vdisp_weighting drives to target_vdisp
+	const auto disp = quokka::turbulence::calculate_dispersion<TurbulentBox>(state_new_cc_[0]).volume_dispersion;
 	const amrex::Real disp3d = std::sqrt(disp[0] * disp[0] + disp[1] * disp[1] + disp[2] * disp[2]);
 
 	if (amrex::ParallelDescriptor::IOProcessor()) {
