@@ -45,6 +45,13 @@ template <typename problem_t> struct HydroSystem_Traits {
 	static constexpr bool reconstruct_eint = true;
 };
 
+/// Passive scalar indices [begin, end) relative to scalar0_index. Gas added by the
+/// density floor carries none of these tracers. By default all fractions are preserved.
+template <typename problem_t> struct DensityFloorTracers {
+	static constexpr int begin = 0;
+	static constexpr int end = 0;
+};
+
 // Helper for dependent static_assert that always evaluates to false
 // This is needed to make static_assert work inside constexpr if blocks
 template <typename T> struct dependent_false : std::false_type {};
@@ -1195,6 +1202,10 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 					   std::array<amrex::MultiFab, AMREX_SPACEDIM> const &state_fc_mf, amrex::Geometry const &geom,
 					   DensityFloorFunc const &density_floor_func)
 {
+	using Tracers = DensityFloorTracers<problem_t>;
+	static_assert(0 <= Tracers::begin && Tracers::begin <= Tracers::end && Tracers::end <= nscalars_, "Invalid passive tracer range");
+	static_assert(Tracers::begin == Tracers::end || Tracers::begin >= nmscalars_, "Mass scalars must retain their mass fractions");
+
 	auto state = state_mf.arrays();
 	auto const &state_fc_x0 = state_fc_mf[0].const_arrays();
 #if AMREX_SPACEDIM >= 2
@@ -1235,9 +1246,14 @@ void HydroSystem<problem_t>::EnforceLimits(amrex::Real const densityFloor, amrex
 					for (int n = 0; n < nscalars_; ++n) {
 						if (rho <= 0.0) {
 							state[bx](i, j, k, scalar0_index + n) = 0.0;
-						} else {
-							state[bx](i, j, k, scalar0_index + n) *= rho_new / rho;
+							continue;
 						}
+						if constexpr (Tracers::begin != Tracers::end) {
+							if (n >= Tracers::begin && n < Tracers::end) {
+								continue;
+							}
+						}
+						state[bx](i, j, k, scalar0_index + n) *= rho_new / rho;
 					}
 				}
 			}

@@ -145,6 +145,24 @@ Here, `Nms = numMassScalars` and `Nps = numPassiveScalars`.
 - Any remaining entries (`Nps - Nms`) are *ordinary passive scalars*, which store arbitrary advected quantities and are not required to satisfy any normalization constraint.  
 - If `numMassScalars = 0`, then all components in the passive scalar block are ordinary passive scalars.
 
+#### Passive tracers and the gas density floor
+
+When the density floor raises a positive gas density, Quokka scales each passive scalar by the same factor to preserve its fraction.
+If the added gas carries none of a tracer, keep the tracer density fixed instead. Its fraction then decreases as the gas density rises.
+
+For example, to dilute tracers 3 and 4, specialize the following trait in your problem.
+
+```cpp
+template <> struct DensityFloorTracers<MyProblem> {
+	static constexpr int begin = 3;
+	static constexpr int end = 5;
+};
+```
+
+The half-open range `[begin, end)` uses offsets from `scalar0_index`. The default range `[0, 0)` selects no tracers.
+A nonempty range must satisfy `numMassScalars <= begin < end <= numPassiveScalars` so it excludes mass scalars.
+If the floor raises a nonpositive gas density, the density correction clears all passive scalars regardless of this setting.
+
 ### Dust block (`numDustVarsPerGroup * nDustGroups` variables, starting at `dustFirstIndex`)
 
 Only present when `is_dust_enabled = true`. `Physics_Indices<problem_t>::numDustVarsPerGroup` is 4 without GSD and 5 with GSD. Each GSD group is a grain-size bin. For each dust group `g` (0-indexed):
