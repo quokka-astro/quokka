@@ -1,0 +1,2 @@
+# Synthetic times in seconds. The test uses one event of each kind at the first time.
+events.times = [1.0, 2.0]

@@ -60,6 +60,8 @@ namespace quokka
 			return "Sink";
 		case ParticleType::Star:
 			return "Star";
+		case ParticleType::StationaryEvent:
+			return "StationaryEvent";
 		default:
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(false, "Unknown particle type");
 			return "Unknown";
@@ -83,6 +85,8 @@ namespace quokka
 			return "ParticleSwitch::Sink";
 		case ParticleType::Star:
 			return "ParticleSwitch::Star";
+		case ParticleType::StationaryEvent:
+			return "explicit registration of StationaryEvent";
 		default:
 			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(false, "Unknown particle type");
 			return "ParticleSwitch::Unknown";
@@ -111,6 +115,9 @@ namespace quokka
 	}
 	if (particle_type_name == "Star") {
 		return ParticleType::Star;
+	}
+	if (particle_type_name == "StationaryEvent") {
+		return ParticleType::StationaryEvent;
 	}
 	return std::nullopt;
 }
@@ -744,6 +751,13 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 
 	void printParticleStatistics() const override
 	{
+		// The generic table prints the mass column, which a stationary event does not have.
+		if constexpr (particleType_ == ParticleType::StationaryEvent) {
+			if (container_ != nullptr) {
+				amrex::Print() << std::format("\tStationaryEvent_particles: {} events (no gravitating mass)\n", getNumParticles());
+			}
+			return;
+		}
 		if (container_ != nullptr) {
 			particle_io::printParticleStatistics<ContainerType, problem_t, particleType_>(container_, getMassIndex(), getEvolutionStageIndex());
 		}
@@ -999,6 +1013,8 @@ template <typename problem_t> class PhysicsParticleRegister
 				return "Sink_particles";
 			case ParticleType::Star:
 				return "Star_particles";
+			case ParticleType::StationaryEvent:
+				return "StationaryEvent_particles";
 			default:
 				AMREX_ALWAYS_ASSERT_WITH_MESSAGE(false, "Unknown particle type");
 				return "Unknown_particles";
@@ -1041,6 +1057,10 @@ template <typename problem_t> class PhysicsParticleRegister
 			descriptor = std::make_unique<PhysicsParticleDescriptor<ContainerType, problem_t, ParticleType::Test>>(
 			    container, TestParticleMassIdx, TestParticleLumIdx, TestParticleBirthTimeIdx, TestParticleDeathTimeIdx, true, true,
 			    TestParticleStageIdx, false);
+		} else if constexpr (particleType == ParticleType::StationaryEvent) {
+			// Events have no dynamical mass or stellar evolution stage. The problem controls their lifetime.
+			descriptor = std::make_unique<PhysicsParticleDescriptor<ContainerType, problem_t, ParticleType::StationaryEvent>>(container, -1, -1, -1,
+																	  -1, false, false);
 		} else {
 			static_assert(particleType == ParticleType::Rad, "Unknown particle type for physics particles");
 		}

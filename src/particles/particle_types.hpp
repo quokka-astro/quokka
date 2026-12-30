@@ -106,7 +106,8 @@ enum class ParticleType {
 	StochasticStellarPop, // Stellar population particles
 	Sink,		      // Sink particles
 	Test,		      // Test particles with all features enabled
-	Star		      // Star particles
+	Star,		      // Star particles
+	StationaryEvent	      // Prescribed events at fixed positions, without gravitating mass
 };
 
 // Compile-time particle metadata.
@@ -398,6 +399,15 @@ template <typename problem_t> constexpr int StarParticleIntComps = Particle_Trai
 template <typename problem_t> using StarParticleContainer = amrex::AmrParticleContainer<StarParticleRealComps<problem_t>, StarParticleIntComps<problem_t>>;
 template <typename problem_t> using StarParticleIterator = amrex::ParIter<StarParticleRealComps<problem_t>, StarParticleIntComps<problem_t>>;
 
+//-------------------- Stationary event particles --------------------
+// Ejecta mass and velocity describe the release. They do not gravitate or move the event.
+AMREX_ENUM(StationaryEventParticleRealIdx, ejecta_mass, thermal_energy, vx, vy, vz, event_time); // NOLINT
+AMREX_ENUM(StationaryEventParticleIntIdx, channel, event_id, source_id);			 // NOLINT
+
+constexpr int StationaryEventParticleRealComps = static_cast<int>(StationaryEventParticleRealIdx::event_time) + 1;
+constexpr int StationaryEventParticleIntComps = static_cast<int>(StationaryEventParticleIntIdx::source_id) + 1;
+using StationaryEventParticleContainer = amrex::AmrParticleContainer<StationaryEventParticleRealComps, StationaryEventParticleIntComps>;
+
 //-------------------- Component Names for I/O --------------------
 
 // Helper function to generate component names from an enum type
@@ -485,6 +495,8 @@ template <ParticleType particleType, typename problem_t> auto getParticleRealCom
 		return expandEnumNames<SinkParticleRealIdx, SinkParticleRealComps, false>();
 	} else if constexpr (particleType == ParticleType::Test) {
 		return expandEnumNames<TestParticleRealIdx, TestParticleRealComps<problem_t>, true>();
+	} else if constexpr (particleType == ParticleType::StationaryEvent) {
+		return expandEnumNames<StationaryEventParticleRealIdx, StationaryEventParticleRealComps, false>();
 	} else {
 		amrex::Abort("Unknown particle type");
 		return {};
@@ -513,6 +525,8 @@ template <ParticleType particleType, typename problem_t> auto getParticleIntComp
 	} else if constexpr (particleType == ParticleType::Test) {
 		const std::vector<std::string> enum_names = amrex::getEnumNameStrings<TestParticleIntIdx>();
 		names = {enum_names.begin(), enum_names.end()};
+	} else if constexpr (particleType == ParticleType::StationaryEvent) {
+		return expandEnumNames<StationaryEventParticleIntIdx, StationaryEventParticleIntComps, false>();
 	} else {
 		amrex::Abort("Unknown particle type");
 	}
@@ -579,7 +593,17 @@ inline auto get_units_data() -> const auto &
 	       {"vz", {0, 1, -1, 0}},
 	       {"birth_time", {0, 0, 1, 0}},
 	       {"death_time", {0, 0, 1, 0}},
-	       {"luminosity", {-1, 2, -3, 0}}}}}};
+	       {"luminosity", {-1, 2, -3, 0}}}}},
+	    {ParticleType::StationaryEvent,
+	     {{{"ejecta_mass", {1, 0, 0, 0}},
+	       {"thermal_energy", {1, 2, -2, 0}},
+	       {"vx", {0, 1, -1, 0}},
+	       {"vy", {0, 1, -1, 0}},
+	       {"vz", {0, 1, -1, 0}},
+	       {"event_time", {0, 0, 1, 0}},
+	       {"channel", {0, 0, 0, 0}},
+	       {"event_id", {0, 0, 0, 0}},
+	       {"source_id", {0, 0, 0, 0}}}}}};
 	return units_data;
 }
 
