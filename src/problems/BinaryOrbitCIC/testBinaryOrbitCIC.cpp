@@ -55,6 +55,9 @@ static std::string particles_file = "../inputs/BinaryOrbit_particles.txt"; // NO
 // criterion alone determines the (static) mesh hierarchy.
 static bool force_finest_level = true; // NOLINT
 
+// Whether the run was long enough to sample the particle separation at least once.
+static bool stats_cycle_reached = false; // NOLINT
+
 // Diagnostic: print the final position and velocity of every particle. With a single
 // stationary particle this measures the gravitational self-force directly, since
 // v = a_self * t.
@@ -216,6 +219,7 @@ template <> void QuokkaSimulation<BinaryOrbit>::computeAfterTimestep()
 	// enough to plot.
 	static int cycle = 1;
 	const bool is_stats_cycle = (cycle % 10 == 0);
+	stats_cycle_reached = stats_cycle_reached || is_stats_cycle;
 	if (is_stats_cycle || print_particle_state) {
 		// Get particle data from all levels using the physics particle descriptor
 		const auto real_data = gatherParticleDataAllLevels(*this);
@@ -355,6 +359,9 @@ auto problem_main() -> int
 						       [](amrex::ParticleReal a, amrex::ParticleReal b) { return std::abs(a) < std::abs(b); });
 			max_deviation = std::abs(*result);
 			amrex::Print() << "max deviation from initial particle separation = " << max_deviation << " cell widths.\n";
+		} else if (!stats_cycle_reached) {
+			// For example, the single step of inputs/checkpoint_restart_refine_test.sh.
+			amrex::Print() << "The run was too short to sample the particle separation; it is not checked.\n";
 		} else {
 			max_deviation = 1.0;
 			amrex::Print() << "No particles in userData_.dist.\n";
