@@ -77,6 +77,8 @@ template <typename problem_t> class turbulentDriving
 	DispersionWeighting dispersion_weighting = DispersionWeighting::volume;
 	amrex::GpuArray<amrex::Real, 3> accumulated_forcing_bias = {0.0, 0.0, 0.0};
 
+	amrex::GpuArray<amrex::Real, 3> saved_forcing_bias{};
+
 	// the forcing pattern is exactly zero-mean by construction, but the momentum source applied
 	// is density-weighted, so a net mean flow can still build up if the forcing correlates with
 	// density over time; this stays small for weakly compressible turbulence, but can grow to a
@@ -129,6 +131,21 @@ template <typename problem_t> class turbulentDriving
 	    : remove_mean_flow(remove_mean_flow_in), dispersion_weighting(dispersion_weighting_in)
 	{
 		tg.init_driving(turb_params);
+	}
+
+	void beginSubstep()
+	{
+		// The forcing bias can change even without an OU update.
+		saved_forcing_bias = accumulated_forcing_bias;
+		tg.begin_substep();
+	}
+
+	void finishSubstep(bool accepted)
+	{
+		tg.finish_substep(accepted);
+		if (!accepted) {
+			accumulated_forcing_bias = saved_forcing_bias;
+		}
 	}
 
 	/// rhoA (optional): the Boris extra inertia of each cell. The Boris correction rescales the momentum a source gives a

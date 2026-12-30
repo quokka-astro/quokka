@@ -2617,8 +2617,14 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
 				gsd_.pendingBudget_ = {};
 			}
+			if (td) {
+				td->beginSubstep();
+			}
 			const bool substep_success = advanceHydroAtLevel(state_old_cc_tmp, state_old_fc_tmp, fr_as_crse, fr_as_fine, emf_as_crse, emf_as_fine,
 									 lev, current_substep_time, dt_substep);
+			if (td) {
+				td->finishSubstep(substep_success);
+			}
 			if (!substep_success) {
 				attempt_failed = true;
 				break;

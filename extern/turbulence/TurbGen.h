@@ -615,8 +615,8 @@ public:
 
   // ******************************************************
 public:
-  bool write_to_evol_file(const double time, const double ampl_factor[],
-                          const double v_turb[]) {
+  virtual bool write_to_evol_file(const double time, const double ampl_factor[],
+                                  const double v_turb[]) {
     if (verbose > 1)
       TurbGen_printf(
           "Writing to evolution file: time = %e, time/t_turb = %-7.2f\n", time,
@@ -1364,7 +1364,7 @@ private:
   }; // OU_noise_update
 
   // ******************************************************
-private:
+protected:
   void get_decomposition_coeffs(void) {
     // ******************************************************
     // This routine applies the projection operator based on the OU phases.
