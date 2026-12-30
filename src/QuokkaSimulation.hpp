@@ -222,9 +222,8 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 
 	static constexpr bool is_particle_enabled = Particle_Traits<problem_t>::particle_switch != ParticleSwitch::None;
 
-	amrex::Real dust_omega_drag_ = 1.0;
-	amrex::Real dust_omega_gyro_res_ = 0.0;
-	quokka::dust::ResolvedRkScheme dustResolvedRkScheme_ = quokka::dust::ResolvedRkScheme::GL4;
+	quokka::dust::EnergyWeights dustEnergyWeights_;
+	quokka::dust::GirkScheme dustGirkScheme_ = quokka::dust::GirkScheme::Automatic;
 	bool print_dust_counter_ = false;
 
 	amrex::Real radiationCflNumber_ = 0.3;
@@ -983,28 +982,28 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::readParmParse()
 	// set dust runtime parameters
 	{
 		amrex::ParmParse const dpp("dust");
-		dpp.query("omega_drag_heating", dust_omega_drag_);
-		dpp.query("omega_gyro_residual", dust_omega_gyro_res_);
-		std::string resolved_rk_scheme_name;
-		if (dpp.query("resolved_rk_scheme", resolved_rk_scheme_name) != 0) {
-			dustResolvedRkScheme_ = quokka::dust::parseResolvedRkScheme(resolved_rk_scheme_name);
+		std::string girk_scheme_name;
+		if (dpp.query("girk_scheme", girk_scheme_name) != 0) {
+			dustGirkScheme_ = quokka::dust::parseGirkScheme(girk_scheme_name);
 		}
+		dpp.query("omega_drag", dustEnergyWeights_.drag);
+		dpp.query("omega_Omega", dustEnergyWeights_.Omega);
 		dpp.query("enable_coefficient_iteration", dustCoefficientIteration_.enabled);
-		dpp.query("picard_alpha_rtol", dustCoefficientIteration_.alphaRelativeTolerance);
-		dpp.query("picard_charge_atol", dustCoefficientIteration_.chargeAbsoluteTolerance);
-		dpp.query("picard_charge_rtol", dustCoefficientIteration_.chargeRelativeTolerance);
-		dpp.query("picard_max_iterations", dustCoefficientIteration_.maxIterations);
-		if (dustCoefficientIteration_.alphaRelativeTolerance <= 0.0) {
-			amrex::Abort("dust.picard_alpha_rtol must be positive.");
+		dpp.query("coefficient_iteration_alpha_rtol", dustCoefficientIteration_.alphaRelativeTolerance);
+		dpp.query("coefficient_iteration_charge_atol", dustCoefficientIteration_.chargeAbsoluteTolerance);
+		dpp.query("coefficient_iteration_charge_rtol", dustCoefficientIteration_.chargeRelativeTolerance);
+		dpp.query("coefficient_iteration_limit", dustCoefficientIteration_.maxIterations);
+		if (!std::isfinite(dustCoefficientIteration_.alphaRelativeTolerance) || dustCoefficientIteration_.alphaRelativeTolerance <= 0.0) {
+			amrex::Abort("dust.coefficient_iteration_alpha_rtol must be finite and positive.");
 		}
-		if (dustCoefficientIteration_.chargeAbsoluteTolerance <= 0.0) {
-			amrex::Abort("dust.picard_charge_atol must be positive.");
+		if (!std::isfinite(dustCoefficientIteration_.chargeAbsoluteTolerance) || dustCoefficientIteration_.chargeAbsoluteTolerance <= 0.0) {
+			amrex::Abort("dust.coefficient_iteration_charge_atol must be finite and positive.");
 		}
-		if (dustCoefficientIteration_.chargeRelativeTolerance <= 0.0) {
-			amrex::Abort("dust.picard_charge_rtol must be positive.");
+		if (!std::isfinite(dustCoefficientIteration_.chargeRelativeTolerance) || dustCoefficientIteration_.chargeRelativeTolerance <= 0.0) {
+			amrex::Abort("dust.coefficient_iteration_charge_rtol must be finite and positive.");
 		}
 		if (dustCoefficientIteration_.maxIterations <= 0) {
-			amrex::Abort("dust.picard_max_iterations must be positive.");
+			amrex::Abort("dust.coefficient_iteration_limit must be positive.");
 		}
 		dpp.query("print_iteration_counts", print_dust_counter_);
 		dpp.query("density_floor", dustDensityFloor_);
@@ -1400,12 +1399,10 @@ auto QuokkaSimulation<problem_t>::addStrangSplitSourcesWithBuiltin(amrex::MultiF
 			}
 			gsdProperties = &properties;
 		}
-		if constexpr (Physics_Traits<problem_t>::is_dust_enabled && Physics_Traits<problem_t>::is_mhd_enabled) {
-			DustSources<problem_t>::computeDustDragAndLorentz(state, state_fc, dt, dust_omega_drag_, dust_omega_gyro_res_, dustResolvedRkScheme_,
-									  dustCoefficientIteration_, print_dust_counter_, gsdProperties);
-		} else if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
-			DustSources<problem_t>::computeDustDrag(state, state_fc, dt, dust_omega_drag_, dustCoefficientIteration_, print_dust_counter_,
-								gsdProperties);
+		if constexpr (Physics_Traits<problem_t>::is_dust_enabled) {
+			DustSources<problem_t>::computeDustSource(state, state_fc, dt, dustGirkScheme_, dustCoefficientIteration_, print_dust_counter_,
+								  Physics_Traits<problem_t>::is_mhd_enabled, dustEnergyWeights_, useDualEnergy_ == 1,
+								  gsdProperties);
 		}
 	};
 

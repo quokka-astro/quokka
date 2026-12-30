@@ -253,9 +253,9 @@ template <> void QuokkaSimulation<DustDampingWithoutCorrection>::computeAfterTim
 	}
 }
 
-auto run_reference_simulation() -> SimulationData<DustDampingWithCorrection>
+template <typename Problem> auto run_reference_simulation() -> SimulationData<Problem>
 {
-	QuokkaSimulation<DustDampingWithCorrection> sim;
+	QuokkaSimulation<Problem> sim;
 
 	sim.reconstructionOrder_ = 3;
 	sim.radiationReconstructionOrder_ = 3; // PPM
@@ -271,21 +271,21 @@ auto run_reference_simulation() -> SimulationData<DustDampingWithCorrection>
 	if (amrex::ParallelDescriptor::IOProcessor()) {
 		sim.userData_.t_vec_.push_back(0.0);
 
-		const double initial_density = val_ini.at(HydroSystem<DustDampingWithCorrection>::density_index)[0];
-		const double initial_momentum_x = val_ini.at(HydroSystem<DustDampingWithCorrection>::x1Momentum_index)[0];
-		const double initial_Egas_total = val_ini.at(HydroSystem<DustDampingWithCorrection>::energy_index)[0];
+		const double initial_density = val_ini.at(HydroSystem<Problem>::density_index)[0];
+		const double initial_momentum_x = val_ini.at(HydroSystem<Problem>::x1Momentum_index)[0];
+		const double initial_Egas_total = val_ini.at(HydroSystem<Problem>::energy_index)[0];
 		const double initial_v_gas = initial_momentum_x / initial_density;
 		sim.userData_.v_gas_vec_.push_back(initial_v_gas);
 		sim.userData_.E_gas_vec_.push_back(initial_Egas_total);
 
-		if constexpr (Physics_Traits<DustDampingWithCorrection>::is_dust_enabled) {
-			const double initial_dust1_density = val_ini.at(HydroSystem<DustDampingWithCorrection>::dustDensity_index)[0];
-			const double initial_dust1_momentum_x = val_ini.at(HydroSystem<DustDampingWithCorrection>::x1DustMomentum_index)[0];
+		if constexpr (Physics_Traits<Problem>::is_dust_enabled) {
+			const double initial_dust1_density = val_ini.at(HydroSystem<Problem>::dustDensity_index)[0];
+			const double initial_dust1_momentum_x = val_ini.at(HydroSystem<Problem>::x1DustMomentum_index)[0];
 			const double initial_v_dust1 = initial_dust1_momentum_x / initial_dust1_density;
 			sim.userData_.v_dust1_vec_.push_back(initial_v_dust1);
 
-			const double initial_dust2_density = val_ini.at(HydroSystem<DustDampingWithCorrection>::dustDensity_index + numDustVars)[0];
-			const double initial_dust2_momentum_x = val_ini.at(HydroSystem<DustDampingWithCorrection>::x1DustMomentum_index + numDustVars)[0];
+			const double initial_dust2_density = val_ini.at(HydroSystem<Problem>::dustDensity_index + numDustVars)[0];
+			const double initial_dust2_momentum_x = val_ini.at(HydroSystem<Problem>::x1DustMomentum_index + numDustVars)[0];
 			const double initial_v_dust2 = initial_dust2_momentum_x / initial_dust2_density;
 			sim.userData_.v_dust2_vec_.push_back(initial_v_dust2);
 		}
@@ -427,32 +427,33 @@ auto problem_main() -> int
 {
 	quokka::dust::readDustGrainParams(g_dust_grain_radius, g_dust_grain_density);
 
-	// step 1: run the reference solution (non-iterative, fixed small time step, with correction enabled)
-	auto ref_data = run_reference_simulation();
+	// Match the drag law of each small-step reference to the corresponding iterative run.
+	auto const ref_with = run_reference_simulation<DustDampingWithCorrection>();
+	auto const ref_without = run_reference_simulation<DustDampingWithoutCorrection>();
 
-	// step 2: run the iterative solution (with correction enabled, CFL=0.3)
+	// run the iterative solution (with correction enabled, CFL=0.3)
 	auto iter_with_corr_data = run_iterative_with_correction();
 
-	// step 3: run the iterative solution (without correction, CFL=0.3)
+	// run the iterative solution (without correction, CFL=0.3)
 	auto iter_without_corr_data = run_iterative_without_correction();
 
 	double const rel_err_with_corr_gas_vx =
-	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.v_gas_vec_, ref_data.t_vec_, ref_data.v_gas_vec_);
+	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.v_gas_vec_, ref_with.t_vec_, ref_with.v_gas_vec_);
 	double const rel_err_with_corr_dust1_vx =
-	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.v_dust1_vec_, ref_data.t_vec_, ref_data.v_dust1_vec_);
+	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.v_dust1_vec_, ref_with.t_vec_, ref_with.v_dust1_vec_);
 	double const rel_err_with_corr_dust2_vx =
-	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.v_dust2_vec_, ref_data.t_vec_, ref_data.v_dust2_vec_);
+	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.v_dust2_vec_, ref_with.t_vec_, ref_with.v_dust2_vec_);
 	double const rel_err_with_corr_gas_E =
-	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.E_gas_vec_, ref_data.t_vec_, ref_data.E_gas_vec_);
+	    compute_relative_error(iter_with_corr_data.t_vec_, iter_with_corr_data.E_gas_vec_, ref_with.t_vec_, ref_with.E_gas_vec_);
 
 	double const rel_err_without_corr_gas_vx =
-	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.v_gas_vec_, ref_data.t_vec_, ref_data.v_gas_vec_);
+	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.v_gas_vec_, ref_without.t_vec_, ref_without.v_gas_vec_);
 	double const rel_err_without_corr_dust1_vx =
-	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.v_dust1_vec_, ref_data.t_vec_, ref_data.v_dust1_vec_);
+	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.v_dust1_vec_, ref_without.t_vec_, ref_without.v_dust1_vec_);
 	double const rel_err_without_corr_dust2_vx =
-	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.v_dust2_vec_, ref_data.t_vec_, ref_data.v_dust2_vec_);
+	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.v_dust2_vec_, ref_without.t_vec_, ref_without.v_dust2_vec_);
 	double const rel_err_without_corr_gas_E =
-	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.E_gas_vec_, ref_data.t_vec_, ref_data.E_gas_vec_);
+	    compute_relative_error(iter_without_corr_data.t_vec_, iter_without_corr_data.E_gas_vec_, ref_without.t_vec_, ref_without.E_gas_vec_);
 
 	amrex::Print() << "\nComparison with reference solution:\n";
 	amrex::Print() << "Iterative WITH correction:\n";
@@ -494,8 +495,10 @@ auto problem_main() -> int
 #ifdef HAVE_PYTHON
 		// gas velocity
 		matplotlibcpp::clf();
-		matplotlibcpp::plot(ref_data.t_vec_, ref_data.v_gas_vec_,
-				    {{"label", "reference (non-iter, dt=0.00005)"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_with.t_vec_, ref_with.v_gas_vec_,
+				    {{"label", "reference with correction"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_without.t_vec_, ref_without.v_gas_vec_,
+				    {{"label", "reference without correction"}, {"color", "k"}, {"linestyle", ":"}, {"linewidth", "0.7"}});
 		matplotlibcpp::plot(iter_with_corr_data.t_vec_, iter_with_corr_data.v_gas_vec_,
 				    {{"label", "iterative with correction"}, {"color", "r"}, {"linestyle", "--"}, {"marker", "o"}, {"markersize", "3"}});
 		matplotlibcpp::plot(iter_without_corr_data.t_vec_, iter_without_corr_data.v_gas_vec_,
@@ -509,8 +512,10 @@ auto problem_main() -> int
 
 		// dust1 velocity
 		matplotlibcpp::clf();
-		matplotlibcpp::plot(ref_data.t_vec_, ref_data.v_dust1_vec_,
-				    {{"label", "reference (non-iter, dt=0.00005)"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_with.t_vec_, ref_with.v_dust1_vec_,
+				    {{"label", "reference with correction"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_without.t_vec_, ref_without.v_dust1_vec_,
+				    {{"label", "reference without correction"}, {"color", "k"}, {"linestyle", ":"}, {"linewidth", "0.7"}});
 		matplotlibcpp::plot(iter_with_corr_data.t_vec_, iter_with_corr_data.v_dust1_vec_,
 				    {{"label", "iterative with correction"}, {"color", "r"}, {"linestyle", "--"}, {"marker", "o"}, {"markersize", "3"}});
 		matplotlibcpp::plot(iter_without_corr_data.t_vec_, iter_without_corr_data.v_dust1_vec_,
@@ -524,8 +529,10 @@ auto problem_main() -> int
 
 		// dust2 velocity
 		matplotlibcpp::clf();
-		matplotlibcpp::plot(ref_data.t_vec_, ref_data.v_dust2_vec_,
-				    {{"label", "reference (non-iter, dt=0.00005)"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_with.t_vec_, ref_with.v_dust2_vec_,
+				    {{"label", "reference with correction"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_without.t_vec_, ref_without.v_dust2_vec_,
+				    {{"label", "reference without correction"}, {"color", "k"}, {"linestyle", ":"}, {"linewidth", "0.7"}});
 		matplotlibcpp::plot(iter_with_corr_data.t_vec_, iter_with_corr_data.v_dust2_vec_,
 				    {{"label", "iterative with correction"}, {"color", "r"}, {"linestyle", "--"}, {"marker", "o"}, {"markersize", "3"}});
 		matplotlibcpp::plot(iter_without_corr_data.t_vec_, iter_without_corr_data.v_dust2_vec_,
@@ -539,8 +546,10 @@ auto problem_main() -> int
 
 		// gas energy
 		matplotlibcpp::clf();
-		matplotlibcpp::plot(ref_data.t_vec_, ref_data.E_gas_vec_,
-				    {{"label", "reference (non-iter, dt=0.00005)"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_with.t_vec_, ref_with.E_gas_vec_,
+				    {{"label", "reference with correction"}, {"color", "k"}, {"linestyle", "--"}, {"linewidth", "0.7"}});
+		matplotlibcpp::plot(ref_without.t_vec_, ref_without.E_gas_vec_,
+				    {{"label", "reference without correction"}, {"color", "k"}, {"linestyle", ":"}, {"linewidth", "0.7"}});
 		matplotlibcpp::plot(iter_with_corr_data.t_vec_, iter_with_corr_data.E_gas_vec_,
 				    {{"label", "iterative with correction"}, {"color", "r"}, {"linestyle", "--"}, {"marker", "o"}, {"markersize", "3"}});
 		matplotlibcpp::plot(iter_without_corr_data.t_vec_, iter_without_corr_data.E_gas_vec_,
