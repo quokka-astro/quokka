@@ -1993,7 +1993,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::calculateGpotAllLev
 }
 
 // Solve grad^2 phi = rhs on the AMR hierarchy with the problem's gravity boundary conditions.
-// Factored out of calculateGpotAllLevels so that the self-force correction can re-use exactly
+// Factored out of calculateGpotAllLevels so that the self-force correction can reuse exactly
 // the same discrete operator for its single-particle solves.
 template <typename problem_t>
 void AMRSimulation<problem_t>::solvePoissonSystem(amrex::Vector<amrex::MultiFab> &rhs, amrex::Vector<amrex::MultiFab> &phi_out, amrex::Real rhs_min,
