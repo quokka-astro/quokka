@@ -1,0 +1,43 @@
+# Binary orbiting across the corner of a statically refined box.
+#
+# Same binary as BinaryOrbitCrossKernel.toml, but level 1 covers x, y, z >= 0, and the orbit is
+# tilted and shifted so that both particles pass within 0.3 fine cells of the corner, moving along
+# (1, 1, 1). The self-force there comes from three faces, three edges and the corner.
+#
+# With the corner and edge tables the separation error is 0.10 cell widths at the end, the same as
+# in mode "exact"; with the sum of faces alone it is about 6. The run stops before two orbits
+# because the force between the two particles is also inexact across the corner: even in mode
+# "exact" the error grows to 0.39 by then.
+geometry.prob_lo = [-2.5e13, -2.5e13, -2.5e13]
+geometry.prob_hi = [2.5e13, 2.5e13, 2.5e13]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v = 0
+
+amr.n_cell = [32, 32, 32]
+amr.max_level = 1
+amr.blocking_factor = 8
+amr.max_grid_size = 32
+amr.n_error_buf = 0  # no buffer: the coarse/fine boundary sits exactly on the faces of the box
+amr.grid_eff = 1.0
+
+problem.refine_box_lo = [0.0, 0.0, 0.0]	# level 1 covers x, y, z >= 0
+problem.refine_box_hi = [2.5e13, 2.5e13, 2.5e13]
+problem.particles_file = "../inputs/BinaryOrbitCornerKernel_particles.txt"
+problem.force_finest_level = 0	# let the particles change level as they orbit
+problem.max_com_disp_tol = 0.05 # the binary is isolated: its centre of mass must not move
+
+# See BinaryOrbitCrossKernel.toml for these two options.
+gravity_self_force_mode = "kernel"
+gravity_self_force_remove_net_force = 2
+
+cfl = 0.3
+max_timesteps = 8000
+stop_time = 1.425e6  # s = 0.75 orbital periods: each particle crosses the corner once
+
+do_reflux = 1
+do_subcycle = 0
+
+checkpoint_interval = -1
+plotfile_interval = -1
+derived_vars = "gpot"

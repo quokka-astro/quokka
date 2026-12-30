@@ -570,6 +570,13 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(dx[1] - dx[0]) < 1.0e-12 * dx[0] && std::abs(dx[2] - dx[0]) < 1.0e-12 * dx[0],
 						 "the tabulated self-force kernel requires cubic cells");
 		const amrex::Real inv_h2 = dx_inv[0] * dx_inv[0];
+		amrex::Box domain = geom.Domain();
+		for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+			if (geom.isPeriodic(d)) {
+				domain.grow(d, quokka::SelfForceKernel::mask_ghost);
+			}
+		}
+		amrex::Long n_unsupported = 0;
 		const bool have_self = (mask_self != nullptr);
 		const bool have_fine = (mask_fine != nullptr);
 		// The masks are indexed with the particle iterator, so they must share this level's
@@ -586,8 +593,8 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 			const auto ms = have_self ? mask_self->const_array(pIter) : amrex::Array4<const int>{};
 			const auto mf = have_fine ? mask_fine->const_array(pIter) : amrex::Array4<const int>{};
 
-			amrex::ReduceOps<AMREX_D_DECL(amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum)> reduce_op;
-			amrex::ReduceData<AMREX_D_DECL(amrex::Real, amrex::Real, amrex::Real)> reduce_data(reduce_op);
+			amrex::ReduceOps<AMREX_D_DECL(amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum), amrex::ReduceOpSum> reduce_op;
+			amrex::ReduceData<AMREX_D_DECL(amrex::Real, amrex::Real, amrex::Real), amrex::Long> reduce_data(reduce_op);
 			using ReduceTuple = typename decltype(reduce_data)::Type;
 
 			const amrex::Long target_id = only_id;
@@ -595,20 +602,32 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 			reduce_op.eval(np, reduce_data, [=] AMREX_GPU_DEVICE(amrex::Long idx) -> ReduceTuple {
 				auto &p = pData[idx]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 				if (p.id() <= 0 || (target_id >= 0 && (p.id() != target_id || p.cpu() != target_cpu))) {
-					return {AMREX_D_DECL(0.0, 0.0, 0.0)};
+					return {AMREX_D_DECL(0.0, 0.0, 0.0), 0};
 				}
 				const amrex::Real pmass = p.rdata(mass_idx);
 				const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> pos{AMREX_D_DECL(p.pos(0), p.pos(1), p.pos(2))};
 				amrex::Real a_self[3] = {0.0, 0.0, 0.0};
-				quokka::SelfForceKernel::selfAccel(tab, pos, plo, dx_inv, ms, have_self, mf, have_fine, Gconst * pmass * inv_h2, a_self);
+				const bool unsupported = quokka::SelfForceKernel::selfAccel(tab, pos, plo, dx_inv, ms, have_self, mf, have_fine, domain,
+											    Gconst * pmass * inv_h2, a_self);
 				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
 					p.rdata(mass_idx + 1 + n) -= static_cast<amrex::ParticleReal>(0.5 * dt * a_self[n]);
 				}
-				return {AMREX_D_DECL(pmass * a_self[0], pmass * a_self[1], pmass * a_self[2])};
+				return {AMREX_D_DECL(pmass * a_self[0], pmass * a_self[1], pmass * a_self[2]), unsupported ? 1 : 0};
 			});
 
 			const auto sum = reduce_data.value(reduce_op);
 			AMREX_D_TERM(total[0] += amrex::get<0>(sum);, total[1] += amrex::get<1>(sum);, total[2] += amrex::get<2>(sum);)
+			n_unsupported += amrex::get<AMREX_SPACEDIM>(sum);
+		}
+
+		// Once per rank, and without any communication.
+		static bool warned = false;
+		if (n_unsupported > 0 && !warned) {
+			warned = true;
+			amrex::AllPrint() << "WARNING: gravity_self_force_mode = kernel: the refined region near " << n_unsupported << " particle(s) on level "
+					  << lev
+					  << " is not a box (for example, a concave edge). Only the coarse/fine faces are corrected there, so part of the "
+					     "self-force may remain. This is reported once per rank and particle type.\n";
 		}
 		return total;
 	}

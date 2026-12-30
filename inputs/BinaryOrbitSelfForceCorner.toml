@@ -1,0 +1,37 @@
+# Regression test of the tabulated self-force at the edges and corner of a refined box.
+#
+# Level 1 covers x, y, z >= 0. A single particle is moved over the listed positions, and at each
+# one the table lookup is compared with the exact self-force (one Poisson solve). The run aborts
+# if they differ by more than gravity_self_force_probe_tol. With the sum of faces alone the
+# largest difference is about 400 times the tolerance.
+geometry.prob_lo = [-2.5e13, -2.5e13, -2.5e13]
+geometry.prob_hi = [2.5e13, 2.5e13, 2.5e13]
+quokka.bc = ["periodic", "periodic", "periodic"]	# a non-periodic face adds an image force of its own
+
+amr.v = 0
+
+amr.n_cell = [32, 32, 32]
+amr.max_level = 1
+amr.blocking_factor = 8
+amr.max_grid_size = 32
+amr.n_error_buf = 0
+amr.grid_eff = 1.0
+
+problem.refine_box_lo = [0.0, 0.0, 0.0]
+problem.refine_box_hi = [2.5e13, 2.5e13, 2.5e13]
+problem.force_finest_level = 0
+problem.particles_file = "../inputs/BinaryOrbitProbe_particles.txt"
+
+gravity_self_force_mode = "probe"
+gravity_self_force_probe_file = "../inputs/BinaryOrbitSelfForceCorner_positions.txt"
+gravity_self_force_probe_tol = 3.125e-5	# G m / dx_fine^2, i.e. 2e-3 of G m / (8 dx_fine)^2
+
+cfl = 0.3
+max_timesteps = 1
+stop_time = 1.0e-30
+
+do_reflux = 1
+do_subcycle = 0
+
+checkpoint_interval = -1
+plotfile_interval = -1

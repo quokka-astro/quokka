@@ -16,6 +16,8 @@ if (AMReX_SPACEDIM EQUAL 3)
     add_test(NAME BinaryOrbitCICSMR COMMAND ${JOB_NAME} ../inputs/BinaryOrbitSMR.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
     add_test(NAME BinaryOrbitCICCross COMMAND ${JOB_NAME} ../inputs/BinaryOrbitCross.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
     add_test(NAME BinaryOrbitCICCrossKernel COMMAND ${JOB_NAME} ../inputs/BinaryOrbitCrossKernel.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+    add_test(NAME BinaryOrbitCICCornerKernel COMMAND ${JOB_NAME} ../inputs/BinaryOrbitCornerKernel.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
+    add_test(NAME BinaryOrbitCICSelfForceCorner COMMAND ${JOB_NAME} ../inputs/BinaryOrbitSelfForceCorner.toml ${QuokkaTestParams} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tests)
 
     # BinaryOrbitCICRefactor runs after BinaryOrbitCICRefactorInit, even if it fails
     set_tests_properties(BinaryOrbitCICRefactor PROPERTIES DEPENDS "BinaryOrbitCICRefactorInit")

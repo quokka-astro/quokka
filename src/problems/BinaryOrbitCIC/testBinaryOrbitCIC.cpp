@@ -315,6 +315,12 @@ auto problem_main() -> int
 	// evolve
 	sim.evolve();
 
+	if (sim.gravitySelfForceMode_ == "probe") {
+		// Not an orbit: a single particle was moved over a list of positions. The run has
+		// already aborted if gravity_self_force_probe_tol was exceeded.
+		return 0;
+	}
+
 	std::array<int, AMREX_SPACEDIM> n_cell{};
 	amrex::ParmParse const amr_pp("amr");
 	amr_pp.query("n_cell", n_cell);

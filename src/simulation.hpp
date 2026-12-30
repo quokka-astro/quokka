@@ -235,6 +235,10 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// first use and reused for the rest of the run.
 	amrex::Gpu::DeviceVector<amrex::Real> selfForceTableFine_;
 	amrex::Gpu::DeviceVector<amrex::Real> selfForceTableCoarse_;
+	amrex::Gpu::DeviceVector<amrex::Real> selfForceTableFineEdge_;
+	amrex::Gpu::DeviceVector<amrex::Real> selfForceTableFineCorner_;
+	amrex::Gpu::DeviceVector<amrex::Real> selfForceTableCoarseEdge_;
+	amrex::Gpu::DeviceVector<amrex::Real> selfForceTableCoarseCorner_;
 	// Whether "kernel" mode also removes the net spurious force the particle set exerts on
 	// itself, and how.
 	//   0 (default) : not at all. The kernel then costs zero Poisson solves.
@@ -250,6 +254,9 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	// line, in cm. The single massive particle is teleported to each one in turn and its
 	// self-force measured exactly. Used to build the self-force kernel table offline.
 	std::string selfForceProbeFile_;
+	// If positive, mode "probe" aborts when the table differs from the exact self-force by more
+	// than this at any probe position, in units of G m / dx^2 with dx the finest cell size.
+	amrex::Real selfForceProbeTol_ = -1.0;
 	int poissonSupercycleInterval_ = 1;	    // number of coarse steps between Poisson solves (default: 1)
 	bool splitParticlesOnRestartRefine_ = true; // whether to split particles when restarting with refinement
 	amrex::Vector<amrex::MultiFab> phi;
@@ -1039,6 +1046,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::readParameters()
 	pp.query("gravity_coarse_fine_order", gravityCoarseFineOrder_);
 	pp.query("gravity_self_force_mode", gravitySelfForceMode_);
 	pp.query("gravity_self_force_probe_file", selfForceProbeFile_);
+	pp.query("gravity_self_force_probe_tol", selfForceProbeTol_);
 	pp.query("gravity_self_force_remove_net_force", selfForceKernelRemoveNetForce_);
 	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(selfForceKernelRemoveNetForce_ >= 0 && selfForceKernelRemoveNetForce_ <= 2,
 					 "gravity_self_force_remove_net_force must be 0, 1 or 2");
@@ -2338,16 +2346,23 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 template <typename problem_t> auto AMRSimulation<problem_t>::selfForceTableView() -> quokka::SelfForceKernel::TableView
 {
 	if (selfForceTableFine_.empty()) {
-		const auto nf = static_cast<std::size_t>(std::size(quokka::SelfForceKernel::fine_table));
-		const auto nc = static_cast<std::size_t>(std::size(quokka::SelfForceKernel::coarse_table));
-		selfForceTableFine_.resize(nf);
-		selfForceTableCoarse_.resize(nc);
-		amrex::Gpu::copy(amrex::Gpu::hostToDevice, std::begin(quokka::SelfForceKernel::fine_table), std::end(quokka::SelfForceKernel::fine_table),
-				 selfForceTableFine_.begin());
-		amrex::Gpu::copy(amrex::Gpu::hostToDevice, std::begin(quokka::SelfForceKernel::coarse_table), std::end(quokka::SelfForceKernel::coarse_table),
-				 selfForceTableCoarse_.begin());
+		auto upload = [](auto const &table, amrex::Gpu::DeviceVector<amrex::Real> &device_table) {
+			device_table.resize(std::size(table));
+			amrex::Gpu::copy(amrex::Gpu::hostToDevice, std::begin(table), std::end(table), device_table.begin());
+		};
+		upload(quokka::SelfForceKernel::fine_table, selfForceTableFine_);
+		upload(quokka::SelfForceKernel::coarse_table, selfForceTableCoarse_);
+		upload(quokka::SelfForceKernel::fine_edge_table, selfForceTableFineEdge_);
+		upload(quokka::SelfForceKernel::fine_corner_table, selfForceTableFineCorner_);
+		upload(quokka::SelfForceKernel::coarse_edge_table, selfForceTableCoarseEdge_);
+		upload(quokka::SelfForceKernel::coarse_corner_table, selfForceTableCoarseCorner_);
 	}
-	return quokka::SelfForceKernel::TableView{selfForceTableFine_.dataPtr(), selfForceTableCoarse_.dataPtr()};
+	return quokka::SelfForceKernel::TableView{.fine = selfForceTableFine_.dataPtr(),
+						  .coarse = selfForceTableCoarse_.dataPtr(),
+						  .fine_edge = selfForceTableFineEdge_.dataPtr(),
+						  .fine_corner = selfForceTableFineCorner_.dataPtr(),
+						  .coarse_edge = selfForceTableCoarseEdge_.dataPtr(),
+						  .coarse_corner = selfForceTableCoarseCorner_.dataPtr()};
 }
 
 // Build the two integer masks the kernel lookup walks over on level lev.
@@ -2358,11 +2373,11 @@ template <typename problem_t> auto AMRSimulation<problem_t>::selfForceTableView(
 //               unused, on level 0.
 //   mask_fine : 1 where level lev+1 covers the cell, 0 otherwise. Unused on the finest level.
 //
-// Both carry scan_radius + 2 ghost cells so that the per-particle walk never leaves the array.
+// Both carry mask_ghost ghost cells so that the per-particle walk never leaves the array.
 // This is O(cells) integer work, done once per kick; no Poisson solve is involved.
 template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks(int lev, amrex::iMultiFab &mask_self, amrex::iMultiFab &mask_fine)
 {
-	const amrex::IntVect ng{quokka::SelfForceKernel::scan_radius + 2};
+	const amrex::IntVect ng{quokka::SelfForceKernel::mask_ghost};
 
 	if (lev > 0) {
 		mask_self.define(grids[lev], dmap[lev], 1, ng);
@@ -2406,8 +2421,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 // relative to the interface, and the tangential base-cell parities relative to the coarse grid.
 // scripts/selfforce_kernel_gen.py measures that function at three Lagrange nodes per offset
 // with 1341 offline single-particle solves, and self_force_kernel_data.hpp stores the result.
-// At runtime each particle costs an integer walk over a cached mask to find its nearest
-// interfaces plus one 27-node polynomial evaluation per interface. Nothing solves anything.
+// At runtime each particle costs an integer scan of a cached mask to find the interfaces near it
+// (up to about a thousand reads, 1 to 3 microseconds on a CPU core) plus one 27-node polynomial
+// evaluation per face, edge and corner in range. Nothing solves anything.
 //
 // ACCURACY, measured against `exact` mode (which computes precisely this quantity with one
 // solve per particle). Mode "kernel-check" prints both, particle by particle, along the
@@ -2420,10 +2436,17 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 //     residual 4.5e-5 of the physical force.
 //   * two parallel interfaces 4 cells apart (a thin refined slab), superposed: worst residual
 //     9.4e-5 of the physical force, i.e. superposition of parallel interfaces is exact.
-//   * coarse/fine EDGE and CORNER, where two or three interfaces meet and superposing planar
-//     kernels is NOT exact: 16% of the local self-force 0.5 cells from an edge (29% from a
-//     corner), 0.9% at 1.5 cells from an edge, below 1e-3 of the physical force beyond 2.5
-//     cells. An edge and a corner would each need their own table, built the same way.
+//   * convex EDGE and CORNER of a refined box, where two or three faces meet. The sum of planar
+//     kernels is not exact there: it misses 16% of the local self-force 0.5 cells from an edge
+//     and 29% from a corner, and close to one face the error stays above 1e-3 of the physical
+//     force until about 5 cells from the other face. Two more tables, made by
+//     scripts/selfforce_edge_corner_gen.py, hold the difference. With them, the worst residual
+//     at 400 random positions per case is 5.2e-4 (edge) and 8.2e-4 (corner) of the physical
+//     force on the fine side, and 2.2e-4 on the coarse side
+//     (scripts/selfforce_edge_corner_check.py). It reaches 1.4e-3 in a box only 8 fine cells
+//     thick.
+//   * CONCAVE edges and any other refined region that is not locally a box have no table. The
+//     sum of faces is used there and a warning is printed once per rank.
 //   * the self-force a particle feels from its own image in a non-periodic (Dirichlet)
 //     physical boundary is NOT removed. It is not a coarse/fine effect -- it is present on a
 //     uniform grid, where it does no harm -- and is not a function of the local refinement
@@ -2761,6 +2784,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::probeSelfForceSweep
 					      Gconst_, pmass, dx0[0], dxf[0], finest_level, gravityCoarseFineOrder_);
 
 		const auto tab = selfForceTableView();
+		amrex::Real worst = 0.0;
 
 		for (int ip = 0; ip < n_real / 3; ++ip) {
 			const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> pos{pos_list[3 * ip], pos_list[(3 * ip) + 1], pos_list[(3 * ip) + 2]};
@@ -2788,6 +2812,13 @@ template <typename problem_t> void AMRSimulation<problem_t>::probeSelfForceSweep
 
 			amrex::Print() << std::format("[PROBE] {:.14e} {:.14e} {:.14e} {:.14e} {:.14e} {:.14e} {:.14e} {:.14e} {:.14e}\n", pos[0], pos[1],
 						      pos[2], a[0], a[1], a[2], k[0], k[1], k[2]);
+			worst = std::max(worst, std::hypot(a[0] - k[0], a[1] - k[1], a[2] - k[2]));
+		}
+		worst *= dxf[0] * dxf[0] / (Gconst_ * pmass);
+		amrex::Print() << std::format("[PROBE_WORST] |exact - table| = {:.4e} G m / dx_fine^2\n", worst);
+		if (selfForceProbeTol_ > 0.0) {
+			AMREX_ALWAYS_ASSERT_WITH_MESSAGE(worst <= selfForceProbeTol_,
+							 "the tabulated self-force differs from the exact one by more than gravity_self_force_probe_tol");
 		}
 	}
 #endif
