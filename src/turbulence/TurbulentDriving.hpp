@@ -37,12 +37,14 @@
 #include "math/FastMath.hpp"
 #include "radiation/radiation_system.hpp"
 #include "util/fundamental_constants.hpp"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
 #include <map>
 #include <string>
 #include <vector>
+#include <yaml-cpp/yaml.h>
 
 namespace quokka::turbulence
 {
@@ -145,6 +147,59 @@ template <typename problem_t> class turbulentDriving
 		tg.finish_substep(accepted);
 		if (!accepted) {
 			accumulated_forcing_bias = saved_forcing_bias;
+		}
+	}
+
+	[[nodiscard]] auto checkpointState(std::map<std::string, std::string> const &params) const -> YAML::Node
+	{
+		TurbGenEx::DrivingState state;
+		tg.save_state(state);
+		YAML::Node node;
+		node["parameters"] = params;
+		node["remove_mean_flow"] = remove_mean_flow;
+		node["volume_weighted"] = dispersion_weighting == DispersionWeighting::volume;
+		node["step"] = state.step;
+		node["seed"] = state.seed;
+		node["ampl_factor"] = state.factors;
+		node["phases"] = state.phases;
+		for (int d = 0; d < 3; ++d) {
+			node["forcing_bias"].push_back(accumulated_forcing_bias[d]);
+		}
+		return node;
+	}
+
+	void restoreCheckpointState(YAML::Node const &node, std::map<std::string, std::string> const &params)
+	{
+		// The input parameters determine the Fourier modes and the OU time scale.
+		auto const saved = node["parameters"];
+		for (auto const &[key, value] : params) {
+			auto const previous = saved[key].as<std::string>();
+			if (tg.same_parameter(key, previous, value)) {
+				continue;
+			}
+			if (key == "ampl_auto_adjust") {
+				amrex::Print() << "WARNING: turbulence.ampl_auto_adjust changed. Using the current setting.\n";
+			} else if (key == "ampl_factor") {
+				amrex::Print() << "WARNING: turbulence.ampl_factor changed. Keeping the checkpoint amplitudes.\n";
+			} else {
+				amrex::Abort(std::format("Incompatible turbulence.{} (checkpoint {}, input {}).", key, previous, value));
+			}
+		}
+		if (node["volume_weighted"].as<bool>() != (dispersion_weighting == DispersionWeighting::volume)) {
+			amrex::Print() << "WARNING: turbulence.vdisp_weighting changed. Using the current weighting for future updates.\n";
+		}
+		TurbGenEx::DrivingState state;
+		state.step = node["step"].as<int>();
+		state.seed = node["seed"].as<int>();
+		state.factors = node["ampl_factor"].as<std::array<double, 3>>();
+		state.phases = node["phases"].as<std::vector<double>>();
+		tg.restore_state(state);
+		if (node["remove_mean_flow"].as<bool>() != remove_mean_flow) {
+			amrex::Print() << "WARNING: turbulence.remove_mean_flow changed. Resetting the accumulated forcing bias.\n";
+			accumulated_forcing_bias = {};
+		} else {
+			auto const bias = node["forcing_bias"].as<std::array<amrex::Real, 3>>();
+			std::copy(bias.begin(), bias.end(), accumulated_forcing_bias.data());
 		}
 	}
 

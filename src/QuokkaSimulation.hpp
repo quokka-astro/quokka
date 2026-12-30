@@ -328,6 +328,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void defineDefaultPlotfileVariables();
 	void readParmParse();
 	void prepareGsdState() override;
+	[[nodiscard]] auto checkpointMetadata() const -> YAML::Node override;
 	void prepareRestartMetadata(YAML::Node &metadata) override;
 	DustGsdSources<problem_t> gsd_;
 	int gsdReconstructionOrder_ = 2;
@@ -2317,8 +2318,29 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::updateInitialMag
 #endif
 }
 
+template <typename problem_t> auto QuokkaSimulation<problem_t>::checkpointMetadata() const -> YAML::Node
+{
+	if (!td) {
+		return this->simulationMetadata_;
+	}
+	// Store OU phases only in checkpoints.
+	auto metadata = YAML::Clone(this->simulationMetadata_);
+	metadata["turbulence"] = td->checkpointState(turbParams_);
+	return metadata;
+}
+
 template <typename problem_t> void QuokkaSimulation<problem_t>::prepareRestartMetadata(YAML::Node &metadata)
 {
+	auto const driving = static_cast<YAML::Node const &>(metadata)["turbulence"];
+	if (driving.IsDefined()) {
+		if (td) {
+			td->restoreCheckpointState(driving, turbParams_);
+		}
+		metadata.remove("turbulence");
+	} else if (td) {
+		amrex::Print() << "WARNING: checkpoint lacks turbulence state. Reinitializing driving without its amplitude or forcing bias history.\n";
+	}
+
 	YAML::Node const currentGsd = static_cast<YAML::Node const &>(this->simulationMetadata_)["dust_gsd"];
 	quokka::dust::ValidateGsdRestartMetadata(static_cast<YAML::Node const &>(metadata)["dust_gsd"], currentGsd);
 	if (currentGsd.IsDefined()) {

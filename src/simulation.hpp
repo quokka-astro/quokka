@@ -303,6 +303,7 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	virtual void setInitialConditionsOnGridFaceVars(quokka::grid const &grid_elem) = 0;
 	virtual void postInitialization() {}
 	virtual void prepareGsdState() {}
+	virtual auto checkpointMetadata() const -> YAML::Node { return simulationMetadata_; }
 	virtual void prepareRestartMetadata(YAML::Node & /*metadata*/) {}
 	virtual void refineGrid(int lev, amrex::TagBoxArray &tags, amrex::Real time, int ngrow) = 0;
 #if AMREX_SPACEDIM == 3
@@ -532,7 +533,7 @@ template <typename problem_t> class AMRSimulation : public amrex::AmrCore
 	[[nodiscard]] auto computeRuntimeDerivedVar(int lev, std::string const &dname, amrex::MultiFab &mf, int ncomp) const -> bool;
 	void updateDiagnostics();
 	void doDiagnostics();
-	void WriteMetadataFile(std::string const &MetadataFileName) const;
+	void WriteMetadataFile(std::string const &MetadataFileName, bool checkpoint = false) const;
 	void ReadMetadataFile(std::string const &chkfilename);
 	void WriteStatisticsFile();
 	void WritePlotFile();
@@ -4863,7 +4864,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::WritePlotFile()
 #endif // AMREX_SPACEDIM == 3
 }
 
-template <typename problem_t> void AMRSimulation<problem_t>::WriteMetadataFile(std::string const &MetadataFileName) const
+template <typename problem_t> void AMRSimulation<problem_t>::WriteMetadataFile(std::string const &MetadataFileName, bool checkpoint) const
 {
 	// write metadata file
 	// (this is written for both checkpoints and plotfiles)
@@ -4878,7 +4879,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::WriteMetadataFile(s
 		}
 
 		// write YAML to MetadataFile
-		MetadataFile << simulationMetadata_ << '\n';
+		MetadataFile << (checkpoint ? checkpointMetadata() : simulationMetadata_) << '\n';
 	}
 }
 
@@ -5055,7 +5056,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::WriteCheckpointFile
 #endif // AMREX_SPACEDIM == 3
 
 	// write Metadata file
-	WriteMetadataFile(checkpointname + "/metadata.yaml");
+	WriteMetadataFile(checkpointname + "/metadata.yaml", /*checkpoint=*/true);
 
 	// set the maximum number of binary files per MultiFab
 	quokka::ScopedVisMFNOutFiles scoped_nfiles(checkpoint_nfiles);

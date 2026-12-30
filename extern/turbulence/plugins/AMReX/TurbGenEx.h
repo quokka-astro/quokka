@@ -143,6 +143,27 @@ public:
     state.phases = OUphases;
   }
 
+  // Compare values using the same parsing rules as init_driving.
+  bool same_parameter(const std::string &key, const std::string &before,
+                      const std::string &after) {
+    if (before == after)
+      return true;
+    if (spect_form != 2 && (key == "angles_exp" || key == "power_law_exp"))
+      return true;
+    if (before.empty() || after.empty())
+      return false;
+    if (key == "length" || key == "ampl_factor") {
+      std::array<double, 3> a{}, b{};
+      split(before, a.data(), ',', key);
+      split(after, b.data(), ',', key);
+      return a == b;
+    }
+    if (key == "random_seed" || key == "spect_form" ||
+        key == "nsteps_per_t_turb" || key == "ampl_auto_adjust")
+      return parse_param<int>(before, key) == parse_param<int>(after, key);
+    return parse_param<double>(before, key) == parse_param<double>(after, key);
+  }
+
   void restore_state(const DrivingState &state) {
     if (state.phases.size() != OUphases.size()) {
       amrex::Abort("TurbGenEx: expected " + std::to_string(OUphases.size()) +
