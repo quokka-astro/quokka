@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Measure how far the planar self-force table fails at a coarse/fine edge and corner.
+"""Map the error of the tabulated self-force against distance from a coarse/fine edge and corner.
 
-The table describes one planar interface, and the runtime adds the contributions of all the
-interfaces it finds along the three axes.  This script compares that sum with the exact
-self-force (one solve per position, mode "probe") for three refined regions:
+The run-time lookup is compared with the exact self-force (one solve per position, mode
+"probe") on a regular set of offsets, for three refined regions.  When this script was added
+(commit 7e230f5f7) the lookup was the sum of planar faces, and the script measured what that sum
+misses; it now includes the edge and corner tables.  selfforce_edge_corner_check.py does the same
+comparison at random positions.
 
     plane    x >= 0                  control: the residual is the noise floor
     edge     x, y >= 0               convex edge along z
@@ -92,12 +94,6 @@ def main():
             pos = offs[geom, side] * (gen.HF if side == "fine" else gen.HC)
             for mgs in MAX_GRID_SIZES:
                 jobs[geom, side, mgs] = pool.submit(probe, geom, pos, mgs, f"ec_{geom}_{side}_{mgs}")
-        # The edge residual at the corner positions, once per edge that meets at the corner.
-        # The refined edge lies along z, so rotate each edge direction d onto z.
-        cpos = offs["corner", "fine"] * gen.HF
-        for d in range(3):
-            perm = [(d + 1) % 3, (d + 2) % 3, d]
-            jobs["rot", d] = pool.submit(probe, "edge", cpos[:, perm], 32, f"ec_rot_{d}")
         res = {k: j.result() for k, j in jobs.items()}
 
     save = {"a_phys": A_PHYS}
@@ -113,25 +109,13 @@ def main():
         print(f"\n{geom}, {side} side: {len(o)} positions")
         print(f"  largest change with max_grid_size: {split / A_PHYS:.2e} a_phys")
         # Distance is the largest normal offset, so (d, d) is at distance d from an edge.
-        print("  exact - sum of faces, worst case at each distance (largest normal offset):")
+        print("  exact - table, worst case at each distance (largest normal offset):")
         worst_by_distance(np.abs(o[:, : N_NORMAL[geom]]).max(axis=1), err, force)
         if geom != "plane":
             print("  on the diagonal:")
             n = N_NORMAL[geom]
             diag = np.flatnonzero(np.all(o[:, :n] == o[:, :1], axis=1) & (n == 3 or o[:, 2] == 0.5))
             worst_by_distance(np.abs(o[diag, 0]), err[diag], force[diag])
-
-    # What a corner table must hold once faces and edges are both accounted for.
-    exact, table = res["corner", "fine", 32]
-    left = exact - table
-    for d in range(3):
-        perm = [(d + 1) % 3, (d + 2) % 3, d]
-        e, t = res["rot", d]
-        left[:, perm] -= e - t
-    save["corner_fine_minus_faces_and_edges"] = left
-    o = offs["corner", "fine"]
-    print("\ncorner, fine side: exact - faces - measured edge corrections:")
-    worst_by_distance(o.max(axis=1), np.linalg.norm(left, axis=1), np.linalg.norm(exact, axis=1))
 
     np.savez(out, **save)
     print(f"\nwrote {out}")
