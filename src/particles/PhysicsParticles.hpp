@@ -212,8 +212,7 @@ class PhysicsParticleDescriptorBase
 	[[nodiscard]] virtual auto computeStellarMassAtBirth() const -> amrex::Real = 0;
 	[[nodiscard]] virtual auto computeStellarMassAtBirthBornByTime(amrex::Real time) const -> amrex::Real = 0;
 
-	virtual void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst, amrex::Long only_id = -1,
-				 int only_cpu = -1) = 0;
+	virtual void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst, amrex::Long only_id, int only_cpu) = 0;
 
 	// Append this rank's massive particles as packed (id, cpu) keys. AMReX identifies a
 	// particle by both, since ids are assigned per rank and collide across ranks.
@@ -226,7 +225,7 @@ class PhysicsParticleDescriptorBase
 	// level lev, and return sum_i m_i a_self_i for this rank so the caller can measure (and
 	// remove) the net spurious force. Costs no Poisson solve; see self_force_kernel.hpp.
 	virtual auto applySelfForceKernel(int lev, amrex::Real dt, amrex::iMultiFab const *mask_self, amrex::iMultiFab const *mask_fine,
-					  quokka::SelfForceKernel::TableView tab, amrex::Real Gconst, amrex::Long only_id = -1, int only_cpu = -1)
+					  quokka::SelfForceKernel::TableView tab, amrex::Real Gconst, amrex::Long only_id, int only_cpu)
 	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> = 0;
 
 	// Diagnostic only: move the particle identified by (id, cpu) to pos, if this rank owns it.
@@ -241,7 +240,7 @@ class PhysicsParticleDescriptorBase
 	virtual void driftParticles(int lev_min, int lev_max, amrex::Real dt) const = 0;
 
 	// Kick particles at level lev_min and above for time dt. Note that subcycling is not supported.
-	virtual void kickParticles(int lev, amrex::Real dt, amrex::MultiFab const &accel, amrex::Long only_id = -1, int only_cpu = -1) = 0;
+	virtual void kickParticles(int lev, amrex::Real dt, amrex::MultiFab const &accel, amrex::Long only_id, int only_cpu) = 0;
 
 	// Sum m * a over this rank's massive particles on level lev, interpolating a from the
 	// given field exactly as kickParticles does. Used to measure the net (spurious) force
@@ -628,7 +627,7 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 				}
 				const amrex::Real pmass = p.rdata(mass_idx);
 				const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> pos{AMREX_D_DECL(p.pos(0), p.pos(1), p.pos(2))};
-				amrex::Real a_self[3] = {0.0, 0.0, 0.0};
+				quokka::SelfForceKernel::Real3 a_self{0.0, 0.0, 0.0};
 				const bool unsupported = quokka::SelfForceKernel::selfAccel(tab, pos, plo, dx_inv, ms, have_self, mf, have_fine, domain,
 											    Gconst * pmass * inv_h2, a_self);
 				for (int n = 0; n < AMREX_SPACEDIM; ++n) {

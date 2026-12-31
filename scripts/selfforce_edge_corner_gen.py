@@ -240,6 +240,8 @@ def write_header(tables):
 #ifndef SELF_FORCE_EDGE_CORNER_DATA_HPP_
 #define SELF_FORCE_EDGE_CORNER_DATA_HPP_
 
+#include <array>
+
 #include "AMReX_REAL.H"
 
 namespace quokka::SelfForceKernel
@@ -254,7 +256,7 @@ namespace quokka::SelfForceKernel
 //   corner block = c (c + 1) (c + 2) / 6 + b (b + 1) / 2 + a
 """)
         for (kind, side), vals in tables.items():
-            f.write(f"constexpr amrex::Real {side}_{kind}_table[{len(vals)}] = {{\n")
+            f.write(f"constexpr std::array<amrex::Real, {len(vals)}> {side}_{kind}_table = {{\n")
             for i in range(0, len(vals), 6):
                 f.write("    " + " ".join(f"{v:+.12e}," for v in vals[i : i + 6]) + "\n")
             f.write("};\n\n")

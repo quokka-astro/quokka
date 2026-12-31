@@ -188,11 +188,13 @@ void QuokkaSimulation<BinaryOrbit>::ComputeDerivedVar(int lev, std::string const
 	}
 }
 
+namespace
+{
 // Gather particle data from every AMR level onto the IO rank. With static mesh refinement the
 // two binary members can straddle a refinement boundary and end up on different levels, so
 // looking only at the finest level would silently drop one of them. This is a collective call
 // and must be made on every rank.
-static auto gatherParticleDataAllLevels(QuokkaSimulation<BinaryOrbit> &sim) -> std::vector<std::vector<double>>
+auto gatherParticleDataAllLevels(QuokkaSimulation<BinaryOrbit> &sim) -> std::vector<std::vector<double>>
 {
 	std::vector<std::vector<double>> all_data;
 	auto *descriptor = sim.particleRegister_.getParticleDescriptor(quokka::ParticleType::CIC);
@@ -202,6 +204,7 @@ static auto gatherParticleDataAllLevels(QuokkaSimulation<BinaryOrbit> &sim) -> s
 	}
 	return all_data;
 }
+} // namespace
 
 template <> void QuokkaSimulation<BinaryOrbit>::computeAfterTimestep()
 {

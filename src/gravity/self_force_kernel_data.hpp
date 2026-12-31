@@ -16,6 +16,8 @@
 #ifndef SELF_FORCE_KERNEL_DATA_HPP_
 #define SELF_FORCE_KERNEL_DATA_HPP_
 
+#include <array>
+
 #include "AMReX_REAL.H"
 
 namespace quokka::SelfForceKernel
@@ -27,14 +29,14 @@ constexpr int coarse_qn_lo = -8;
 constexpr int coarse_qn_hi = -1;
 
 // Lagrange nodes: normal CIC weight w_n in [0,1), folded tangential weight in [0,0.5]
-constexpr amrex::Real node_n[3] = {0.0, 0.5, 1.0};
-constexpr amrex::Real node_t[3] = {0.0, 0.25, 0.5};
+constexpr std::array<amrex::Real, 3> node_n = {0.0, 0.5, 1.0};
+constexpr std::array<amrex::Real, 3> node_t = {0.0, 0.25, 0.5};
 
 // Layout: fine[((((qn - fine_qn_lo) * 2 + qt1) * 2 + qt2) * 27 + (a_n * 3 + a_t1) * 3 + a_t2) * 3 + comp]
 constexpr int fine_n_qn = 16;
 constexpr int coarse_n_qn = 8;
 
-constexpr amrex::Real fine_table[5184] = {
+constexpr std::array<amrex::Real, 5184> fine_table = {
     -4.02943011206373214e-01, -3.42059174274826794e-01, -3.42059174274826794e-01, -3.00126190046858143e-01, -2.62370381371654915e-01, -1.71029457482377467e-01,
     -2.65854018861097829e-01, -2.35807541720643388e-01, +2.64190190713181082e-07, -3.00126190046858143e-01, -1.71029457482377106e-01, -2.62370381371654471e-01,
     -2.23034127262797616e-01, -1.31185125858345575e-01, -1.31185125858345020e-01, -1.97336824268468991e-01, -1.17903770860330909e-01, +1.32095093027130663e-07,
@@ -902,7 +904,7 @@ constexpr amrex::Real fine_table[5184] = {
 };
 
 // Layout: coarse[(((qn - coarse_qn_lo) * 27 + (a_n * 3 + a_t1) * 3 + a_t2) * 3 + comp]
-constexpr amrex::Real coarse_table[648] = {
+constexpr std::array<amrex::Real, 648> coarse_table = {
     -6.56055034125637854e-07, +6.67587022334361288e-07, +6.67587022334361288e-07, -9.27226349385222712e-07, +9.35806479624048559e-07, +1.07094124767565301e-07,
     -1.21510007647682352e-06, +1.22147047643124747e-06, -4.98523307676239684e-07, -9.27226349312064053e-07, +1.07094124767565301e-07, +9.35806479624048559e-07,
     -1.06954899944525183e-06, +3.54553594716006820e-07, +3.54553594690015349e-07, -1.21573151417928853e-06, +6.10735439738262535e-07, -2.49262304683013530e-07,

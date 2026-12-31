@@ -207,6 +207,8 @@ def write_header(Kf, Kc):
 #ifndef SELF_FORCE_KERNEL_DATA_HPP_
 #define SELF_FORCE_KERNEL_DATA_HPP_
 
+#include <array>
+
 #include "AMReX_REAL.H"
 
 namespace quokka::SelfForceKernel
@@ -218,19 +220,19 @@ constexpr int coarse_qn_lo = {NC_QN[0]};
 constexpr int coarse_qn_hi = {NC_QN[-1]};
 
 // Lagrange nodes: normal CIC weight w_n in [0,1), folded tangential weight in [0,0.5]
-constexpr amrex::Real node_n[3] = {{0.0, 0.5, 1.0}};
-constexpr amrex::Real node_t[3] = {{0.0, 0.25, 0.5}};
+constexpr std::array<amrex::Real, 3> node_n = {{0.0, 0.5, 1.0}};
+constexpr std::array<amrex::Real, 3> node_t = {{0.0, 0.25, 0.5}};
 
 // Layout: fine[((((qn - fine_qn_lo) * 2 + qt1) * 2 + qt2) * 27 + (a_n * 3 + a_t1) * 3 + a_t2) * 3 + comp]
 constexpr int fine_n_qn = {len(NF_QN)};
 constexpr int coarse_n_qn = {len(NC_QN)};
 
-constexpr amrex::Real fine_table[{len(fine)}] = {{
+constexpr std::array<amrex::Real, {len(fine)}> fine_table = {{
 {fmt(fine)}
 }};
 
 // Layout: coarse[(((qn - coarse_qn_lo) * 27 + (a_n * 3 + a_t1) * 3 + a_t2) * 3 + comp]
-constexpr amrex::Real coarse_table[{len(coarse)}] = {{
+constexpr std::array<amrex::Real, {len(coarse)}> coarse_table = {{
 {fmt(coarse)}
 }};
 

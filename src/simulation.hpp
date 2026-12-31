@@ -2566,7 +2566,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 // self-gravity, since it also cancels the physical net force the gas exerts on the particles).
 template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSelfForceKernel(const amrex::Real dt)
 {
-#if AMREX_SPACEDIM == 3
 	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
 		if (!particleRegister_.HasMassiveParticles()) {
 			return;
@@ -2681,7 +2680,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 			particleRegister_.kickParticlesAtLevel(lev, dt, accel_mean);
 		}
 	}
-#endif
 }
 
 // Diagnostic (mode "kernel-check"): for every massive particle, print the exact self-force
@@ -2696,7 +2694,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::subtractParticleSel
 // Costs one solve per particle per kick and is for diagnosis only.
 template <typename problem_t> void AMRSimulation<problem_t>::diagnoseSelfForceKernel(const amrex::Real /*dt*/)
 {
-#if AMREX_SPACEDIM == 3
 	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
 		const std::vector<amrex::Long> keys = gatherGlobalMassiveParticleIds();
 		const auto tab = selfForceTableView();
@@ -2761,7 +2758,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::diagnoseSelfForceKe
 						      exact[2], kern[0] / pmass, kern[1] / pmass, kern[2] / pmass);
 		}
 	}
-#endif
 }
 
 // Measure the exact gravitational self-acceleration of one massive particle, with one Poisson
@@ -2774,7 +2770,6 @@ template <typename problem_t>
 auto AMRSimulation<problem_t>::measureSelfAccel(const amrex::Long pid, const int pcpu) -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
 {
 	amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> a_self{AMREX_D_DECL(0.0, 0.0, 0.0)};
-#if AMREX_SPACEDIM == 3
 	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
 		constexpr int nghost_phi = 1;
 		constexpr int nghost_rhs = 2; // 1 for CIC deposition + 1 for particle drift
@@ -2826,7 +2821,6 @@ auto AMRSimulation<problem_t>::measureSelfAccel(const amrex::Long pid, const int
 			a_self[n] = (mm[n] != 0.0) ? ma[n] / mm[n] : 0.0;
 		}
 	}
-#endif
 	return a_self;
 }
 
@@ -2839,7 +2833,6 @@ auto AMRSimulation<problem_t>::measureSelfAccel(const amrex::Long pid, const int
 // true. It mutates particle positions, so it must only be used in a throwaway diagnostic run.
 template <typename problem_t> void AMRSimulation<problem_t>::probeSelfForceSweep()
 {
-#if AMREX_SPACEDIM == 3
 	if constexpr (Physics_Traits<problem_t>::is_self_gravity_enabled) {
 		// The sweep is a one-shot diagnostic; a Kick-Drift-Kick step would otherwise run it
 		// twice and teleporting the particle makes any later sweep meaningless anyway.
@@ -2892,7 +2885,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::probeSelfForceSweep
 		amrex::Real worst = 0.0;
 
 		for (int ip = 0; ip < n_real / 3; ++ip) {
-			const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> pos{pos_list[3 * ip], pos_list[(3 * ip) + 1], pos_list[(3 * ip) + 2]};
+			const auto ip3 = static_cast<std::size_t>(ip) * 3;
+			const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> pos{pos_list[ip3], pos_list[ip3 + 1], pos_list[ip3 + 2]};
 			particleRegister_.teleportMassiveParticle(pid, pcpu, pos);
 			const auto a = measureSelfAccel(pid, pcpu);
 
@@ -2926,7 +2920,6 @@ template <typename problem_t> void AMRSimulation<problem_t>::probeSelfForceSweep
 							 "the tabulated self-force differs from the exact one by more than gravity_self_force_probe_tol");
 		}
 	}
-#endif
 }
 
 // Composite inner product <u,v> over the AMR hierarchy: volume-weighted, counting each point

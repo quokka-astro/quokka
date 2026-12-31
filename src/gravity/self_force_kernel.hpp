@@ -59,6 +59,15 @@
 namespace quokka::SelfForceKernel
 {
 
+using Real3 = amrex::GpuArray<amrex::Real, 3>;
+using Int3 = amrex::GpuArray<int, 3>;
+
+// Number of reals in one table block: 27 nodes x 3 components.
+constexpr amrex::Long block_size = 81;
+
+// Parity (0 or 1) of an index that may be negative.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto parity(const int i) noexcept -> int { return i - (2 * amrex::coarsen(i, 2)); }
+
 // How far to look for a coarse/fine interface, in cells of the particle's own level. Must not
 // exceed the number of ghost cells in the masks built by buildSelfForceMasks(), and caps the
 // table range actually used: beyond ~10 cells the kernel is below 1e-4 of a typical physical
@@ -81,7 +90,7 @@ struct TableView {
 };
 
 // Lagrange basis on the normal nodes w_n = {0, 1/2, 1}.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void lagrangeNormal(const amrex::Real w, amrex::Real *L) noexcept
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void lagrangeNormal(const amrex::Real w, Real3 &L) noexcept
 {
 	L[0] = 2.0 * (w - 0.5) * (w - 1.0);
 	L[1] = -4.0 * w * (w - 1.0);
@@ -89,7 +98,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void lagrangeNormal(const amrex::Real w
 }
 
 // Lagrange basis on the folded tangential nodes w_t = {0, 1/4, 1/2}.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void lagrangeTangential(const amrex::Real w, amrex::Real *L) noexcept
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void lagrangeTangential(const amrex::Real w, Real3 &L) noexcept
 {
 	L[0] = 8.0 * (w - 0.25) * (w - 0.5);
 	L[1] = -16.0 * w * (w - 0.5);
@@ -97,8 +106,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void lagrangeTangential(const amrex::Re
 }
 
 // Interpolate one block of 27 nodes x 3 components with the basis values of its three directions.
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void interpolateBlock(amrex::Real const *block, amrex::Real const *La, amrex::Real const *Lb, amrex::Real const *Lc,
-							       amrex::Real *K) noexcept
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void interpolateBlock(amrex::Real const *block, Real3 const &La, Real3 const &Lb, Real3 const &Lc, Real3 &K) noexcept
 {
 	K[0] = 0.0;
 	K[1] = 0.0;
@@ -108,7 +116,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void interpolateBlock(amrex::Real const
 			const amrex::Real wab = La[a] * Lb[b];
 			for (int c = 0; c < 3; ++c) {
 				const amrex::Real w = wab * Lc[c];
-				amrex::Real const *v = block + static_cast<long>(((a * 3) + b) * 3 + c) * 3;
+				amrex::Real const *v = block + static_cast<amrex::Long>((((a * 3) + b) * 3) + c) * 3;
 				K[0] += w * v[0];
 				K[1] += w * v[1];
 				K[2] += w * v[2];
@@ -123,24 +131,24 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE void interpolateBlock(amrex::Real const
 // cloud-in-cell weights, with the tangential ones already folded into [0, 1/2].
 // Returns false, leaving K untouched, if the geometry falls outside the table.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto evaluate(const TableView tab, const bool on_fine_side, const int qn, const int qt1, const int qt2,
-						       const amrex::Real wn, const amrex::Real wt1, const amrex::Real wt2, amrex::Real *K) noexcept -> bool
+						       const amrex::Real wn, const amrex::Real wt1, const amrex::Real wt2, Real3 &K) noexcept -> bool
 {
 	amrex::Real const *block = nullptr;
 	if (on_fine_side) {
 		if (qn < fine_qn_lo || qn > fine_qn_hi) {
 			return false;
 		}
-		block = tab.fine + static_cast<long>((((qn - fine_qn_lo) * 2 + qt1) * 2 + qt2)) * 81;
+		block = tab.fine + static_cast<amrex::Long>((((qn - fine_qn_lo) * 2 + qt1) * 2) + qt2) * block_size;
 	} else {
 		if (qn < coarse_qn_lo || qn > coarse_qn_hi) {
 			return false;
 		}
-		block = tab.coarse + static_cast<long>(qn - coarse_qn_lo) * 81;
+		block = tab.coarse + static_cast<amrex::Long>(qn - coarse_qn_lo) * block_size;
 	}
 
-	amrex::Real Ln[3];
-	amrex::Real L1[3];
-	amrex::Real L2[3];
+	Real3 Ln{};
+	Real3 L1{};
+	Real3 L2{};
 	lagrangeNormal(wn, Ln);
 	lagrangeTangential(wt1, L1);
 	lagrangeTangential(wt2, L2);
@@ -184,8 +192,8 @@ enum class BoxStatus : int {
 // refined(i, j, k) says whether a cell belongs to the refined region. cell, base and wgt are the
 // particle's own cell and its cloud-in-cell base cell and weight.
 template <typename F>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, const bool on_fine_side, F const &refined, int const *cell, int const *base,
-						       amrex::Real const *wgt, const amrex::Real pref, amrex::Real *accel) noexcept -> BoxStatus
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, const bool on_fine_side, F const &refined, Int3 const &cell, Int3 const &base,
+						       Real3 const &wgt, const amrex::Real pref, Real3 &accel) noexcept -> BoxStatus
 {
 	const int edge_lo = on_fine_side ? fine_edge_q_lo : coarse_edge_q_lo;
 	const int edge_hi = on_fine_side ? fine_edge_q_hi : coarse_edge_q_hi;
@@ -195,7 +203,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 	// The refined cell nearest to the particle. A particle registered on the refined level is
 	// inside the region or has just drifted out of it, by less than one cell; a coarse particle
 	// can be anywhere within the reach of the tables, including diagonally outside an edge.
-	int anchor[3] = {cell[0], cell[1], cell[2]};
+	Int3 anchor{cell[0], cell[1], cell[2]};
 	if (!refined(cell[0], cell[1], cell[2])) {
 		const int reach = on_fine_side ? 1 : -coarse_edge_q_lo;
 		int best = 3 * reach * reach + 1;
@@ -219,15 +227,15 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 
 	// Walk from there to the faces of the box. A face out of reach is as good as absent.
 	const int walk = on_fine_side ? scan_radius : 2 * -coarse_edge_q_lo;
-	int box_lo[3] = {0, 0, 0};
-	int box_hi[3] = {0, 0, 0};
-	BoxFace face[3][2];
+	Int3 box_lo{0, 0, 0};
+	Int3 box_hi{0, 0, 0};
+	amrex::GpuArray<amrex::GpuArray<BoxFace, 2>, 3> face{};
 	int n_near = 0;
 	for (int d = 0; d < 3; ++d) {
 		bool near = false;
 		for (int side = 0; side < 2; ++side) {
 			const int step = (side == 0) ? -1 : 1;
-			int idx[3] = {anchor[0], anchor[1], anchor[2]};
+			Int3 idx{anchor[0], anchor[1], anchor[2]};
 			int m = 1;
 			for (; m <= walk; ++m) {
 				idx[d] = anchor[d] + (m * step);
@@ -262,7 +270,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 	// whole coarse cells, so on the fine side one sample per coarse cell is enough.
 	const int reach = on_fine_side ? fine_edge_q_hi + 1 : -coarse_edge_q_lo;
 	const int stride = on_fine_side ? 2 : 1;
-	int start[3] = {0, 0, 0};
+	Int3 start{0, 0, 0};
 	for (int d = 0; d < 3; ++d) {
 		start[d] = amrex::coarsen(cell[d] - reach, stride) * stride;
 	}
@@ -286,7 +294,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 	// an edge only if it is inside in the third. "Inside" is decided per cloud-in-cell piece
 	// (q >= 0), as in scripts/selfforce_edge_corner_gen.py: the tables depend on it. Outside in
 	// direction d, only the nearer of the two opposite faces counts.
-	bool inside[3] = {true, true, true};
+	amrex::GpuArray<bool, 3> inside{true, true, true};
 	if (!on_fine_side) {
 		for (int d = 0; d < 3; ++d) {
 			const bool out_lo = face[d][0].found && face[d][0].q < 0;
@@ -302,18 +310,18 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 
 	// Folded weight, reflection sign and parity class of each direction, for use as a
 	// direction along a face or an edge.
-	amrex::Real wt[3] = {wgt[0], wgt[1], wgt[2]};
-	amrex::Real st[3] = {0.0, 0.0, 0.0};
-	int qt[3] = {0, 0, 0};
+	Real3 wt{wgt[0], wgt[1], wgt[2]};
+	Real3 st{0.0, 0.0, 0.0};
+	Int3 qt{0, 0, 0};
 	for (int d = 0; d < 3; ++d) {
 		st[d] = foldTangential(wt[d]);
-		qt[d] = on_fine_side ? ((base[d] + 1) & 1) : 0;
+		qt[d] = on_fine_side ? parity(base[d] + 1) : 0;
 	}
 
-	amrex::Real K[3];
-	amrex::Real La[3];
-	amrex::Real Lb[3];
-	amrex::Real Lc[3];
+	Real3 K{};
+	Real3 La{};
+	Real3 Lb{};
+	Real3 Lc{};
 
 	for (int d = 0; d < 3; ++d) {
 		const int t1 = (d + 1) % 3;
@@ -337,8 +345,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 		for (int pair = 0; pair < 4; ++pair) {
 			int a = (k + 1) % 3;
 			int b = (k + 2) % 3;
-			BoxFace fa = face[a][pair & 1];
-			BoxFace fb = face[b][pair >> 1];
+			BoxFace fa = face[a][pair % 2];
+			BoxFace fb = face[b][pair / 2];
 			if (!fa.found || !fb.found) {
 				continue;
 			}
@@ -358,7 +366,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 			lagrangeNormal(fa.w, La);
 			lagrangeNormal(fb.w, Lb);
 			lagrangeTangential(wt[k], Lc);
-			interpolateBlock((on_fine_side ? tab.fine_edge : tab.coarse_edge) + static_cast<long>(block) * 81, La, Lb, Lc, K);
+			interpolateBlock((on_fine_side ? tab.fine_edge : tab.coarse_edge) + static_cast<amrex::Long>(block) * block_size, La, Lb, Lc, K);
 			accel[a] += pref * fa.sigma * K[0];
 			accel[b] += pref * fb.sigma * K[1];
 			accel[k] += pref * st[k] * K[2];
@@ -366,8 +374,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 	}
 
 	for (int triple = 0; triple < 8; ++triple) {
-		int dir[3] = {0, 1, 2};
-		BoxFace f[3] = {face[0][triple & 1], face[1][(triple >> 1) & 1], face[2][triple >> 2]};
+		Int3 dir{0, 1, 2};
+		amrex::GpuArray<BoxFace, 3> f{face[0][triple % 2], face[1][(triple / 2) % 2], face[2][triple / 4]};
 		if (!f[0].found || !f[1].found || !f[2].found) {
 			continue;
 		}
@@ -388,7 +396,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 		lagrangeNormal(f[0].w, La);
 		lagrangeNormal(f[1].w, Lb);
 		lagrangeNormal(f[2].w, Lc);
-		interpolateBlock((on_fine_side ? tab.fine_corner : tab.coarse_corner) + static_cast<long>(block) * 81, La, Lb, Lc, K);
+		interpolateBlock((on_fine_side ? tab.fine_corner : tab.coarse_corner) + static_cast<amrex::Long>(block) * block_size, La, Lb, Lc, K);
 		for (int n = 0; n < 3; ++n) {
 			accel[dir[n]] += pref * f[n].sigma * K[n];
 		}
@@ -416,16 +424,16 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto selfAccel(const TableView tab, con
 							const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &plo,
 							const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> &dxinv, const amrex::Array4<const int> &mask_self,
 							const bool have_self, const amrex::Array4<const int> &mask_fine, const bool have_fine,
-							const amrex::Box &domain, const amrex::Real pref, amrex::Real *accel) noexcept -> bool
+							const amrex::Box &domain, const amrex::Real pref, Real3 &accel) noexcept -> bool
 {
 	accel[0] = 0.0;
 	accel[1] = 0.0;
 	accel[2] = 0.0;
 
 	// Cell containing the particle, and the cloud-in-cell base cell / weight per direction.
-	int cell[3] = {0, 0, 0};
-	int base[3] = {0, 0, 0};
-	amrex::Real wgt[3] = {0.0, 0.0, 0.0};
+	Int3 cell{0, 0, 0};
+	Int3 base{0, 0, 0};
+	Real3 wgt{0.0, 0.0, 0.0};
 	for (int d = 0; d < 3; ++d) {
 		const amrex::Real V = (pos[d] - plo[d]) * dxinv[d];
 		cell[d] = static_cast<int>(amrex::Math::floor(V));
@@ -436,7 +444,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto selfAccel(const TableView tab, con
 
 	// Near an edge or corner of a refined box, boxAccel does all the work for that kind of
 	// interface; otherwise the planar kernels below do.
-	bool done[2] = {!have_self, !have_fine};
+	amrex::GpuArray<bool, 2> done{!have_self, !have_fine};
 	bool unsupported = false;
 	for (int kind = 0; kind < 2; ++kind) {
 		if (done[kind]) {
@@ -473,7 +481,7 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto selfAccel(const TableView tab, con
 		const amrex::Real s1 = foldTangential(wt1);
 		const amrex::Real s2 = foldTangential(wt2);
 
-		int idx[3] = {cell[0], cell[1], cell[2]};
+		Int3 idx{cell[0], cell[1], cell[2]};
 		for (int sweep = 0; sweep < 2; ++sweep) {
 			const int step = (sweep == 0) ? 1 : -1;
 
@@ -525,10 +533,10 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto selfAccel(const TableView tab, con
 				// sit at even own-level indices (levels are aligned to the domain and
 				// the refinement ratio is 2), so the class is set by the parity of the
 				// base-cell index + 1.
-				const int qt1 = on_fine_side ? ((base[t1] + 1) & 1) : 0;
-				const int qt2 = on_fine_side ? ((base[t2] + 1) & 1) : 0;
+				const int qt1 = on_fine_side ? parity(base[t1] + 1) : 0;
+				const int qt2 = on_fine_side ? parity(base[t2] + 1) : 0;
 
-				amrex::Real K[3];
+				Real3 K{};
 				if (!evaluate(tab, on_fine_side, qn, qt1, qt2, wn, wt1, wt2, K)) {
 					continue;
 				}

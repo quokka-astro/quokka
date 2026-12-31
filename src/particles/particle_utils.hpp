@@ -20,17 +20,17 @@ constexpr double jeansNo = 0.25; // Jeans number
 // per rank, so InitFromAsciiFile and any other per-rank creation path produce the same id on
 // several ranks. Pack the pair into one integer so it can be gathered and compared as a
 // single key.
-constexpr int particle_key_id_bits = 40;
+constexpr amrex::Long particle_key_id_range = 0x10000000000; // 2^40
 
 [[nodiscard]] inline auto packParticleKey(amrex::Long id, int cpu) -> amrex::Long
 {
-	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(id >= 0 && id < (amrex::Long(1) << particle_key_id_bits), "particle id out of range for packParticleKey");
-	return (static_cast<amrex::Long>(cpu) << particle_key_id_bits) | id;
+	AMREX_ALWAYS_ASSERT_WITH_MESSAGE(id >= 0 && id < particle_key_id_range, "particle id out of range for packParticleKey");
+	return (static_cast<amrex::Long>(cpu) * particle_key_id_range) + id;
 }
 
-[[nodiscard]] inline auto unpackParticleId(amrex::Long key) -> amrex::Long { return key & ((amrex::Long(1) << particle_key_id_bits) - 1); }
+[[nodiscard]] inline auto unpackParticleId(amrex::Long key) -> amrex::Long { return key % particle_key_id_range; }
 
-[[nodiscard]] inline auto unpackParticleCpu(amrex::Long key) -> int { return static_cast<int>(key >> particle_key_id_bits); }
+[[nodiscard]] inline auto unpackParticleCpu(amrex::Long key) -> int { return static_cast<int>(key / particle_key_id_range); }
 
 static_assert(stencil_size <= 3, "stencil_size must be <= 3");
 
