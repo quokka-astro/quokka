@@ -109,6 +109,23 @@ include_directories(${HDF5_INCLUDE_DIRS})
 include_directories(${Boost_INCLUDE_DIRS_RET})
 include_directories(${CMAKE_SOURCE_DIR}/src)
 
+# The generated self-force tables are stored compressed (see scripts/selfforce_tables.py). Unpack
+# them here, and copy a header only if it changed, so that a reconfigure does not rebuild everything.
+set(SELF_FORCE_TABLES ${CMAKE_CURRENT_SOURCE_DIR}/gravity/self_force_tables.tar.gz)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SELF_FORCE_TABLES})
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/self_force_tables)
+execute_process(
+  COMMAND ${CMAKE_COMMAND} -E tar xzf ${SELF_FORCE_TABLES}
+  WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/self_force_tables
+  RESULT_VARIABLE SELF_FORCE_TABLES_RESULT)
+if(NOT SELF_FORCE_TABLES_RESULT EQUAL 0)
+  message(FATAL_ERROR "Could not unpack ${SELF_FORCE_TABLES}")
+endif()
+foreach(header self_force_kernel_data.hpp self_force_edge_corner_data.hpp)
+  configure_file(${CMAKE_BINARY_DIR}/self_force_tables/${header} ${CMAKE_BINARY_DIR}/generated/gravity/${header} COPYONLY)
+endforeach()
+include_directories(${CMAKE_BINARY_DIR}/generated)
+
 # gcem: header-only constexpr math library (https://github.com/kthohr/gcem, Apache-2.0), vendored in extern/gcem
 # from upstream tag v1.13.1, commit a20b0fc0206ff7d99a96fe4afdfe8205b01c8220
 include_directories(SYSTEM ${CMAKE_SOURCE_DIR}/extern/gcem/include) # SYSTEM: no compiler or clang-tidy diagnostics from vendored headers

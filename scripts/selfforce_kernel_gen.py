@@ -26,6 +26,7 @@ the exact self-force at those nodes and writes them out as a C++ header.
 Run from the repository root, after `quokka build -d 3d BinaryOrbitCIC`.
 """
 
+import io
 import os
 import sys
 
@@ -33,6 +34,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from selfforce_probe import run_probe  # noqa: E402
+from selfforce_tables import write_table  # noqa: E402
 
 G = 6.67428e-08
 BOX = 5e13
@@ -167,10 +169,6 @@ def main():
 
 
 def write_header(Kf, Kc):
-    out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       'src', 'gravity', 'self_force_kernel_data.hpp')
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-
     def flat(K, qn_list, qts):
         vals = []
         for qn in qn_list:
@@ -188,7 +186,7 @@ def write_header(Kf, Kc):
             lines.append('    ' + ' '.join(f'{v:+.17e},' for v in vals[i:i + per_line]))
         return '\n'.join(lines)
 
-    with open(out, 'w') as f:
+    with io.StringIO() as f:
         f.write(f'''// GENERATED FILE -- do not edit by hand.
 // Regenerate with: python3 scripts/selfforce_kernel_gen.py  (see that script for the method).
 //
@@ -240,7 +238,8 @@ constexpr std::array<amrex::Real, {len(coarse)}> coarse_table = {{
 
 #endif // SELF_FORCE_KERNEL_DATA_HPP_
 ''')
-    print(f'wrote {out}: fine {len(fine)} reals, coarse {len(coarse)} reals')
+        write_table('self_force_kernel_data.hpp', f.getvalue())
+    print(f'fine {len(fine)} reals, coarse {len(coarse)} reals')
 
 
 META_ORDER = 3

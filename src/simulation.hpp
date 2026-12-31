@@ -2525,7 +2525,7 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 // interface the remaining geometry is the side the particle is on, the normal base-cell index
 // relative to the interface, and the tangential base-cell parities relative to the coarse grid.
 // scripts/selfforce_kernel_gen.py measures that function at three Lagrange nodes per offset
-// with 1341 offline single-particle solves, and self_force_kernel_data.hpp stores the result.
+// with 1341 offline single-particle solves, and self_force_tables.tar.gz stores the result.
 // At runtime each particle costs an integer scan of a cached mask to find the interfaces near it
 // (up to about a thousand reads, 1 to 3 microseconds on a CPU core) plus one 27-node polynomial
 // evaluation per face, edge and corner in range. Nothing solves anything.

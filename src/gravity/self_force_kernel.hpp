@@ -42,7 +42,8 @@
 /// See the note on accuracy in AMRSimulation::subtractParticleSelfForceKernel.
 ///
 /// The tables are generated offline by scripts/selfforce_kernel_gen.py (faces) and
-/// scripts/selfforce_edge_corner_gen.py (edges and corners). Nothing here does any Poisson
+/// scripts/selfforce_edge_corner_gen.py (edges and corners), and stored compressed in
+/// self_force_tables.tar.gz, which CMake unpacks. Nothing here does any Poisson
 /// solve.
 
 #include "AMReX_Algorithm.H"

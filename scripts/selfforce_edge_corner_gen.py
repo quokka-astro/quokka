@@ -30,6 +30,7 @@ Run from the repository root after `quokka build -d 3d BinaryOrbitCIC`; takes un
 The planar table must exist and is not modified.
 """
 
+import io
 import itertools
 import os
 import sys
@@ -40,6 +41,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import selfforce_kernel_gen as gen  # noqa: E402
 from selfforce_probe import run_probe  # noqa: E402
+from selfforce_tables import write_table  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HALF = gen.BOX / 2
@@ -224,8 +226,7 @@ def flatten(kind, side, table):
 
 
 def write_header(tables):
-    path = os.path.join(os.path.dirname(HERE), "src", "gravity", "self_force_edge_corner_data.hpp")
-    with open(path, "w") as f:
+    with io.StringIO() as f:
         f.write("""// GENERATED FILE -- do not edit by hand.
 // Regenerate with: python3 scripts/selfforce_edge_corner_gen.py  (see that script for the method
 // and the index conventions).
@@ -261,7 +262,8 @@ namespace quokka::SelfForceKernel
                 f.write("    " + " ".join(f"{v:+.12e}," for v in vals[i : i + 6]) + "\n")
             f.write("};\n\n")
         f.write("} // namespace quokka::SelfForceKernel\n\n#endif // SELF_FORCE_EDGE_CORNER_DATA_HPP_\n")
-    print(f"wrote {path}: {sum(len(v) for v in tables.values())} reals")
+        write_table("self_force_edge_corner_data.hpp", f.getvalue())
+    print(f"{sum(len(v) for v in tables.values())} reals")
 
 
 def main():
