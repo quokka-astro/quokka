@@ -69,11 +69,11 @@ constexpr amrex::Long block_size = 81;
 // Parity (0 or 1) of an index that may be negative.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto parity(const int i) noexcept -> int { return i - (2 * amrex::coarsen(i, 2)); }
 
-// How far to look for a coarse/fine interface, in cells of the particle's own level. Must not
-// exceed the number of ghost cells in the masks built by buildSelfForceMasks(), and caps the
-// table range actually used: beyond ~10 cells the kernel is below 1e-4 of a typical physical
-// particle-particle force, which is why truncating here is harmless.
-constexpr int scan_radius = 12;
+// How far to look for a coarse/fine interface, in cells of the particle's own level. The range is
+// set by a tolerance of 1e-3 on the self-force left uncorrected, relative to the mutual force of
+// two equal masses 8 fine cells apart: 6 fine cells from a face the self-force is down to that
+// value. On the coarse side the table ends earlier, at 3.5 coarse cells.
+constexpr int scan_radius = 6;
 
 // Number of ghost cells the masks need: the scan, plus two cells for a particle that has drifted
 // out of its box.
@@ -226,8 +226,8 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 		}
 	}
 
-	// Walk from there to the faces of the box. A face out of reach is as good as absent.
-	const int walk = on_fine_side ? scan_radius : 2 * -coarse_edge_q_lo;
+	// Walk from there to the faces of the box, no further than scan_radius from the particle. A
+	// face out of reach is as good as absent.
 	Int3 box_lo{0, 0, 0};
 	Int3 box_hi{0, 0, 0};
 	amrex::GpuArray<amrex::GpuArray<BoxFace, 2>, 3> face{};
@@ -237,16 +237,21 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE auto boxAccel(const TableView tab, cons
 		for (int side = 0; side < 2; ++side) {
 			const int step = (side == 0) ? -1 : 1;
 			Int3 idx{anchor[0], anchor[1], anchor[2]};
-			int m = 1;
-			for (; m <= walk; ++m) {
-				idx[d] = anchor[d] + (m * step);
+			int last = anchor[d]; // last refined cell
+			bool found = false;
+			for (int i = last + step; amrex::Math::abs(i - cell[d]) <= scan_radius; i += step) {
+				idx[d] = i;
 				if (!refined(idx[0], idx[1], idx[2])) {
+					found = true;
 					break;
 				}
+				last = i;
 			}
-			const int last = anchor[d] + ((m - 1) * step); // last refined cell
-			(side == 0 ? box_lo : box_hi)[d] = last;
-			if (m > walk) {
+			// Without a face the box goes on. One more cell is enough for the comparison below,
+			// whose first sample can lie that far out: it stands for a coarse cell that the
+			// walk has reached.
+			(side == 0 ? box_lo : box_hi)[d] = found ? last : last + step;
+			if (!found) {
 				continue;
 			}
 			// With u = base + wgt + 1/2 the particle's coordinate in cells, U - 1/2 is

@@ -2525,10 +2525,14 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 // interface the remaining geometry is the side the particle is on, the normal base-cell index
 // relative to the interface, and the tangential base-cell parities relative to the coarse grid.
 // scripts/selfforce_kernel_gen.py measures that function at three Lagrange nodes per offset
-// with 1341 offline single-particle solves, and self_force_tables.tar.gz stores the result.
+// with 621 offline single-particle solves, and self_force_tables.tar.gz stores the result.
 // At runtime each particle costs an integer scan of a cached mask to find the interfaces near it
 // (up to about a thousand reads, 1 to 3 microseconds on a CPU core) plus one 27-node polynomial
 // evaluation per face, edge and corner in range. Nothing solves anything.
+//
+// RANGE. The scan and the tables stop at 6 fine cells from an interface, where the self-force is
+// down to 1e-3 of the physical force (that of two equal masses 8 fine cells apart). That is the
+// tolerance on the self-force left uncorrected.
 //
 // ACCURACY, measured against `exact` mode (which computes precisely this quantity with one
 // solve per particle). Mode "kernel-check" prints both, particle by particle, along the
@@ -2537,8 +2541,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 //     binary's physical force: worst disagreement 1.8e-4 of the physical force, median
 //     relative disagreement 2.5e-4 right at the interface. The reconstruction is exact; what
 //     is left is the Poisson solver's own noise.
-//   * planar interface, 70 random static positions 0 to 7 cells out on both sides: worst
-//     residual 4.5e-5 of the physical force.
+//   * planar interface, random static positions: worst residual 6.2e-4 of the physical force
+//     within 6 fine cells, and 9.5e-4 beyond, where nothing is subtracted.
 //   * two parallel interfaces 4 cells apart (a thin refined slab), superposed: worst residual
 //     9.4e-5 of the physical force, i.e. superposition of parallel interfaces is exact.
 //   * convex EDGE and CORNER of a refined box, where two or three faces meet. The sum of planar
@@ -2546,9 +2550,9 @@ template <typename problem_t> void AMRSimulation<problem_t>::buildSelfForceMasks
 //     and 29% from a corner, and close to one face the error stays above 1e-3 of the physical
 //     force until about 5 cells from the other face. Two more tables, made by
 //     scripts/selfforce_edge_corner_gen.py, hold the difference. With them, the worst residual
-//     at 400 random positions per case is 5.2e-4 (edge) and 8.2e-4 (corner) of the physical
-//     force on the fine side, and 2.2e-4 on the coarse side
-//     (scripts/selfforce_edge_corner_check.py). It reaches 1.4e-3 in a box only 8 fine cells
+//     at 400 random positions per case is 1.3e-3 of the physical force on the fine side, where
+//     two faces are both just out of range, and 3.7e-4 on the coarse side
+//     (scripts/selfforce_edge_corner_check.py). It reaches 1.5e-3 in a box only 8 fine cells
 //     thick.
 //   * CONCAVE edges and any other refined region that is not locally a box have no table. The
 //     sum of faces is used there and a warning is printed once per rank.

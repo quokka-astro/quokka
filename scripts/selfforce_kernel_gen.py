@@ -47,9 +47,11 @@ I_F0 = NCELL             # fine index of the first cell inside the refined half-
 I_C0 = NCELL // 2        # coarse index of the first refined coarse cell
 
 # Table extent.  qn is the CIC base-cell index in the normal direction relative to the
-# interface, in cells of the particle's own level.
-NF_QN = list(range(-1, 15))     # fine side: 16 slots
-NC_QN = list(range(-8, 0))      # coarse side: 8 slots
+# interface, in cells of the particle's own level.  The range follows from a tolerance of 1e-3 on
+# the self-force left uncorrected, relative to the mutual force of two equal masses 8 fine cells
+# apart; it covers 6 fine cells on either side (scan_radius in self_force_kernel.hpp).
+NF_QN = list(range(-1, 6))      # fine side: 7 slots
+NC_QN = list(range(-4, 0))      # coarse side: 4 slots
 
 NODES_N = [0.0, 0.5, 1.0]       # Lagrange nodes in the normal CIC weight w_n
 NODES_T = [0.0, 0.25, 0.5]      # Lagrange nodes in the folded tangential CIC weight

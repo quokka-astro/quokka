@@ -52,7 +52,7 @@ BOX_LO = {"edge": (0.0, 0.0, -HALF), "corner": (0.0, 0.0, 0.0)}
 
 # Range of q spanned by each table.
 RANGE = {
-    ("edge", "fine"): (-1, 6),
+    ("edge", "fine"): (-1, 5),
     ("corner", "fine"): (-1, 4),
     ("edge", "coarse"): (-4, 3),
     ("corner", "coarse"): (-3, 2),
