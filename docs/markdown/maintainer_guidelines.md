@@ -128,6 +128,7 @@ For quick definitions of terms used throughout this guide, see the [Glossary](gl
     - Static analysis & lint: `clang-tidy-review` (with follow-up comment job) and `codespell`.
     - Docs & metadata: `docs` (mdBook build), `mdBook validation`, `dependency-review`, `codeql`, and `scorecard`.
     - **symphony-lite (self-hosted GPUs):** for accelerator-sensitive changes, run the full CUDA and HIP suite. On same-repository PRs, maintainers can trigger it with `/symphony-lite run`.
+    - **quokka-review (on request):** on same-repository PRs, maintainers can comment `/quokka-review [instructions]` to have Claude build and run the PR on a GPU machine and post a verdict. It supports a human review and does not count as an approval.
     - **Nightly regression suite:** runs the `regression/` harness against reference plotfiles on a separate pipeline; failures mean the gold data and code outputs diverged and need investigation.
     - Most jobs go through `check_changes.yml`; docs-only or workflow-only PRs will auto-skip compute-heavy runs, so double-check locally if you bypass CI by rebasing after review.
 

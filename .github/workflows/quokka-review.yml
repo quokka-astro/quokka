@@ -1,0 +1,168 @@
+name: 🔎 quokka-review
+
+# `/quokka-review [instructions]`, as the start of a pull request comment, has
+# Claude review the pull request by building and running it, following the
+# repository's quokka-review skill (.agents/skills/quokka-review). The verdict
+# comes back as a comment.
+#
+# Allowed for people with write access, on pull requests from branches of this
+# repository. Never forks: a review compiles and runs the pull request's code on
+# a self-hosted machine, next to a Claude credential.
+#
+# Three jobs, so that no job holds more than it needs:
+#   request  GitHub-hosted. Checks the comment and pins the commit to review.
+#   review   Self-hosted (label quokka-review). Runs Claude in a container with
+#            a read-only GitHub token. See quokka-review/README.md.
+#   post     GitHub-hosted. Posts the result; never runs the pull request's code.
+#
+# GitHub runs issue_comment workflows from the default branch only, so this
+# works once it is on development, and a pull request can't change its own review.
+"on":
+  issue_comment:
+    types: [ created ]
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    if: >-
+      github.event.issue.pull_request != null &&
+      github.event.comment.user.type != 'Bot' &&
+      startsWith(github.event.comment.body, '/quokka-review')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write         # react to the comment and reply
+      pull-requests: write  # the same, on a pull request
+    outputs:
+      accepted: ${{ steps.check.outputs.accepted }}
+      head_sha: ${{ steps.check.outputs.head_sha }}
+      base_ref: ${{ steps.check.outputs.base_ref }}
+    steps:
+      - name: Check the request
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          reply() { gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$1" >/dev/null; }
+
+          # `/quokka-review` must be a whole word: not `/quokka-reviewer`.
+          [[ $COMMENT_BODY =~ ^/quokka-review([[:space:]]|$) ]] || exit 0
+
+          perm=$(gh api "repos/$REPO/collaborators/$COMMENTER/permission" --jq .permission 2>/dev/null || echo none)
+          case $perm in
+            admin|write) ;;
+            *) reply "\`/quokka-review\` needs write access to this repository."; exit 0 ;;
+          esac
+
+          pr=$(gh api "repos/$REPO/pulls/$PR")
+          state=$(jq -r .state <<<"$pr")
+          head_repo=$(jq -r '.head.repo.full_name // ""' <<<"$pr")
+          sha=$(jq -r .head.sha <<<"$pr")
+          if [ "$state" != open ]; then
+            reply "This pull request is $state, so it wasn't reviewed."
+            exit 0
+          fi
+          if [ "$head_repo" != "$REPO" ]; then
+            reply "\`/quokka-review\` builds and runs the code on a self-hosted machine, so it works only for pull requests from branches of $REPO. This one comes from ${head_repo:-a deleted fork}. Push the branch to $REPO to review it there."
+            exit 0
+          fi
+
+          {
+            echo "accepted=true"
+            echo "head_sha=$sha"
+            echo "base_ref=$(jq -r .base.ref <<<"$pr")"
+          } >> "$GITHUB_OUTPUT"
+          gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes >/dev/null || true
+          reply "Queued a build-and-run review of ${sha:0:12}: [run]($RUN_URL). The verdict will be posted here."
+
+  review:
+    needs: request
+    if: needs.request.outputs.accepted == 'true'
+    runs-on: [ self-hosted, quokka-review ]
+    # run_review.sh stops Claude earlier (QUOKKA_REVIEW_TIMEOUT), so that a slow
+    # review is reported as a failure; this is the backstop.
+    timeout-minutes: 200
+    # On this job, not the workflow: every comment starts the workflow, and at
+    # that level an ordinary comment would displace a queued review.
+    concurrency:
+      group: quokka-review-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      # The default branch: trusted scripts and skill. The pull request itself is
+      # cloned inside the container.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Build, run and review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          HEAD_SHA: ${{ needs.request.outputs.head_sha }}
+          BASE_REF: ${{ needs.request.outputs.base_ref }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          OUT: ${{ runner.temp }}/quokka-review
+        # exec, so that the script itself gets the signal when Actions cancels
+        # the step, and stops the container.
+        run: exec .github/workflows/quokka-review/run_review.sh
+
+      - name: Upload the review
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quokka-review
+          path: ${{ runner.temp }}/quokka-review
+          if-no-files-found: ignore
+
+  post:
+    needs: [ request, review ]
+    if: >-
+      always() &&
+      needs.request.outputs.accepted == 'true' &&
+      needs.review.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read         # download the artifact
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Post the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ needs.request.outputs.head_sha }}
+          RESULT: ${{ needs.review.result }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir review
+          if [ "$RESULT" = success ]; then
+            gh run download "$RUN_ID" -R "$REPO" -n quokka-review -D review
+          fi
+          if [ -s review/COMMENT.md ]; then
+            # GitHub refuses comments over 65536 characters.
+            head -c 60000 review/COMMENT.md | iconv -c -f utf-8 -t utf-8 > body.md
+            # shellcheck disable=SC2016 # the backticks are Markdown
+            printf '\n\n<sub>Reviewed %s, requested by %s. [Full report](%s) (artifact `quokka-review`).</sub>\n' \
+              "${HEAD_SHA:0:12}" "$COMMENTER" "$RUN_URL" >> body.md
+          else
+            printf 'The review of %s failed, so there is no verdict: [run](%s).\n' "${HEAD_SHA:0:12}" "$RUN_URL" > body.md
+          fi
+          gh pr comment "$PR" -R "$REPO" --body-file body.md
