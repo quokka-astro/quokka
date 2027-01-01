@@ -2249,7 +2249,8 @@ template <typename problem_t> void AMRSimulation<problem_t>::kickParticlesAllLev
 		// accel_cc is guaranteed to be free of NaN as long as phi_extended does not contain NaN.
 		if constexpr (Physics_Traits<problem_t>::is_cosmology_enabled) {
 			// a at the level time: t_n for the 1st kick, t_n + dt for the 2nd (tNew_ is advanced in between)
-			accel_cc.mult(1.0 / scaleFactorAt(tNew_[lev]));
+			// scale the ghost cells too: particles close to a box face interpolate from them
+			accel_cc.mult(1.0 / scaleFactorAt(tNew_[lev]), nghost_acc); 
 		}
 		// Kick particles using the acceleration field
 		particleRegister_.kickParticlesAtLevel(lev, dt, accel_cc);
