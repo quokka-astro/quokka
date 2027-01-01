@@ -202,10 +202,12 @@ struct RadDeposition {
 		amrex::ParticleInterpolator::WendlandC2<> interp(p, plo, dxi);
 		const auto currentTime = current_time;
 		const auto birthIndex = birthTimeIndex;
-		// Deposit radiation energy only if particle is active
+		// Deposit radiation energy only if particle is active. A negative death time means that it is not set
+		// (Star particles have death_time = -1 until a stellar model sets it), so the particle is still alive.
 		interp.ParticleToMesh(p, radEnergySource, start_part_comp, start_mesh_comp, num_comp,
 				      [=] AMREX_GPU_DEVICE(const ContainerType &part, int comp) {
-					      if (currentTime < part.rdata(birthIndex) || currentTime >= part.rdata(birthIndex + 1)) {
+					      const amrex::Real deathTime = part.rdata(birthIndex + 1);
+					      if (currentTime < part.rdata(birthIndex) || (deathTime >= 0.0 && currentTime >= deathTime)) {
 						      return 0.0;
 					      }
 					      return part.rdata(comp) * (AMREX_D_TERM(dxi[0], *dxi[1], *dxi[2]));
