@@ -1,0 +1,23 @@
+# Deployment data, in case QR_ROOT is left at its default (this directory). Normally the
+# deployment root is a separate directory and none of these exist here.
+/quokka/
+/quokka-qreg/
+/amrex/
+/build/
+/runs/
+/scans/
+/benchmarks/
+/web/
+/web-new/
+/web-preview/
+/secrets/
+/logs/
+/tools/
+/ccache/
+/evaluate/
+/config.toml
+/qreg.env
+/.lock
+*.sif
+__pycache__/
+.superpowers/

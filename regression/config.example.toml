@@ -1,0 +1,21 @@
+# qreg site config: the private, deployment-specific half of the configuration.
+# Copy to <root>/config.toml in the deployment directory (not in a Quokka checkout) and edit.
+# It is merged over regression/defaults.toml, so set only what differs; any table of the defaults
+# (e.g. [run], [gpu], [tests."<name>"]) can be overridden here too. Never put secrets in this
+# file: it points at files under <root>/secrets/ instead.
+
+# Deployment root: clones, build/, runs/, benchmarks/, scans/, logs/, secrets/. Defaults to the
+# directory holding this file. Must match QR_ROOT used by the scripts.
+# root = "/path/to/qreg-deployment"
+
+[slack]
+webhook_file = "/path/to/qreg-deployment/secrets/slack.webhook"   # incoming-webhook URL
+
+[github]
+token_file = "/path/to/qreg-deployment/secrets/github.token"      # for the agent's issues
+
+[pages]
+repo_dir = "/path/to/qreg-deployment/web-new"   # clone of quokka-astro/regression-testing-results-new
+
+# [run]
+# num_jobs = 16          # build parallelism on this host

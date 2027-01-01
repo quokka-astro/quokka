@@ -1,0 +1,9 @@
+#!/bin/bash
+# Run qreg inside the Quokka CUDA container. Usage: scripts/qreg <subcommand> [args]
+# Container settings come from the environment or <root>/qreg.env (see qreg.env.example).
+. "$(dirname "$0")/env.sh"
+SING="${QREG_SINGULARITY:-singularity}"
+exec "$SING" exec --nv --bind "$QR,$QREG_CODE${QREG_BIND:+,$QREG_BIND}" --pwd "$QR" \
+  --env PYTHONPATH="$QREG_CODE/src",PYTHONUNBUFFERED=1 \
+  "${QREG_SIF:-$QR/quokka.sif}" python3 -m qreg --config "$QREG_CONFIG" \
+  --defaults "$QREG_CODE/defaults.toml" "$@"

@@ -1,0 +1,12 @@
+
+            variable name            absolute error            relative error
+                                        (||A - B||)         (||A - B||/||A||)
+ ----------------------------------------------------------------------------
+ level = 0
+ gasDensity                                       0                         0
+ x-GasMomentum                                    0                         0
+ y-GasMomentum                                    0                         0
+ z-GasMomentum                                    0                         0
+ gasEnergy                                        0                         0
+ gasInternalEnergy                                0                         0
+ PLOTFILE AGREE

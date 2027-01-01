@@ -1,0 +1,13 @@
+
+-----------------------------------------------------------------------
+tracer_particles
+tracer_particles_position_x         1.03152793e-03        2.09580279e-03        
+tracer_particles_position_y         9.70033553e-04        1.97086182e-03        
+tracer_particles_position_z         2.73055247e-04        5.54778915e-04        
+tracer_particles_real_comp0         3.84738127e-02        1.51694642e+12        
+tracer_particles_real_comp1         4.08881222e-02        8.04814117e+11        
+tracer_particles_real_comp2         1.39316370e-02        4.33964922e+10        
+tracer_particles_id                 0.00000000e+00        0.00000000e+00        
+tracer_particles_cpu                0.00000000e+00        0.00000000e+00        
+
+ PARTICLES DISAGREE to relative tolerance 0

@@ -1,0 +1,9 @@
+ WARNING: variable scalar_0 not found in plotfile 2
+
+            variable name            absolute error            relative error
+                                        (||A - B||)         (||A - B||/||A||)
+ ----------------------------------------------------------------------------
+ level = 0
+ gasDensity                                       0                         0
+ scalar_0                    < variable not present in both files >            
+ WARNING: not all variables present in both files
