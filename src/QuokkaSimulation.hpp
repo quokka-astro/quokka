@@ -328,6 +328,7 @@ template <typename problem_t> class QuokkaSimulation : public AMRSimulation<prob
 	void defineDefaultPlotfileVariables();
 	void readParmParse();
 	void prepareGsdState() override;
+	[[nodiscard]] auto checkpointMetadata() const -> YAML::Node override;
 	void prepareRestartMetadata(YAML::Node &metadata) override;
 	DustGsdSources<problem_t> gsd_;
 	int gsdReconstructionOrder_ = 2;
@@ -2317,8 +2318,29 @@ template <typename problem_t> void QuokkaSimulation<problem_t>::updateInitialMag
 #endif
 }
 
+template <typename problem_t> auto QuokkaSimulation<problem_t>::checkpointMetadata() const -> YAML::Node
+{
+	if (!td) {
+		return this->simulationMetadata_;
+	}
+	// Store OU phases only in checkpoints.
+	auto metadata = YAML::Clone(this->simulationMetadata_);
+	metadata["turbulence"] = td->checkpointState(turbParams_);
+	return metadata;
+}
+
 template <typename problem_t> void QuokkaSimulation<problem_t>::prepareRestartMetadata(YAML::Node &metadata)
 {
+	auto const driving = static_cast<YAML::Node const &>(metadata)["turbulence"];
+	if (driving.IsDefined()) {
+		if (td) {
+			td->restoreCheckpointState(driving, turbParams_);
+		}
+		metadata.remove("turbulence");
+	} else if (td) {
+		amrex::Print() << "WARNING: checkpoint lacks turbulence state. Reinitializing driving without its amplitude or forcing bias history.\n";
+	}
+
 	YAML::Node const currentGsd = static_cast<YAML::Node const &>(this->simulationMetadata_)["dust_gsd"];
 	quokka::dust::ValidateGsdRestartMetadata(static_cast<YAML::Node const &>(metadata)["dust_gsd"], currentGsd);
 	if (currentGsd.IsDefined()) {
@@ -2617,8 +2639,14 @@ void QuokkaSimulation<problem_t>::advanceHydroAtLevelWithRetries(int lev, amrex:
 			if constexpr (Physics_Traits<problem_t>::is_dust_gsd_enabled) {
 				gsd_.pendingBudget_ = {};
 			}
+			if (td) {
+				td->beginSubstep();
+			}
 			const bool substep_success = advanceHydroAtLevel(state_old_cc_tmp, state_old_fc_tmp, fr_as_crse, fr_as_fine, emf_as_crse, emf_as_fine,
 									 lev, current_substep_time, dt_substep);
+			if (td) {
+				td->finishSubstep(substep_success);
+			}
 			if (!substep_success) {
 				attempt_failed = true;
 				break;

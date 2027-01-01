@@ -4,6 +4,7 @@
 #include "../../TurbGen.h"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstdarg>
@@ -40,7 +41,23 @@
 #include "AMReX_REAL.H"
 
 class TurbGenEx : public TurbGen {
+public:
+  struct DrivingState {
+    int step, seed;
+    std::array<double, 3> factors{};
+    std::vector<double> phases;
+  };
+
 private:
+  struct EvolutionRecord {
+    double time;
+    std::array<double, 3> factors, dispersion;
+  };
+  std::vector<EvolutionRecord> pending_records;
+  DrivingState backup;
+  bool in_substep = false;
+  bool has_backup = false;
+
   amrex::Gpu::DeviceVector<double> modes_gpu[3], aka_gpu[3],
       akb_gpu[3]; // Mode arrays,
   amrex::GpuArray<double *, 3> modes_pointers, aka_pointers, akb_pointers;
@@ -106,6 +123,76 @@ public:
 
   TurbGenEx() : TurbGen(amrex::ParallelDescriptor::MyProc()) {}
 
+  bool write_to_evol_file(double time, const double factors[],
+                          const double dispersion[]) override {
+    if (!in_substep)
+      return TurbGen::write_to_evol_file(time, factors, dispersion);
+
+    // Buffer both Strang half-step records until the substep is accepted.
+    EvolutionRecord record{time, {}, {}};
+    std::copy_n(factors, ncmp, record.factors.begin());
+    std::copy_n(dispersion, ncmp, record.dispersion.begin());
+    pending_records.push_back(record);
+    return true;
+  }
+
+  void save_state(DrivingState &state) const {
+    state.step = step;
+    state.seed = seed;
+    std::copy_n(ampl_factor, ncmp, state.factors.begin());
+    state.phases = OUphases;
+  }
+
+  // Compare values using the same parsing rules as init_driving.
+  bool same_parameter(const std::string &key, const std::string &before,
+                      const std::string &after) {
+    if (before == after)
+      return true;
+    if (spect_form != 2 && (key == "angles_exp" || key == "power_law_exp"))
+      return true;
+    if (before.empty() || after.empty())
+      return false;
+    if (key == "length" || key == "ampl_factor") {
+      std::array<double, 3> a{}, b{};
+      split(before, a.data(), ',', key);
+      split(after, b.data(), ',', key);
+      return a == b;
+    }
+    if (key == "random_seed" || key == "spect_form" ||
+        key == "nsteps_per_t_turb" || key == "ampl_auto_adjust")
+      return parse_param<int>(before, key) == parse_param<int>(after, key);
+    return parse_param<double>(before, key) == parse_param<double>(after, key);
+  }
+
+  void restore_state(const DrivingState &state) {
+    if (state.phases.size() != OUphases.size()) {
+      amrex::Abort("TurbGenEx: expected " + std::to_string(OUphases.size()) +
+                   " OU phases, got " + std::to_string(state.phases.size()) +
+                   ".");
+    }
+    step = state.step;
+    seed = state.seed;
+    std::copy_n(state.factors.begin(), ncmp, ampl_factor);
+    OUphases = state.phases;
+    get_decomposition_coeffs();
+    sync_to_gpu();
+  }
+
+  void begin_substep() { in_substep = true; }
+
+  void finish_substep(bool accepted) {
+    if (accepted) {
+      for (const auto &r : pending_records)
+        TurbGen::write_to_evol_file(r.time, r.factors.data(),
+                                    r.dispersion.data());
+    } else if (has_backup) {
+      restore_state(backup);
+    }
+    pending_records.clear();
+    has_backup = false;
+    in_substep = false;
+  }
+
   int init_driving(const std::map<std::string, std::string> &params) override {
     TurbGen::init_driving(params);
     if (static_cast<int>(ndim) != AMREX_SPACEDIM) {
@@ -130,9 +217,12 @@ public:
     // Update driving pattern based on input 'time'.
     // If it is 'time' to update the pattern, call OU noise update
     // and update the decomposition coefficients; otherwise, simply return.
-    // Identical to base class expect for call to sync_to_gpu() if an update has
-    // occurred.
     // ******************************************************
+    // Back up the driving state before the first OU update in this substep.
+    if (in_substep && !has_backup && is_update_available(time)) {
+      save_state(backup);
+      has_backup = true;
+    }
     bool pattern_changed = TurbGen::check_for_update(time, v_turb);
     if (pattern_changed)
       sync_to_gpu();
