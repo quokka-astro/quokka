@@ -475,6 +475,31 @@ In each of the three tests, the simulation is run twice, one initially at rest a
 
 The `RandomBlast` problem provides a testbed for multiple SN explosions with various ambient conditions and bulk flows.
 
+## Stationary event particles
+
+A problem can prescribe a Type Ia supernova or neutron star merger at a fixed position.
+Register a `StationaryEventParticleContainer` explicitly with
+`registerParticleType<ParticleType::StationaryEvent>`. This type has no gravitational mass,
+stellar evolution stage or luminosity. The ejecta velocity describes the release and does
+not move the particle. The standard stellar feedback routines leave these events alone.
+
+The helpers in `quokka::stationary_event` support one 3D level. Use CGS units for positions,
+times, ejecta masses, thermal energies and velocities. Use nonnegative integer event and
+source IDs. Each event ID must be unique within its channel. The source ID links an event
+to a mass budget managed by the problem.
+
+1. On a fresh start, call `seed` collectively. The I/O rank supplies the list. An invalid
+   time, position, payload or duplicate key rejects the whole list. Event times must be positive.
+2. Call `localDue` with the proposed step end time. Each rank receives only its own events
+   due at or before that time. The order can change after redistribution.
+3. The problem is responsible for checking the shared source budgets and applying the releases.
+   After all ranks accept the batch, call `retire` collectively with the same end time.
+   On a failed attempt, leave the particles in place and retry.
+4. Checkpoint after retirement. Restore `StationaryEvent_particles` and the problem's own
+   source budgets together. Do not seed the list again on restart.
+
+The `StationaryEvent` test uses synthetic events and checks their lifetime without injecting gas.
+
 ## Stochastic stellar population chemistry components
 
 When `Particle_Traits<problem_t>::enable_chemical_feedback` is enabled, chemistry
