@@ -20,6 +20,7 @@
 #include "AMReX_Array4.H"
 #include "AMReX_BLProfiler.H"
 #include "AMReX_BLassert.H"
+#include "AMReX_IArrayBox.H"
 #include "AMReX_MultiFab.H"
 #include "AMReX_ParallelDescriptor.H"
 #include "AMReX_ParticleInterpolators.H"
@@ -27,6 +28,7 @@
 #include "AMReX_SPACE.H"
 #include "AMReX_Vector.H"
 
+#include "gravity/self_force_kernel.hpp"
 #include "particle_IO.hpp"
 #include "particle_accretion.hpp"
 #include "particle_creation.hpp"
@@ -210,7 +212,27 @@ class PhysicsParticleDescriptorBase
 	[[nodiscard]] virtual auto computeStellarMassAtBirth() const -> amrex::Real = 0;
 	[[nodiscard]] virtual auto computeStellarMassAtBirthBornByTime(amrex::Real time) const -> amrex::Real = 0;
 
-	virtual void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst) = 0;
+	virtual void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst, amrex::Long only_id, int only_cpu) = 0;
+
+	// Append this rank's massive particles as packed (id, cpu) keys. AMReX identifies a
+	// particle by both, since ids are assigned per rank and collide across ranks.
+	virtual void appendLocalMassiveParticleIds(std::vector<amrex::Long> &keys) const = 0;
+
+	// Total mass of this rank's massive particles, summed over all levels.
+	[[nodiscard]] virtual auto sumLocalParticleMass() const -> amrex::Real = 0;
+
+	// Remove the tabulated coarse/fine gravitational self-force from every massive particle on
+	// level lev, and return sum_i m_i a_self_i for this rank so the caller can measure (and
+	// remove) the net spurious force. Costs no Poisson solve; see self_force_kernel.hpp.
+	virtual auto applySelfForceKernel(int lev, amrex::Real dt, amrex::iMultiFab const *mask_self, amrex::iMultiFab const *mask_fine,
+					  quokka::SelfForceKernel::TableView tab, amrex::Real Gconst, amrex::Long only_id, int only_cpu)
+	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> = 0;
+
+	// Diagnostic only: move the particle identified by (id, cpu) to pos, if this rank owns it.
+	// The caller must redistribute afterwards. Used by the self-force kernel calibration
+	// sweep, which places a single particle at many positions and measures the self-force at
+	// each one; it must never be called during a physics update.
+	virtual void teleportParticle(amrex::Long id, int cpu, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &pos) = 0;
 	virtual void depositParticleMassDensity(amrex::MultiFab &deposition_field, int lev, int start_mesh_comp, amrex::Real mass_min, amrex::Real mass_max,
 						bool use_age_filter, amrex::Real current_time, amrex::Real age_max, bool deposit_birth_mass) const = 0;
 
@@ -218,7 +240,13 @@ class PhysicsParticleDescriptorBase
 	virtual void driftParticles(int lev_min, int lev_max, amrex::Real dt) const = 0;
 
 	// Kick particles at level lev_min and above for time dt. Note that subcycling is not supported.
-	virtual void kickParticles(int lev, amrex::Real dt, amrex::MultiFab const &accel) = 0;
+	virtual void kickParticles(int lev, amrex::Real dt, amrex::MultiFab const &accel, amrex::Long only_id, int only_cpu) = 0;
+
+	// Sum m * a over this rank's massive particles on level lev, interpolating a from the
+	// given field exactly as kickParticles does. Used to measure the net (spurious) force
+	// that the particle set exerts on itself.
+	[[nodiscard]] virtual auto sumMassWeightedAccel(int lev, amrex::MultiFab const &accel, amrex::Long only_id, int only_cpu) const
+	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> = 0;
 
 	// Destroy particles at level lev_min and above
 	virtual void destroyParticles(int lev_min, amrex::Real current_time, amrex::Real dt) = 0;
@@ -411,17 +439,249 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 	}
 
 	// Implementation of mass deposition from particles to grid
-	void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst) override
+	void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst, amrex::Long only_id, int only_cpu) override
 	{
 		if (container_ != nullptr && this->getMassIndex() >= 0) {
 			// zero_out_input is false because we want to accumulate mass
 			// vol_weight is false because MassDeposition does the volume weighting
-			amrex::ParticleToMesh(*container_, rhs, 0, finest_lev, MassDeposition{Gconst, this->getMassIndex(), 0, 1}, false, false);
+			amrex::ParticleToMesh(*container_, rhs, 0, finest_lev, MassDeposition{Gconst, this->getMassIndex(), 0, 1, only_id, only_cpu}, false,
+					      false);
+
+			if (only_id >= 0) {
+				// Single-particle deposition is used only for the self-force correction,
+				// which does not need the particle count.
+				return;
+			}
 
 			// Deposit count into the last component of rhs
 			const int count_comp = 1; // Second component is the count
 			amrex::ParticleToMesh(*container_, rhs, 0, finest_lev, DepositionCount{this->getMassIndex(), count_comp, 1}, false, false);
 		}
+	}
+
+	[[nodiscard]] auto sumMassWeightedAccel(int lev, amrex::MultiFab const &accel, amrex::Long only_id, int only_cpu) const
+	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> override
+	{
+		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> total{AMREX_D_DECL(0.0, 0.0, 0.0)};
+#if AMREX_SPACEDIM == 3
+		const int mass_idx = this->getMassIndex();
+		if (container_ == nullptr || mass_idx < 0) {
+			return total;
+		}
+		const amrex::Long target_id = only_id;
+		const int target_cpu = only_cpu;
+
+		for (typename ContainerType::ParIterType pIter(*container_, lev); pIter.isValid(); ++pIter) {
+			auto &particles = pIter.GetArrayOfStructs();
+			auto *pData = particles().data();
+			const amrex::Long np = pIter.numParticles();
+			const auto &accel_arr = accel.const_array(pIter);
+			const auto &geom = container_->Geom(lev);
+			const auto plo = geom.ProbLoArray();
+			const auto dx_inv = geom.InvCellSizeArray();
+
+			amrex::ReduceOps<AMREX_D_DECL(amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum)> reduce_op;
+			amrex::ReduceData<AMREX_D_DECL(amrex::Real, amrex::Real, amrex::Real)> reduce_data(reduce_op);
+			using ReduceTuple = typename decltype(reduce_data)::Type;
+
+			reduce_op.eval(np, reduce_data, [=] AMREX_GPU_DEVICE(amrex::Long idx) -> ReduceTuple {
+				auto &p = pData[idx]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+				if (p.id() <= 0 || (target_id >= 0 && (p.id() != target_id || p.cpu() != target_cpu))) {
+					return {AMREX_D_DECL(0.0, 0.0, 0.0)};
+				}
+				// Same cloud-in-cell weights as the kick, evaluated by hand so that the
+				// interpolated value can be reduced rather than applied.
+				const amrex::Real lx = (p.pos(0) - plo[0]) * dx_inv[0] - 0.5;
+				const amrex::Real ly = (p.pos(1) - plo[1]) * dx_inv[1] - 0.5;
+				const amrex::Real lz = (p.pos(2) - plo[2]) * dx_inv[2] - 0.5;
+				const int i0 = static_cast<int>(amrex::Math::floor(lx));
+				const int j0 = static_cast<int>(amrex::Math::floor(ly));
+				const int k0 = static_cast<int>(amrex::Math::floor(lz));
+				const amrex::Real wx = lx - static_cast<amrex::Real>(i0);
+				const amrex::Real wy = ly - static_cast<amrex::Real>(j0);
+				const amrex::Real wz = lz - static_cast<amrex::Real>(k0);
+				const amrex::Real mass = p.rdata(mass_idx);
+
+				amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> acc{AMREX_D_DECL(0.0, 0.0, 0.0)};
+				for (int kk = 0; kk <= 1; ++kk) {
+					for (int jj = 0; jj <= 1; ++jj) {
+						for (int ii = 0; ii <= 1; ++ii) {
+							const amrex::Real w = (ii == 0 ? 1.0 - wx : wx) * (jj == 0 ? 1.0 - wy : wy) * (kk == 0 ? 1.0 - wz : wz);
+							for (int n = 0; n < AMREX_SPACEDIM; ++n) {
+								acc[n] += w * accel_arr(i0 + ii, j0 + jj, k0 + kk, n);
+							}
+						}
+					}
+				}
+				return {AMREX_D_DECL(mass * acc[0], mass * acc[1], mass * acc[2])};
+			});
+
+			auto hv = reduce_data.value(reduce_op);
+			total[0] += amrex::get<0>(hv);
+			total[1] += amrex::get<1>(hv);
+			total[2] += amrex::get<2>(hv);
+		}
+#else
+		// Self-gravity, and hence the self-force, exists only in 3D.
+		amrex::ignore_unused(lev, accel, only_id, only_cpu);
+#endif
+		return total;
+	}
+
+	[[nodiscard]] auto sumLocalParticleMass() const -> amrex::Real override
+	{
+		amrex::Real total = 0.0;
+		const int mass_idx = this->getMassIndex();
+		if (container_ == nullptr || mass_idx < 0) {
+			return total;
+		}
+		for (int lev = 0; lev <= container_->finestLevel(); ++lev) {
+			for (typename ContainerType::ParIterType pIter(*container_, lev); pIter.isValid(); ++pIter) {
+				auto &particles = pIter.GetArrayOfStructs();
+				const amrex::Long np = pIter.numParticles();
+				amrex::Vector<typename ContainerType::ParticleType> pData_h(np);
+				amrex::Gpu::copy(amrex::Gpu::deviceToHost, particles().data(), particles().data() + np, pData_h.begin()); // NOLINT
+				for (amrex::Long i = 0; i < np; ++i) {
+					if (pData_h[i].id() > 0) {
+						total += pData_h[i].rdata(mass_idx);
+					}
+				}
+			}
+		}
+		return total;
+	}
+
+	// Collect the ids of this rank's massive particles across all levels.
+	void appendLocalMassiveParticleIds(std::vector<amrex::Long> &keys) const override
+	{
+		if (container_ == nullptr || this->getMassIndex() < 0) {
+			return;
+		}
+		for (int lev = 0; lev <= container_->finestLevel(); ++lev) {
+			for (typename ContainerType::ParIterType pIter(*container_, lev); pIter.isValid(); ++pIter) {
+				auto &particles = pIter.GetArrayOfStructs();
+				const amrex::Long np = pIter.numParticles();
+				// particle data lives on the device in GPU builds
+				amrex::Vector<typename ContainerType::ParticleType> pData_h(np);
+				amrex::Gpu::copy(amrex::Gpu::deviceToHost, particles().data(), particles().data() + np, pData_h.begin()); // NOLINT
+				for (amrex::Long i = 0; i < np; ++i) {
+					if (pData_h[i].id() > 0) {
+						keys.push_back(quokka::ParticleUtils::packParticleKey(pData_h[i].id(), pData_h[i].cpu()));
+					}
+				}
+			}
+		}
+	}
+
+	auto applySelfForceKernel(int lev, amrex::Real dt, amrex::iMultiFab const *mask_self, amrex::iMultiFab const *mask_fine,
+				  quokka::SelfForceKernel::TableView tab, amrex::Real Gconst, amrex::Long only_id, int only_cpu)
+	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> override
+	{
+		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> total{AMREX_D_DECL(0.0, 0.0, 0.0)};
+#if AMREX_SPACEDIM == 3
+		const int mass_idx = this->getMassIndex();
+		if (container_ == nullptr || mass_idx < 0) {
+			return total;
+		}
+		const auto &geom = container_->Geom(lev);
+		const auto plo = geom.ProbLoArray();
+		const auto dx_inv = geom.InvCellSizeArray();
+		const auto dx = geom.CellSizeArray();
+		// The kernel is tabulated for cubic cells; h enters as G m / h^2.
+		AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(dx[1] - dx[0]) < 1.0e-12 * dx[0] && std::abs(dx[2] - dx[0]) < 1.0e-12 * dx[0],
+						 "the tabulated self-force kernel requires cubic cells");
+		const amrex::Real inv_h2 = dx_inv[0] * dx_inv[0];
+		amrex::Box domain = geom.Domain();
+		for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+			if (geom.isPeriodic(d)) {
+				domain.grow(d, quokka::SelfForceKernel::mask_ghost);
+			}
+		}
+		amrex::Long n_unsupported = 0;
+		const bool have_self = (mask_self != nullptr);
+		const bool have_fine = (mask_fine != nullptr);
+		// The masks are indexed with the particle iterator, so they must share this level's
+		// layout with the particle container.
+		AMREX_ASSERT(!have_self || (mask_self->boxArray() == container_->ParticleBoxArray(lev) &&
+					    mask_self->DistributionMap() == container_->ParticleDistributionMap(lev)));
+		AMREX_ASSERT(!have_fine || (mask_fine->boxArray() == container_->ParticleBoxArray(lev) &&
+					    mask_fine->DistributionMap() == container_->ParticleDistributionMap(lev)));
+
+		for (typename ContainerType::ParIterType pIter(*container_, lev); pIter.isValid(); ++pIter) {
+			auto &particles = pIter.GetArrayOfStructs();
+			auto *pData = particles().data();
+			const amrex::Long np = pIter.numParticles();
+			const auto ms = have_self ? mask_self->const_array(pIter) : amrex::Array4<const int>{};
+			const auto mf = have_fine ? mask_fine->const_array(pIter) : amrex::Array4<const int>{};
+
+			amrex::ReduceOps<AMREX_D_DECL(amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum), amrex::ReduceOpSum> reduce_op;
+			amrex::ReduceData<AMREX_D_DECL(amrex::Real, amrex::Real, amrex::Real), amrex::Long> reduce_data(reduce_op);
+			using ReduceTuple = typename decltype(reduce_data)::Type;
+
+			const amrex::Long target_id = only_id;
+			const int target_cpu = only_cpu;
+			reduce_op.eval(np, reduce_data, [=] AMREX_GPU_DEVICE(amrex::Long idx) -> ReduceTuple {
+				auto &p = pData[idx]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+				if (p.id() <= 0 || (target_id >= 0 && (p.id() != target_id || p.cpu() != target_cpu))) {
+					return {AMREX_D_DECL(0.0, 0.0, 0.0), 0};
+				}
+				const amrex::Real pmass = p.rdata(mass_idx);
+				const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> pos{AMREX_D_DECL(p.pos(0), p.pos(1), p.pos(2))};
+				quokka::SelfForceKernel::Real3 a_self{0.0, 0.0, 0.0};
+				const bool unsupported = quokka::SelfForceKernel::selfAccel(tab, pos, plo, dx_inv, ms, have_self, mf, have_fine, domain,
+											    Gconst * pmass * inv_h2, a_self);
+				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
+					p.rdata(mass_idx + 1 + n) -= static_cast<amrex::ParticleReal>(0.5 * dt * a_self[n]);
+				}
+				return {AMREX_D_DECL(pmass * a_self[0], pmass * a_self[1], pmass * a_self[2]), unsupported ? 1 : 0};
+			});
+
+			const auto sum = reduce_data.value(reduce_op);
+			AMREX_D_TERM(total[0] += amrex::get<0>(sum);, total[1] += amrex::get<1>(sum);, total[2] += amrex::get<2>(sum);)
+			n_unsupported += amrex::get<AMREX_SPACEDIM>(sum);
+		}
+
+		// Once per rank, and without any communication.
+		static bool warned = false;
+		if (n_unsupported > 0 && !warned) {
+			warned = true;
+			amrex::AllPrint() << "WARNING: gravity_self_force_mode = kernel: the refined region near " << n_unsupported << " particle(s) on level "
+					  << lev
+					  << " is not a box (for example, a concave edge). Only the coarse/fine faces are corrected there, so part of the "
+					     "self-force may remain. This is reported once per rank and particle type.\n";
+		}
+#else
+		// Self-gravity, and hence the self-force, exists only in 3D.
+		amrex::ignore_unused(lev, dt, mask_self, mask_fine, tab, Gconst, only_id, only_cpu);
+#endif
+		return total;
+	}
+
+	void teleportParticle(amrex::Long id, int cpu, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &pos) override
+	{
+		if (container_ == nullptr) {
+			return;
+		}
+		const amrex::Long target_id = id;
+		const int target_cpu = cpu;
+		const amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> new_pos = pos;
+		for (int lev = 0; lev <= container_->finestLevel(); ++lev) {
+			for (typename ContainerType::ParIterType pIter(*container_, lev); pIter.isValid(); ++pIter) {
+				auto &particles = pIter.GetArrayOfStructs();
+				auto *pData = particles().data();
+				const amrex::Long np = pIter.numParticles();
+				amrex::ParallelFor(np, [=] AMREX_GPU_DEVICE(amrex::Long idx) {
+					auto &p = pData[idx]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+					if (p.id() != target_id || p.cpu() != target_cpu) {
+						return;
+					}
+					for (int n = 0; n < AMREX_SPACEDIM; ++n) {
+						p.pos(n) = static_cast<amrex::ParticleReal>(new_pos[n]);
+					}
+				});
+			}
+		}
+		amrex::Gpu::streamSynchronize();
 	}
 
 	void depositParticleMassDensity(amrex::MultiFab &deposition_field, int lev, int start_mesh_comp, amrex::Real mass_min, amrex::Real mass_max,
@@ -482,10 +742,12 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 	}
 
 	// Implementation of particle kick (velocity update based on acceleration)
-	void kickParticles(int lev, amrex::Real dt, amrex::MultiFab const &accel) override
+	void kickParticles(int lev, amrex::Real dt, amrex::MultiFab const &accel, amrex::Long only_id, int only_cpu) override
 	{
 		if (container_ != nullptr) {
 			const int mass_idx = this->getMassIndex(); // capture value instead of this pointer
+			const amrex::Long target_id = only_id;	   // capture value for the device lambda
+			const int target_cpu = only_cpu;
 
 			if (mass_idx >= 0) {
 				for (typename ContainerType::ParIterType pIter(*container_, lev); pIter.isValid(); ++pIter) {
@@ -500,6 +762,9 @@ template <typename ContainerType, typename problem_t, ParticleType particleType>
 
 					amrex::ParallelFor(np, [=] AMREX_GPU_DEVICE(int64_t idx) {
 						auto &p = pData[idx]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+						if (target_id >= 0 && (p.id() != target_id || p.cpu() != target_cpu)) {
+							return;
+						}
 						amrex::ParticleInterpolator::Linear interp(p, plo, dx_inv);
 
 						// Interpolate acceleration from grid to particle and update velocity
@@ -1070,13 +1335,13 @@ template <typename problem_t> class PhysicsParticleRegister
 		}
 	}
 
-	// Deposit mass from all massive particles
-	void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst)
+	// Deposit mass from all massive particles (or, when only_id >= 0, from that particle alone)
+	void depositMass(const amrex::Vector<amrex::MultiFab *> &rhs, int finest_lev, amrex::Real Gconst, amrex::Long only_id = -1, int only_cpu = -1)
 	{
 		const BL_PROFILE("PhysicsParticleRegister::depositMass()");
 		for (const auto &[type, descriptor] : particleRegistry_) {
 			if (descriptor->getMassIndex() >= 0) {
-				descriptor->depositMass(rhs, finest_lev, Gconst);
+				descriptor->depositMass(rhs, finest_lev, Gconst, only_id, only_cpu);
 			}
 		}
 	}
@@ -1257,14 +1522,84 @@ template <typename problem_t> class PhysicsParticleRegister
 	}
 
 	// Update velocities of all massive particles
-	void kickParticlesAtLevel(int lev, amrex::Real dt, amrex::MultiFab &accel)
+	void kickParticlesAtLevel(int lev, amrex::Real dt, amrex::MultiFab &accel, amrex::Long only_id = -1, int only_cpu = -1)
 	{
 		const BL_PROFILE("PhysicsParticleRegister::kickParticlesAtLevel()");
 		for (const auto &[type, descriptor] : particleRegistry_) {
 			if (descriptor->getMassIndex() >= 0) {
-				descriptor->kickParticles(lev, dt, accel);
+				descriptor->kickParticles(lev, dt, accel, only_id, only_cpu);
 			}
 		}
+	}
+
+	// Sum m * a over this rank's massive particles at level lev.
+	[[nodiscard]] auto sumMassWeightedAccelAtLevel(int lev, amrex::MultiFab const &accel, amrex::Long only_id = -1, int only_cpu = -1) const
+	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
+	{
+		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> total{AMREX_D_DECL(0.0, 0.0, 0.0)};
+		for (const auto &[type, descriptor] : particleRegistry_) {
+			if (descriptor->getMassIndex() >= 0) {
+				const auto partial = descriptor->sumMassWeightedAccel(lev, accel, only_id, only_cpu);
+				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
+					total[n] += partial[n];
+				}
+			}
+		}
+		return total;
+	}
+
+	// Total mass of this rank's massive particles.
+	[[nodiscard]] auto getLocalMassiveParticleMass() const -> amrex::Real
+	{
+		amrex::Real total = 0.0;
+		for (const auto &[type, descriptor] : particleRegistry_) {
+			if (descriptor->getMassIndex() >= 0) {
+				total += descriptor->sumLocalParticleMass();
+			}
+		}
+		return total;
+	}
+
+	// Remove the tabulated coarse/fine self-force from the massive particles on level lev.
+	// Returns this rank's contribution to sum_i m_i a_self_i; the caller reduces it.
+	auto applySelfForceKernelAtLevel(int lev, amrex::Real dt, amrex::iMultiFab const *mask_self, amrex::iMultiFab const *mask_fine,
+					 quokka::SelfForceKernel::TableView tab, amrex::Real Gconst, amrex::Long only_id = -1, int only_cpu = -1)
+	    -> amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
+	{
+		amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> total{AMREX_D_DECL(0.0, 0.0, 0.0)};
+		for (const auto &[type, descriptor] : particleRegistry_) {
+			if (descriptor->getMassIndex() >= 0) {
+				const auto partial = descriptor->applySelfForceKernel(lev, dt, mask_self, mask_fine, tab, Gconst, only_id, only_cpu);
+				for (int n = 0; n < AMREX_SPACEDIM; ++n) {
+					total[n] += partial[n];
+				}
+			}
+		}
+		return total;
+	}
+
+	// Diagnostic only: move the massive particle (id, cpu) to pos and re-sort the containers
+	// so that it lands on the correct level and box. Collective. See teleportParticle.
+	void teleportMassiveParticle(amrex::Long id, int cpu, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const &pos)
+	{
+		for (const auto &[type, descriptor] : particleRegistry_) {
+			if (descriptor->getMassIndex() >= 0) {
+				descriptor->teleportParticle(id, cpu, pos);
+				descriptor->redistribute(0);
+			}
+		}
+	}
+
+	// Packed (id, cpu) keys of this rank's massive particles, across all types and levels.
+	[[nodiscard]] auto getLocalMassiveParticleIds() const -> std::vector<amrex::Long>
+	{
+		std::vector<amrex::Long> ids;
+		for (const auto &[type, descriptor] : particleRegistry_) {
+			if (descriptor->getMassIndex() >= 0) {
+				descriptor->appendLocalMassiveParticleIds(ids);
+			}
+		}
+		return ids;
 	}
 
 	// Create particles based on particle type
