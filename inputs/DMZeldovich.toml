@@ -1,0 +1,29 @@
+# Zel'dovich pancake, dark matter only. Box, h and redshifts of Enzo run/Cosmology/ZeldovichPancake
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [3.94966730430895e26, 3.94966730430895e26, 3.94966730430895e26]  # 128 cMpc = 64 cMpc/h (h = 0.5)
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.n_cell          = [64, 64, 64]
+amr.max_level       = 0
+amr.blocking_factor = 8
+amr.max_grid_size   = 16     # 64 boxes for 48 ranks
+do_subcycle         = 0      # required by the Poisson solver
+
+# Einstein-de Sitter, dark matter only
+cosmology.omega_m         = 1.0
+cosmology.omega_dm        = 1.0
+cosmology.omega_b         = 0.0
+cosmology.omega_r         = 0.0
+cosmology.omega_lambda    = 0.0
+cosmology.hubble_constant = 0.5
+cosmology.a_init          = 0.047619047619047616   # z = 20
+cosmology.a_max           = 1.0
+
+zeldovich.z_collapse = 1.0   # caustic at a = 0.5
+zeldovich.a_final    = 0.45  # end of the run: must be before the caustic
+
+plotfile_interval    = 45
+
+# Activate when regression test
+#plotfile_interval   = -1
+#checkpoint_interval = -1     # the run is very short
