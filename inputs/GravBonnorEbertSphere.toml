@@ -1,0 +1,25 @@
+# A stable Bonnor-Ebert sphere (xi_max = 5) confined by a medium 10 times hotter, in units G = rho_c = c = 1.
+# The box is [-1.25 R, 1.25 R]^3 with R = 5/sqrt(4 pi); the run lasts one sound-crossing time R/c.
+
+geometry.prob_lo = [-1.7630924485867386, -1.7630924485867386, -1.7630924485867386]
+geometry.prob_hi = [1.7630924485867386, 1.7630924485867386, 1.7630924485867386]
+quokka.bc = ["ext_dir", "ext_dir", "ext_dir"]  # ghost cells hold the equilibrium state; gravity is isolated
+
+amr.v = 0
+amr.n_cell = [32, 32, 32]
+amr.max_level = 0
+amr.blocking_factor = 16
+amr.max_grid_size = 32
+
+hydro.reconstruction_order = 2  # PLM
+cfl = 0.4
+stop_time = 1.4104739588693909
+max_timesteps = 10000
+do_reflux = 1
+do_subcycle = 0
+plotfile_interval = -1
+checkpoint_interval = -1
+
+problem.xi_max = 5.0
+problem.contrast = 10.0
+problem.dust_to_gas = 0.0
