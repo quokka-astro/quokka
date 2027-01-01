@@ -5,6 +5,7 @@
 #define PHYSICS_INFO_HPP_
 
 #include "AMReX_Array4.H"
+#include "AMReX_Enum.H"
 #include "AMReX_GpuQualifiers.H"
 #include "AMReX_REAL.H"
 #include "physics_numVars.hpp"
@@ -15,35 +16,35 @@
 using Real = amrex::Real;
 
 // enum for unit system, one of CGS, CONSTANTS, CUSTOM
-enum class UnitSystem { CGS, CONSTANTS, CUSTOM };
+AMREX_ENUM(UnitSystem, CGS, CONSTANTS, CUSTOM); // NOLINT
 
 // enum for MHD resistivity model
-enum class ResistivityModel {
-	none,		 // no physical resistivity model
-	constant,	 // uniform Ohmic resistivity; eta read from mhd.resistivity in the TOML input file
-	problem_defined, // per-cell Ohmic resistivity; eta returned by a problem-specific computeResistivity device function
-};
+AMREX_ENUM(ResistivityModel, // NOLINT
+	   none,	     // no physical resistivity model
+	   constant,	     // uniform Ohmic resistivity; eta read from mhd.resistivity in the TOML input file
+	   problem_defined   // per-cell Ohmic resistivity; eta returned by a problem-specific computeResistivity device function
+);
 
 // enum for hydro (shear + bulk) viscosity model
-enum class ViscosityModel {
-	none,		 // no physical viscosity model
-	constant,	 // uniform shear/bulk viscosity; read from hydro.shear_viscosity / hydro.bulk_viscosity in the TOML input file
-	problem_defined, // per-cell viscosity; returned by a problem-specific computeViscosity device function
-};
+AMREX_ENUM(ViscosityModel, // NOLINT
+	   none,	   // no physical viscosity model
+	   constant,	   // uniform shear/bulk viscosity; read from hydro.shear_viscosity / hydro.bulk_viscosity in the TOML input file
+	   problem_defined // per-cell viscosity; returned by a problem-specific computeViscosity device function
+);
 
 // enum for thermal conduction conductivity model
-enum class ConductionModel {
-	none,		 // no thermal conduction
-	constant,	 // uniform conductivity; read from the conduction.* coefficients in the TOML input file
-	spitzer,	 // Spitzer conductivity, kappa = kappa0 * T^2.5; kappa0 read from the conduction.* coefficients in the TOML input file
-	problem_defined, // per-point conductivity; returned by a problem-specific computeConductivity device function
-};
+AMREX_ENUM(ConductionModel, // NOLINT
+	   none,	    // no thermal conduction
+	   constant,	    // uniform conductivity; read from the conduction.* coefficients in the TOML input file
+	   spitzer,	    // Spitzer conductivity, kappa = kappa0 * T^2.5; kappa0 read from the conduction.* coefficients in the TOML input file
+	   problem_defined  // per-point conductivity; returned by a problem-specific computeConductivity device function
+);
 
 // enum for thermal conduction geometry
-enum class ConductionGeometry {
-	isotropic,   // heat flux along -grad T (IsoConduction)
-	anisotropic, // heat flux along the magnetic field (AnisoConduction); requires MHD
-};
+AMREX_ENUM(ConductionGeometry, // NOLINT
+	   isotropic,	       // heat flux along -grad T (IsoConduction)
+	   anisotropic	       // heat flux along the magnetic field (AnisoConduction); requires MHD
+);
 
 // default values for all Physics_Traits fields; specialize Physics_Traits by inheriting from this
 // struct and overriding only the fields that differ from the defaults
