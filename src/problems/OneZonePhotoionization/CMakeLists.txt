@@ -1,3 +1,4 @@
+# Uses the JAFF network photoionization_H_caseB (here generated with jaff-chemistry/jaff#229).
 set(JOB_NAME OneZonePhotoionization)
 quokka_add_problem(JOB_NAME ${JOB_NAME} ADD_TEST OFF)
 

@@ -1,4 +1,3 @@
-@var kB = 1.380649e-16   # Boltzmann's constant, erg/K
 @var eV = 1.602176634e-12   # 1 eV in erg (matches C::ev2erg)
 
 # Radiation band edges, in eV. MUST be kept equal to jaffgen.toml's
