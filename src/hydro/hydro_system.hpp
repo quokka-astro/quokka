@@ -242,6 +242,22 @@ template <typename problem_t> class HydroSystem : public HyperbolicSystem<proble
 	static void FlattenShocks(amrex::MultiFab const &q_mf, amrex::MultiFab const &x1Chi_mf, amrex::MultiFab const &x2Chi_mf,
 				  amrex::MultiFab const &x3Chi_mf, amrex::MultiFab &x1LeftState_mf, amrex::MultiFab &x1RightState_mf, int nghost, int nvars);
 
+	// largest signal speed normal to a face, for the primitive state q(i, j, k) with the transverse field b(i, j, k), the
+	// normal field bx1 and the extra inertia rhoA
+	template <FluxDir DIR, typename ArrayType>
+	AMREX_GPU_DEVICE static auto ComputeNormalSignalSpeed(ArrayType const &q, ArrayType const &b, int i, int j, int k, double bx1, double rhoA) -> double;
+
+	/// Boris correction with an inertia that depends on the density of the cell (modes adaptive and rempel): replace the
+	/// reconstructed state on a side of a face by the state of its cell, where the reconstructed state has a signal speed
+	/// above speed_max and the cell has a lower one. The extra inertia rho_A of a cell is chosen for the density of the
+	/// cell. Where the reconstruction takes the density of a dense cell down to that of a tenuous neighbour, this rho_A is
+	/// too small, and the wave speeds of the face can exceed the CFL limit by a large factor.
+	template <FluxDir DIR>
+	static void LimitBorisFaceStates(amrex::MultiFab const &q_mf, amrex::MultiFab const &bfield_mf, amrex::MultiFab const &faceB_mf,
+					 amrex::MultiFab const &rhoA_mf, amrex::MultiFab &x1LeftState_mf, amrex::MultiFab &x1RightState_mf,
+					 amrex::MultiFab &x1LeftState_bfield_mf, amrex::MultiFab &x1RightState_bfield_mf, double speed_max, int nghost,
+					 int nvars);
+
 	// C++ does not allow constexpr to be uninitialized, even in a templated
 	// class!
 	static constexpr double gamma_ = ::quokka::EOS_Traits<problem_t>::gamma;
@@ -1184,6 +1200,74 @@ void HydroSystem<problem_t>::FlattenShocks(amrex::MultiFab const &q_mf, amrex::M
 #if (AMREX_SPACEDIM < 3)
 	amrex::ignore_unused(x3Chi_in);
 #endif
+}
+
+template <typename problem_t>
+template <FluxDir DIR, typename ArrayType>
+AMREX_GPU_DEVICE AMREX_FORCE_INLINE auto HydroSystem<problem_t>::ComputeNormalSignalSpeed(ArrayType const &q, ArrayType const &b, int i, int j, int k,
+											  const double bx1, const double rhoA) -> double
+{
+	quokka::HydroState<nscalars_, nmscalars_> s{};
+	s.rho = q(i, j, k, primDensity_index);
+	s.by = b(i, j, k, 0);
+	s.bz = b(i, j, k, 1);
+	if constexpr (is_eos_isothermal()) {
+		s.P = s.rho * (cs_iso_ * cs_iso_);
+	} else if constexpr (reconstruct_eint) {
+		// pressure_index is actually the specific internal energy
+		s.P =
+		    ::quokka::EOS<problem_t>::ComputePressure(s.rho, s.rho * q(i, j, k, pressure_index), RadSystem<problem_t>::ComputeMassScalars(q, i, j, k));
+	} else {
+		s.P = q(i, j, k, pressure_index);
+	}
+	const double un = q(i, j, k, x1Velocity_index + static_cast<int>(DIR));
+	const auto [lm, lp] = quokka::boris::CharacteristicSpeeds(un, FastMagnetoSonicSpeed(gamma_, s, bx1), 1.0 + rhoA / s.rho);
+	return std::max(-lm, lp);
+}
+
+template <typename problem_t>
+template <FluxDir DIR>
+void HydroSystem<problem_t>::LimitBorisFaceStates(amrex::MultiFab const &q_mf, amrex::MultiFab const &bfield_mf, amrex::MultiFab const &faceB_mf,
+						  amrex::MultiFab const &rhoA_mf, amrex::MultiFab &x1LeftState_mf, amrex::MultiFab &x1RightState_mf,
+						  amrex::MultiFab &x1LeftState_bfield_mf, amrex::MultiFab &x1RightState_bfield_mf, const double speed_max,
+						  const int nghost, const int nvars)
+{
+	const BL_PROFILE("HydroSystem::LimitBorisFaceStates()");
+
+	auto const &q_in = q_mf.const_arrays();
+	auto const &b_in = bfield_mf.const_arrays();
+	auto const &faceB_in = faceB_mf.const_arrays();
+	auto const &rhoA_in = rhoA_mf.const_arrays();
+	auto x1LeftState_in = x1LeftState_mf.arrays();
+	auto x1RightState_in = x1RightState_mf.arrays();
+	auto x1LeftState_bfield_in = x1LeftState_bfield_mf.arrays();
+	auto x1RightState_bfield_in = x1RightState_bfield_mf.arrays();
+	amrex::IntVect ng{AMREX_D_DECL(nghost, nghost, nghost)};
+
+	// face-centered kernel
+	amrex::ParallelFor(x1LeftState_mf, ng, [=] AMREX_GPU_DEVICE(int bx, int i_in, int j_in, int k_in) noexcept {
+		quokka::Array4View<const amrex::Real, DIR> const q(q_in[bx]);
+		quokka::Array4View<const amrex::Real, DIR> const b(b_in[bx]);
+		quokka::Array4View<const amrex::Real, DIR> const faceB(faceB_in[bx]);
+		quokka::Array4View<const amrex::Real, DIR> const rhoA(rhoA_in[bx]);
+		auto [i, j, k] = quokka::reorderMultiIndex<DIR>(i_in, j_in, k_in);
+		const double bx1 = faceB(i, j, k, Physics_Indices<problem_t>::mhdFirstIndex);
+
+		for (int side = 0; side < 2; ++side) {
+			const int ic = (side == 0) ? i - 1 : i; // the cell on this side of the face
+			quokka::Array4View<amrex::Real, DIR> const state((side == 0) ? x1LeftState_in[bx] : x1RightState_in[bx]);
+			quokka::Array4View<amrex::Real, DIR> const state_b((side == 0) ? x1LeftState_bfield_in[bx] : x1RightState_bfield_in[bx]);
+			const double rhoA_cell = rhoA(ic, j, k);
+			const double speed = HydroSystem<problem_t>::template ComputeNormalSignalSpeed<DIR>(state, state_b, i, j, k, bx1, rhoA_cell);
+			if (speed > speed_max && speed > HydroSystem<problem_t>::template ComputeNormalSignalSpeed<DIR>(q, b, ic, j, k, bx1, rhoA_cell)) {
+				for (int n = 0; n < nvars; ++n) {
+					state(i, j, k, n) = q(ic, j, k, n);
+				}
+				state_b(i, j, k, 0) = b(ic, j, k, 0);
+				state_b(i, j, k, 1) = b(ic, j, k, 1);
+			}
+		}
+	});
 }
 
 // to ensure that physical quantities are within reasonable

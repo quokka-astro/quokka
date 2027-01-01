@@ -1,0 +1,39 @@
+# Alfven pulse as in MHDBorisPulse.toml, with a density that falls in two steps at the contact: 1 -> 0.1 -> 1e-4.
+# PPM takes the density of the middle cell down to 1e-4 at the face, but its extra inertia is chosen for the density 0.1.
+# Checks that the wave speeds of the faces stay within the CFL limit (without a limit they exceed it by a factor of 20).
+geometry.prob_lo = [0.0, 0.0, 0.0]
+geometry.prob_hi = [1.0, 0.0625, 0.0625]
+quokka.bc = ["periodic", "periodic", "periodic"]
+
+amr.v = 0
+amr.n_cell = [128, 8, 8]
+amr.max_level = 0
+amr.max_grid_size = 128
+amr.blocking_factor = 8
+
+do_reflux = 0
+do_subcycle = 0
+plotfile_interval = -1
+checkpoint_interval = -1
+cfl = 0.3
+stop_time = 0.1
+max_timesteps = 100000
+
+hydro.rk_integrator_order = 2
+hydro.reconstruction_order = 3
+hydro.use_dual_energy = 0
+
+mhd.boris_correction = "adaptive"
+mhd.boris_speed = 5.0
+
+problem.setup = "pulse"
+problem.B0 = 1.0
+problem.cs = 0.1
+problem.rho_low = 1.0e-4
+problem.rho_mid = 0.1
+problem.x0 = 0.15
+problem.width = 0.03
+problem.eps = 1.0e-6
+problem.error_tol = 0.05
+problem.face_speed_tol = 1.2
+problem.label = "contact"
