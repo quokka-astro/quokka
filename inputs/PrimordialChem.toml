@@ -27,20 +27,20 @@ chemistry.max_density_allowed = 3e-6
 primordial_chem.temperature = 1e2
 
 
-primordial_chem.primary_species_1 = 1e-4
-primordial_chem.primary_species_2 = 1e-4
-primordial_chem.primary_species_3 = 1e0
-primordial_chem.primary_species_4 = 1e-40
-primordial_chem.primary_species_5 = 1e-40
-primordial_chem.primary_species_6 = 1e-40
-primordial_chem.primary_species_7 = 1e-40
-primordial_chem.primary_species_8 = 1e-40
-primordial_chem.primary_species_9 = 1e-6
-primordial_chem.primary_species_10 = 1e-40
-primordial_chem.primary_species_11 = 1e-40
-primordial_chem.primary_species_12 = 1e-40
-primordial_chem.primary_species_13 = 1e-40
-primordial_chem.primary_species_14 = 0.0775e0
+primordial_chem.primary_species_e = 1e-4
+primordial_chem.primary_species_H_p = 1e-4
+primordial_chem.primary_species_H = 1e0
+primordial_chem.primary_species_H_m = 1e-40
+primordial_chem.primary_species_D_p = 1e-40
+primordial_chem.primary_species_D = 1e-40
+primordial_chem.primary_species_H2_p = 1e-40
+primordial_chem.primary_species_D_m = 1e-40
+primordial_chem.primary_species_H2 = 1e-6
+primordial_chem.primary_species_HD_p = 1e-40
+primordial_chem.primary_species_HD = 1e-40
+primordial_chem.primary_species_He_p_p = 1e-40
+primordial_chem.primary_species_He_p = 1e-40
+primordial_chem.primary_species_He = 0.0775e0
 
 
 # integrator runtime parameters
