@@ -174,6 +174,13 @@ message(STATUS "AMReX-Hydro git commit hash: ${AMREX_HYDRO_GIT_HASH}")
 message(STATUS "turbulence git commit hash: ${TURBULENCE_GIT_HASH}")
 
 add_subdirectory(${QuokkaCode_SOURCE_DIR}/extern/amrex ${QuokkaCode_BINARY_DIR}/amrex)
+
+# AMReX adds -fno-trapping-math to non-debug GCC builds (AMReX PR #6309), which lets GCC execute guarded operations
+# speculatively and causes spurious FPEs when the tests enable floating-point traps
+if(ENABLE_TESTS_FPE)
+  set_property(TARGET Flags_NO_TRAPPING_MATH PROPERTY INTERFACE_COMPILE_OPTIONS "")
+endif()
+
 if(QUOKKA_ENABLE_AMREX_HYDRO)
   add_subdirectory(${QuokkaCode_SOURCE_DIR}/extern/AMReX-Hydro ${QuokkaCode_BINARY_DIR}/AMReX-Hydro)
 endif()
